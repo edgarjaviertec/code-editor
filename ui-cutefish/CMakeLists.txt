@@ -4,6 +4,7 @@ find_package(CutefishToolkit REQUIRED)
 add_executable(code_editor_linux
     src/main.cpp
     src/FileActions.cpp
+    src/FindBar.cpp
     src/MainWindow.cpp
     src/CodeCanvas.cpp
     src/CodeLayout.cpp

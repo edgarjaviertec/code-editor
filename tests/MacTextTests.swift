@@ -210,6 +210,34 @@ struct MacTextTests {
         long.doCommand(by: NSSelectorFromString("moveToBeginningOfLine:"))
         check(long.visibleRect.minX < 1, "vuelta al principio de la línea")
 
+        let findID = try engine.newDocument("apple banana apple\ncherry apple")
+        let findCanvas = CodeCanvasView(engine: engine, document: findID)
+        let find = FindBar(engine: engine, document: findID, canvas: findCanvas)
+        let findHost = NSView(frame: scroll.frame)
+        findHost.addSubview(findCanvas)
+        findHost.addSubview(find)
+        window.contentView = findHost
+        find.open()
+        func field(in parent: NSView) -> NSTextField? {
+            if let field = parent as? NSTextField, field.accessibilityIdentifier() == "editor:findQuery" {
+                return field
+            }
+            return parent.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        if let query = field(in: find) {
+            query.stringValue = "apple"
+            find.findAll()
+            check(find.isHidden, "Find All cierra la barra")
+            check(window.firstResponder === findCanvas, "Find All devuelve el foco al editor")
+            check(try engine.selections(of: findID).items.count == 3, "Find All crea tres selecciones")
+            findCanvas.insertText("X", replacementRange: none)
+            check(try engine.line(0, in: findID) == "X banana X", "se editan las coincidencias")
+            findCanvas.undo(nil)
+            check(try engine.selections(of: findID).items.count == 3, "deshacer restaura los resultados")
+        } else {
+            check(false, "el campo de búsqueda está en la barra")
+        }
+
         if failures > 0 { exit(1) }
     }
 }

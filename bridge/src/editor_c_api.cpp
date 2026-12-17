@@ -2,6 +2,7 @@
 
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
+#include "editor/Searcher.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
 
@@ -460,6 +461,49 @@ int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out)
         engine->clipboard = document->clipboardText();
         *out = {reinterpret_cast<const uint8_t *>(engine->clipboard.data()), engine->clipboard.size()};
         return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size_t *count)
+{
+    return ce_find_in_range(engine, id, query, flags, nullptr, count);
+}
+
+int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
+                     const CERange *range, size_t *count)
+{
+    constexpr uint32_t known = CE_FIND_BACKWARD | CE_FIND_ALL | CE_FIND_CASE_SENSITIVE
+        | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX | CE_FIND_IN_SELECTION;
+    if (!engine || !count || (!query.data && query.size) || (flags & ~known))
+        return CE_INVALID_ARGUMENT;
+    *count = 0;
+    try {
+        auto *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        if (!query.size)
+            return CE_NO_CHANGE;
+        const std::string_view pattern(reinterpret_cast<const char *>(query.data), query.size);
+        const editor::Searcher search(pattern, {
+            .caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0,
+            .wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0,
+            .regularExpression = (flags & CE_FIND_REGEX) != 0,
+        });
+        if (!search.valid())
+            return CE_INVALID_PATTERN;
+        std::optional<editor::TextRange> scope;
+        if (range)
+            scope = editor::TextRange{{range->start.line, range->start.column}, {range->end.line, range->end.column}};
+        else if (flags & CE_FIND_IN_SELECTION)
+            scope = document->primaryRange();
+        *count = flags & CE_FIND_ALL
+            ? document->selectAllMatches(search, scope)
+            : static_cast<size_t>(document->findNext(search, (flags & CE_FIND_BACKWARD) != 0, scope));
+        return *count ? CE_OK : CE_NO_CHANGE;
+    } catch (const editor::SearchCancelled &) {
+        return CE_CANCELLED;
     } catch (...) {
         return CE_FAILURE;
     }

@@ -278,6 +278,24 @@ int main(void)
         CHECK(ce_close(engine, doc, 1) == CE_OK);
     }
 
+    {
+        CEDocument doc = 0;
+        size_t count = 0, selected = 0, primary = 0;
+        CESelection matches[3];
+        CHECK(ce_new_document(engine, bytes("Apple apple\napple", 17), &doc) == CE_OK);
+        CHECK(ce_find(engine, doc, bytes("apple", 5), CE_FIND_ALL, &count) == CE_OK && count == 3);
+        CHECK(ce_find(engine, doc, bytes("(", 1), CE_FIND_REGEX, &count) == CE_INVALID_PATTERN);
+        CHECK(ce_find(engine, doc, bytes("z", 1), CE_FIND_ALL, &count) == CE_NO_CHANGE && count == 0);
+        CHECK(ce_selections(engine, doc, matches, 3, &selected, &primary) == CE_OK && selected == 3);
+        CHECK(matches[2].cursor.line == 1 && matches[2].cursor.column == 5);
+        const CERange scope = {{0, 6}, {1, 0}};
+        CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), 0, &scope, &count) == CE_OK && count == 1);
+        CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), CE_FIND_ALL, &scope, &count) == CE_OK && count == 1);
+        CHECK(ce_selections(engine, doc, matches, 1, &selected, &primary) == CE_OK);
+        CHECK(selected == 1 && matches[0].anchor.line == 0 && matches[0].anchor.column == 6);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

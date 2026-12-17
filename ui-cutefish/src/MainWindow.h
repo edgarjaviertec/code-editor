@@ -12,6 +12,7 @@
 #include <vector>
 
 class FileActions;
+class FindBar;
 
 /// Una ventana lógica: sus pestañas son las que el motor le asigna.
 class MainWindow {
@@ -56,6 +57,7 @@ private:
     ui::Window m_window;
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
+    FindBar *m_findBar = nullptr;
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::DialogWindow> m_dialog;

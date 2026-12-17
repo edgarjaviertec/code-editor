@@ -1,0 +1,117 @@
+#include "editor/Document.hpp"
+#include "editor/Searcher.hpp"
+
+#include <gtest/gtest.h>
+
+using editor::Document;
+using editor::Searcher;
+using editor::Selection;
+using editor::Selections;
+using editor::TextPosition;
+using editor::TextRange;
+
+namespace {
+
+TextPosition cursor(const Document &document)
+{
+    const auto &state = document.selections();
+    return state.items[state.primary].cursor;
+}
+
+}
+
+TEST(SearchTest, AllMatches)
+{
+    Document document("apple banana apple\ncherry apple");
+    const Selection backward{{0, 13}, {0, 18}};
+    document.setSelections({{backward}, 0});
+    const Searcher query("apple", {});
+    ASSERT_EQ(document.selectAllMatches(query, std::nullopt), 3u);
+    EXPECT_EQ(document.revision(), 0u);
+    EXPECT_FALSE(document.modified());
+    const Selections matches{{{{0, 5}, {0, 0}}, backward, {{1, 12}, {1, 7}}}, 1};
+    ASSERT_EQ(document.selections(), matches);
+    ASSERT_TRUE(document.insertText("X"));
+    EXPECT_EQ(document.buffer().line(0), "X banana X");
+    EXPECT_EQ(document.buffer().line(1), "cherry X");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.buffer().line(0), "apple banana apple");
+    EXPECT_EQ(document.buffer().line(1), "cherry apple");
+    EXPECT_EQ(document.selections(), matches);
+}
+
+TEST(SearchTest, InvalidRegex)
+{
+    Document document("a\ná a");
+    document.setSelections({{{{1, 2}, {1, 0}}}, 0});
+    const auto original = document.selections();
+    const Searcher invalid("(", {.regularExpression = true});
+    EXPECT_FALSE(invalid.valid());
+    EXPECT_FALSE(document.findNext(invalid, false));
+    EXPECT_EQ(document.selectAllMatches(invalid, std::nullopt), 0u);
+
+    const Searcher zero("(?=a)", {.regularExpression = true});
+    EXPECT_EQ(document.selectAllMatches(zero, std::nullopt), 0u);
+    const Searcher mixed("(?=á)|a", {.regularExpression = true});
+    EXPECT_EQ(mixed.matchesInLine("á a", 0).size(), 1u);
+    const Searcher alternatives("(?=a)|a", {.regularExpression = true});
+    EXPECT_EQ(alternatives.matchesInLine("a", 0).size(), 1u);
+    const Searcher none("sin resultados", {});
+    EXPECT_EQ(document.selectAllMatches(none, std::nullopt), 0u);
+    EXPECT_EQ(document.selections(), original);
+    EXPECT_FALSE(document.undo());
+}
+
+TEST(SearchTest, NoWrapLoop)
+{
+    Document document("a a\nb\na\na");
+    const Searcher query("a", {});
+    const TextRange scope{{0, 2}, {2, 1}};
+    ASSERT_TRUE(document.findNext(query, false, scope));
+    EXPECT_EQ(cursor(document), (TextPosition{0, 3}));
+    ASSERT_TRUE(document.findNext(query, false, scope));
+    EXPECT_EQ(cursor(document), (TextPosition{2, 1}));
+    ASSERT_TRUE(document.findNext(query, false, scope));
+    EXPECT_EQ(cursor(document), (TextPosition{0, 3}));
+    ASSERT_TRUE(document.findNext(query, true, scope));
+    EXPECT_EQ(cursor(document), (TextPosition{2, 1}));
+    EXPECT_EQ(document.selectAllMatches(query, scope), 2u);
+    const auto matches = document.selections();
+    EXPECT_EQ(document.selectAllMatches(query, TextRange{{0, 0}, {0, 0}}), 0u);
+    EXPECT_EQ(document.selections(), matches);
+}
+
+TEST(SearchTest, OptionsAndBoundaries)
+{
+    Document document("Ñ ñ ño a+b A+B\nñ");
+    const Searcher words("ñ", {.wholeWords = true});
+    EXPECT_EQ(document.selectAllMatches(words, std::nullopt), 3u);
+    const Searcher exact("ñ", {.caseSensitive = true, .wholeWords = true});
+    EXPECT_EQ(document.selectAllMatches(exact, std::nullopt), 2u);
+    const Searcher literal("a+b", {});
+    EXPECT_EQ(document.selectAllMatches(literal, std::nullopt), 2u);
+    const Searcher regular(R"(a\+b)", {.regularExpression = true});
+    EXPECT_EQ(document.selectAllMatches(regular, TextRange{{0, 0}, {0, 14}}), 1u);
+    const Searcher multiline("B\\nñ", {.regularExpression = true});
+    EXPECT_EQ(document.selectAllMatches(multiline, std::nullopt), 0u);
+}
+
+TEST(SearchTest, CancellationPreservesSelections)
+{
+    Document document("apple apple");
+    const auto original = document.selections();
+    int checks = 0;
+    const Searcher query("apple", {}, [&] { return ++checks == 3; });
+    EXPECT_THROW(document.selectAllMatches(query, std::nullopt), editor::SearchCancelled);
+    EXPECT_EQ(document.selections(), original);
+    EXPECT_EQ(document.revision(), 0u);
+}
+
+TEST(SearchTest, MoreThanOneHundredThousand)
+{
+    Document document(std::string(100001, 'a'));
+    const Searcher query("a", {.caseSensitive = true});
+    ASSERT_EQ(document.selectAllMatches(query, std::nullopt), 100001u);
+    EXPECT_EQ(document.selections().items.back().cursor.column, 100001);
+    EXPECT_EQ(document.revision(), 0u);
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #include "editor/Searcher.hpp"
-#include "editor/RegExp.hpp"
+#include "editor/Unicode.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -28,6 +28,84 @@ bool blocked(TextRange match, const Selections &occupied)
     return earlier(start, match.end);
 }
 
+std::string escape(std::string_view pattern)
+{
+    std::string result;
+    for (char c : pattern) {
+        if (std::string_view(R"(\.^$|()[]{}*+?)").find(c) != std::string_view::npos)
+            result += '\\';
+        result += c;
+    }
+    return result;
+}
+
+std::size_t nextBoundary(std::string_view text, std::size_t from)
+{
+    ++from;
+    while (from < text.size() && (static_cast<unsigned char>(text[from]) & 0xC0) == 0x80)
+        ++from;
+    return from;
+}
+
+}
+
+Searcher::Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled)
+    : m_pattern(pattern), m_cancelled(std::move(cancelled))
+{
+    if (pattern.empty() || !Unicode::isValid(pattern))
+        return;
+    if (options.regularExpression || options.wholeWords || !options.caseSensitive) {
+        std::string expression = options.regularExpression ? m_pattern : escape(m_pattern);
+        if (options.wholeWords)
+            expression = "(?<!\\w)(?:" + expression + ")(?!\\w)";
+        m_expression.emplace(expression, options.caseSensitive);
+    }
+    m_valid = !m_expression || m_expression->valid();
+}
+
+void Searcher::checkCancelled() const
+{
+    if (m_cancelled && m_cancelled())
+        throw SearchCancelled();
+}
+
+std::vector<TextRange> Searcher::matchesInLine(const std::string &text, int line, int from, int to) const
+{
+    checkCancelled();
+    std::vector<TextRange> result;
+    const auto limit = to < 0 ? text.size() : std::min(text.size(), static_cast<std::size_t>(to));
+    if (!m_valid || from < 0 || static_cast<std::size_t>(from) >= limit)
+        return result;
+
+    auto offset = static_cast<std::size_t>(from);
+    if (offset && (static_cast<unsigned char>(text[offset]) & 0xC0) == 0x80)
+        offset = nextBoundary(text, offset);
+    while (offset < limit) {
+        checkCancelled();
+        std::size_t start = 0;
+        std::size_t end = 0;
+        if (m_expression) {
+            const auto match = m_expression->find(text, offset, true);
+            if (!match)
+                break;
+            std::tie(start, end) = *match;
+        } else {
+            start = text.find(m_pattern, offset);
+            if (start == std::string::npos)
+                break;
+            end = start + m_pattern.size();
+        }
+        if (start >= limit)
+            break;
+        if (end > start && end <= limit) {
+            result.push_back({{line, static_cast<int>(start)}, {line, static_cast<int>(end)}});
+            offset = end;
+        } else {
+            // Si un resultado rebasa el alcance, aún puede haber otro más corto después.
+            offset = nextBoundary(text, std::max(start, offset));
+        }
+    }
+    return result;
 }
 
 std::optional<TextRange> Searcher::wordAt(const TextBuffer &buffer, TextPosition cursor)

@@ -1,4 +1,5 @@
 #include "FileActions.h"
+#include "FindBar.h"
 #include "MainWindow.h"
 
 #include "editor/Document.hpp"
@@ -7,6 +8,7 @@
 #include "ui/scroll_view.h"
 #include "ui/event.h"
 #include "ui/keys.h"
+#include "ui/label.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/test_input.h"
@@ -291,6 +293,54 @@ TEST_F(CutefishTest, RendersSecondaryWithPrimaryOffscreen)
         }
     }
     EXPECT_GT(changed, 20);
+}
+
+TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("apple banana apple\ncherry apple"));
+    document.setSelections({{{{1, 12}, {0, 6}}}, 0});
+    canvas->setFocus();
+    driver->typeKey('f', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
+    driver->layout();
+    auto *bar = driver->find<FindBar>("editor:find");
+    ASSERT_NE(bar, nullptr);
+    driver->typeText("apple");
+    ASSERT_TRUE(driver->click("editor:findInSelection"));
+    ASSERT_TRUE(driver->click("editor:findQuery"));
+    driver->typeKey(ui::key::Return);
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 13}));
+    driver->typeKey(ui::key::Return, ui::ShiftModifier);
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{1, 7}));
+    ASSERT_TRUE(driver->click("editor:findAll"));
+    EXPECT_FALSE(bar->isVisible());
+    EXPECT_TRUE(canvas->hasFocus());
+    ASSERT_EQ(document.selections().items.size(), 2u);
+    driver->typeText("X");
+    EXPECT_EQ(document.buffer().line(0), "apple banana X");
+    EXPECT_EQ(document.buffer().line(1), "cherry X");
+    driver->typeKey('z', ui::ControlModifier);
+    EXPECT_EQ(document.selections().items.size(), 2u);
+
+    driver->typeKey('f', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return bar->isVisible(); }));
+    driver->layout();
+    driver->typeText("(");
+    ASSERT_TRUE(driver->click("editor:findRegex"));
+    const auto before = document.selections();
+    ASSERT_TRUE(driver->click("editor:findAll"));
+    EXPECT_EQ(document.selections(), before);
+    auto *status = driver->find<ui::Label>("editor:findStatus");
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text(), "Patrón de búsqueda inválido");
+    driver->typeKey(ui::key::Escape);
+    EXPECT_FALSE(bar->isVisible());
 }
 
 TEST_F(CutefishTest, OpenSaveAndClose)

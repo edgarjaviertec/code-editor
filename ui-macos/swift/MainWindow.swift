@@ -103,7 +103,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.representedURL = url
         window.title = url?.lastPathComponent ?? "Sin título"
         window.isDocumentEdited = (try? engine.isModified(id)) ?? false
-        (window.contentView as? NSScrollView)?.documentView?.needsDisplay = true
+        (window.initialFirstResponder as? CodeCanvasView)?.needsDisplay = true
     }
 
     /// Las pestañas nativas se reordenan y separan sin avisar: se vuelcan al motor.
@@ -128,6 +128,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    func openFind() {
+        guard let id = currentDocument, let page = windows[id]?.contentView as? EditorPage else { return }
+        page.find.open()
+    }
+
     private func makeWindow(for id: UInt64) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
@@ -146,7 +151,9 @@ final class MainWindow: NSObject, NSWindowDelegate {
         canvas.onChange = { [weak self] in self?.refresh(id) }
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
         scroll.documentView = canvas
-        window.contentView = scroll
+        let find = FindBar(engine: engine, document: id, canvas: canvas)
+        window.contentView = EditorPage(scroll: scroll, find: find)
+        window.contentMinSize = NSSize(width: 430, height: 200)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
         return window
@@ -175,5 +182,27 @@ final class MainWindow: NSObject, NSWindowDelegate {
         windows[id] = nil
         closing.remove(id)
         try? engine.close(id, discard: true)
+    }
+}
+
+private final class EditorPage: NSView {
+    let find: FindBar
+    private let scroll: NSScrollView
+
+    init(scroll: NSScrollView, find: FindBar) {
+        self.scroll = scroll
+        self.find = find
+        super.init(frame: scroll.frame)
+        addSubview(scroll)
+        addSubview(find)
+    }
+
+    required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
+
+    override func layout() {
+        super.layout()
+        let height = find.isHidden ? 0 : find.fittingSize.height
+        find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+        scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
     }
 }

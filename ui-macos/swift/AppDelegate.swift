@@ -86,6 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.newDocument(inNewWindow: true)
     }
 
+    @objc func openFind(_ sender: Any?) {
+        mainWindow?.openFind()
+    }
+
     @objc func openDocument(_ sender: Any?) {
         mainWindow?.files.choose()
     }
@@ -134,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, "Copiar", #selector(NSText.copy(_:)), "c")
         add(editing, "Pegar", #selector(NSText.paste(_:)), "v")
         add(editing, "Seleccionar todo", #selector(NSText.selectAll(_:)), "a")
+        add(editing, "Buscar…", #selector(openFind(_:)), "f")
         add(editing, "Seleccionar siguiente coincidencia", #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
         let view = submenu("Visualización")
         add(view, "Aumentar tamaño del texto", #selector(CodeCanvasView.zoomIn(_:)), "+")

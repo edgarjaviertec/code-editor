@@ -10,6 +10,8 @@
 
 namespace editor {
 
+class Searcher;
+
 /// Cómo se guarda un documento. Sin ruta mientras no tenga archivo.
 struct FileInfo {
     fs::path path;
@@ -43,6 +45,9 @@ public:
     bool selectNextOccurrence();
     void keepPrimary();
     std::string clipboardText() const;
+    TextRange primaryRange() const;
+    bool findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope = std::nullopt);
+    std::size_t selectAllMatches(const Searcher &query, std::optional<TextRange> scope);
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().
     bool applyBatch(std::vector<Replacement> changes);
     bool insertNewline(bool autoIndent);
@@ -64,6 +69,7 @@ public:
     std::uint64_t revision() const { return m_revision; }
 
 private:
+    TextRange searchScope(std::optional<TextRange> scope) const;
     bool applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections = false);
     void apply(const EditStep &step, bool reverse);
 

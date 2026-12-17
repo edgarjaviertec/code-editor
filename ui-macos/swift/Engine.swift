@@ -276,6 +276,20 @@ final class Engine {
         return string(value)
     }
 
+    func find(_ pattern: String, flags: UInt32, scope: TextSelection?, in document: UInt64) throws -> Int {
+        var count = 0
+        let result = Array(pattern.utf8).withUnsafeBufferPointer { buffer -> Int32 in
+            let bytes = CEBytes(data: buffer.baseAddress, size: buffer.count)
+            if let scope = scope {
+                var range = CERange(start: scope.start.c, end: scope.end.c)
+                return ce_find_in_range(handle, document, bytes, flags, &range, &count)
+            }
+            return ce_find(handle, document, bytes, flags, &count)
+        }
+        if result != Int32(CE_NO_CHANGE) { try check(result) }
+        return count
+    }
+
     func select(_ selection: TextSelection, in document: UInt64) throws {
         var value = CESelection(cursor: selection.cursor.c, anchor: selection.anchor.c)
         try check(ce_set_selections(handle, document, &value, 1, 0))

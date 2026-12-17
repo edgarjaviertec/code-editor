@@ -282,6 +282,93 @@ std::string Document::clipboardText() const
     return result;
 }
 
+TextRange Document::primaryRange() const
+{
+    return rangeOf(m_selections.items[m_selections.primary]);
+}
+
+TextRange Document::searchScope(std::optional<TextRange> scope) const
+{
+    if (scope)
+        return rangeOf({m_buffer.clamp(scope->end), m_buffer.clamp(scope->start)});
+    const int last = m_buffer.lineCount() - 1;
+    return {{0, 0}, {last, static_cast<int>(m_buffer.line(last).size())}};
+}
+
+bool Document::findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope)
+{
+    if (!query.valid())
+        return false;
+    const auto bounds = searchScope(scope);
+    const auto current = primaryRange();
+    const auto origin = backwards ? current.start : current.end;
+    const int first = std::clamp(origin.line, bounds.start.line, bounds.end.line);
+    const auto matches = [&](int line) {
+        return query.matchesInLine(m_buffer.line(line), line,
+            line == bounds.start.line ? bounds.start.column : 0,
+            line == bounds.end.line ? bounds.end.column : -1);
+    };
+    const auto select = [&](const TextRange &hit) {
+        query.checkCancelled();
+        setSelections({{{hit.end, hit.start}}, 0});
+        return true;
+    };
+
+    const auto initial = matches(first);
+    if (backwards) {
+        for (auto hit = initial.rbegin(); hit != initial.rend(); ++hit) {
+            if (!earlier(origin, hit->end))
+                return select(*hit);
+        }
+    } else {
+        for (const auto &hit : initial) {
+            if (!earlier(hit.start, origin))
+                return select(hit);
+        }
+    }
+    const auto advance = [&](int line) {
+        if (backwards)
+            return line == bounds.start.line ? bounds.end.line : line - 1;
+        return line == bounds.end.line ? bounds.start.line : line + 1;
+    };
+    for (int line = advance(first); line != first; line = advance(line)) {
+        const auto hits = matches(line);
+        if (!hits.empty())
+            return select(backwards ? hits.back() : hits.front());
+    }
+    return !initial.empty() && select(backwards ? initial.back() : initial.front());
+}
+
+std::size_t Document::selectAllMatches(const Searcher &query, std::optional<TextRange> scope)
+{
+    if (!query.valid())
+        return 0;
+    const auto bounds = searchScope(scope);
+    const auto current = primaryRange();
+    Selections result{{}, 0};
+    for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
+        const auto hits = query.matchesInLine(m_buffer.line(line), line,
+            line == bounds.start.line ? bounds.start.column : 0,
+            line == bounds.end.line ? bounds.end.column : -1);
+        for (const auto &hit : hits) {
+            if (current.start == hit.start && current.end == hit.end) {
+                result.primary = result.items.size();
+                result.items.push_back(m_selections.items[m_selections.primary]);
+            } else {
+                result.items.push_back({hit.end, hit.start});
+            }
+        }
+    }
+    query.checkCancelled();
+    const auto count = result.items.size();
+    // El buscador ya entrega rangos válidos, ordenados y sin solapamientos.
+    if (count && result != m_selections) {
+        m_selections = std::move(result);
+        m_undo.seal();
+    }
+    return count;
+}
+
 bool Document::insertNewline(bool autoIndent)
 {
     std::vector<Replacement> changes;

@@ -3,19 +3,45 @@
 // Adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #pragma once
 
+#include "editor/RegExp.hpp"
 #include "editor/UndoStack.hpp"
 
+#include <exception>
 #include <optional>
+#include <functional>
 #include <string_view>
 
 namespace editor {
 
+class SearchCancelled : public std::exception {
+public:
+    const char *what() const noexcept override { return "Búsqueda cancelada"; }
+};
+
 class Searcher {
 public:
+    struct Options {
+        bool caseSensitive = false;
+        bool wholeWords = false;
+        bool regularExpression = false;
+    };
+
+    Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled = {});
+    bool valid() const { return m_valid; }
+    /// Coincidencias no vacías contenidas en el intervalo de bytes indicado.
+    std::vector<TextRange> matchesInLine(const std::string &text, int line, int from = 0, int to = -1) const;
+    void checkCancelled() const;
+
     static std::optional<TextRange> wordAt(const TextBuffer &buffer, TextPosition cursor);
     /// Busca un literal no vacío de una sola línea, como máximo una vuelta.
     static std::optional<TextRange> nextLiteral(const TextBuffer &buffer, std::string_view literal,
                                                 TextPosition from, const Selections &occupied);
+
+private:
+    std::string m_pattern;
+    std::optional<RegExp> m_expression;
+    std::function<bool()> m_cancelled;
+    bool m_valid = false;
 };
 
 }

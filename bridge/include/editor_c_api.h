@@ -11,7 +11,8 @@ extern "C" {
 enum { CE_OK = 0, CE_INVALID_ARGUMENT = 1, CE_NOT_FOUND = 2, CE_FAILURE = 3,
        CE_NO_CHANGE = 4, /* La orden no tenía nada que hacer. */
        CE_CONFLICT = 5, /* El destino cambió o ya existe: confirmar antes de pisarlo. */
-       CE_UNSAVED = 6 /* Hay cambios sin guardar. */ };
+       CE_UNSAVED = 6, /* Hay cambios sin guardar. */
+       CE_INVALID_PATTERN = 7, CE_CANCELLED = 8 };
 
 typedef struct CEEngine CEEngine;
 /* 0 nunca identifica un documento. */
@@ -47,6 +48,16 @@ int ce_select_next(CEEngine *engine, CEDocument id);
 int ce_keep_primary(CEEngine *engine, CEDocument id);
 /* Texto prestado hasta la siguiente llamada a ce_clipboard_text o la destrucción del motor. */
 int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
+enum {
+    CE_FIND_BACKWARD = 1u << 0, CE_FIND_ALL = 1u << 1, CE_FIND_CASE_SENSITIVE = 1u << 2,
+    CE_FIND_WHOLE_WORDS = 1u << 3, CE_FIND_REGEX = 1u << 4, CE_FIND_IN_SELECTION = 1u << 5
+};
+typedef struct { CEPosition start; CEPosition end; } CERange;
+/* Con CE_FIND_IN_SELECTION usa la selección principal al entrar. Cero coincidencias conserva las selecciones. */
+int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size_t *count);
+/* El alcance explícito se conserva al navegar; NULL usa el alcance normal de ce_find. */
+int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
+                     const CERange *scope, size_t *count);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
 int ce_line_count(const CEEngine *engine, CEDocument id, int *out);
 /* Rellena «count» vistas prestadas desde «first»; todas deben existir. */

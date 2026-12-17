@@ -26,6 +26,7 @@ public:
     CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions);
 
     void setDocument(editor::DocumentId id);
+    void selectionChanged();
     /// La primera línea.
     std::string text() const;
     /// La posición del texto más cercana a un punto de la vista.
@@ -71,7 +72,6 @@ private:
     void erase(bool backward, bool word);
     bool copy();
     void paste();
-    void selectionChanged();
     void restartBlink();
     void setZoom(double zoom);
     void changed();

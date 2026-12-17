@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "FileActions.h"
+#include "FindBar.h"
 #include "base/event_loop.h"
 #include "base/url.h"
 #include "editor/Document.hpp"
@@ -135,6 +136,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_canvas->setLayoutHints({.fillWidth = true, .fillHeight = true});
     // Marca la pestaña como modificada y pone al día el título.
     m_canvas->onChange = [this] { sync(); };
+    m_findBar = column->addChild<FindBar>(m_files.engine(), *m_canvas);
 
     m_window.setContentView(std::move(root));
 
@@ -168,6 +170,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         // Más tarde: la acción puede destruir esta ventana.
         m_window.addShortcut(modifiers, key, [this, action = std::move(action)] { post(action); });
     };
+    shortcut(ui::ControlModifier, 'f', [this] { m_findBar->open(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
@@ -240,6 +243,7 @@ void MainWindow::selectDocument(editor::DocumentId id)
     m_current = id;
     m_tabBar->setCurrentIndex(static_cast<int>(found - m_tabs.begin()));
     m_canvas->setDocument(id);
+    m_findBar->setDocument(id);
     m_window.setTitle(title(id) + " — " + EDITOR_DISPLAY_NAME + " " + editor::version::display());
 }
 

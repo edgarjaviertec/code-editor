@@ -291,7 +291,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         selectionChanged(keepingX: keepingX)
     }
 
-    private func selectionChanged(keepingX: Bool = false) {
+    func selectionChanged(keepingX: Bool = false) {
         reloadSelections()
         if !keepingX { desiredX = nil }
         restartBlink()
