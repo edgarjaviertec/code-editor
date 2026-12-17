@@ -28,6 +28,17 @@ open "build/mac/ui-macos/Code Editor.app"
 Para probar el puente en C sin interfaz (también en Devuan), añade `-DEDITOR_BUILD_BRIDGE=ON` a la
 configuración del motor.
 
+## Aplicación de Devuan
+
+Requiere Cutefish Toolkit instalado (probado con la revisión `f1fefb9`) y una sesión Cutefish.
+
+```sh
+cmake -S . -B build/linux -G Ninja -DEDITOR_UI=cutefish -DBUILD_TESTING=ON
+cmake --build build/linux --parallel
+ctest --test-dir build/linux --output-on-failure --no-tests=error
+./build/linux/ui-cutefish/code-editor
+```
+
 ## Versión
 
 Sale del historial de Git en cada compilación y queda en `build/<config>/generated/`. Solo cuentan
