@@ -35,6 +35,9 @@ public:
     bool insertText(std::string_view utf8);
     /// Borra la selección o, si está vacía, un carácter o una palabra.
     bool erase(bool backward, bool word);
+    /// Borra la selección o, si está vacía, hasta «other»: la interfaz, que conoce
+    /// los grafemas, decide cuánto ocupa un carácter.
+    bool eraseTo(TextPosition other, bool backward);
     bool undo();
     bool redo();
 

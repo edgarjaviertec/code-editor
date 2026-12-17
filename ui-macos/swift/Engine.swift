@@ -24,6 +24,45 @@ final class FileJob {
     }
 }
 
+/// Línea desde cero y columna en bytes UTF-8.
+struct TextPosition: Equatable, Comparable {
+    var line: Int
+    var column: Int
+
+    static func < (a: TextPosition, b: TextPosition) -> Bool {
+        (a.line, a.column) < (b.line, b.column)
+    }
+
+    fileprivate var c: CEPosition { CEPosition(line: Int32(line), column: Int32(column)) }
+
+    fileprivate init(_ position: CEPosition) {
+        self.init(line: Int(position.line), column: Int(position.column))
+    }
+
+    init(line: Int, column: Int) {
+        self.line = line
+        self.column = column
+    }
+}
+
+struct TextSelection: Equatable {
+    var anchor: TextPosition
+    var cursor: TextPosition
+
+    var start: TextPosition { min(anchor, cursor) }
+    var end: TextPosition { max(anchor, cursor) }
+    var isEmpty: Bool { anchor == cursor }
+
+    init(anchor: TextPosition, cursor: TextPosition) {
+        self.anchor = anchor
+        self.cursor = cursor
+    }
+
+    init(_ position: TextPosition) {
+        self.init(anchor: position, cursor: position)
+    }
+}
+
 /// Dueña del puntero opaco del motor. Úsese solo desde el hilo principal.
 final class Engine {
     private let handle: OpaquePointer
@@ -49,20 +88,24 @@ final class Engine {
     }
 
     /// Las órdenes de edición devuelven false si no había nada que hacer.
+    @discardableResult
     func insert(_ text: String, in document: UInt64) throws -> Bool {
         try changed(Array(text.utf8).withUnsafeBufferPointer { buffer in
             ce_insert(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count))
         })
     }
 
+    @discardableResult
     func erase(backward: Bool, word: Bool, in document: UInt64) throws -> Bool {
         try changed(ce_erase(handle, document, backward ? 1 : 0, word ? 1 : 0))
     }
 
+    @discardableResult
     func undo(in document: UInt64) throws -> Bool {
         try changed(ce_undo(handle, document))
     }
 
+    @discardableResult
     func redo(in document: UInt64) throws -> Bool {
         try changed(ce_redo(handle, document))
     }
@@ -164,6 +207,57 @@ final class Engine {
     func placeTab(_ document: UInt64, window: UInt64, at index: Int) {
         ce_tab_attach(handle, window, document)
         ce_tab_move(handle, document, window, index)
+    }
+
+    /// Líneas copiadas desde el motor, para comprobar que solo se pide lo visible.
+    private(set) var linesCopied = 0
+
+    func lineCount(of document: UInt64) throws -> Int {
+        var count: Int32 = 0
+        try check(ce_line_count(handle, document, &count))
+        return Int(count)
+    }
+
+    func lines(_ first: Int, count: Int, in document: UInt64) throws -> [String] {
+        guard count > 0 else { return [] }
+        var views = [CEBytes](repeating: CEBytes(data: nil, size: 0), count: count)
+        try check(ce_lines(handle, document, Int32(first), count, &views))
+        linesCopied += count
+        return views.map(string)
+    }
+
+    /// La selección principal.
+    func selection(of document: UInt64) throws -> TextSelection {
+        var count = 0
+        var primary = 0
+        try check(ce_selections(handle, document, nil, 0, &count, &primary))
+        let zero = CEPosition(line: 0, column: 0)
+        var all = [CESelection](repeating: CESelection(cursor: zero, anchor: zero), count: count)
+        try check(ce_selections(handle, document, &all, count, &count, &primary))
+        return TextSelection(anchor: TextPosition(all[primary].anchor),
+                             cursor: TextPosition(all[primary].cursor))
+    }
+
+    func select(_ selection: TextSelection, in document: UInt64) throws {
+        var value = CESelection(cursor: selection.cursor.c, anchor: selection.anchor.c)
+        try check(ce_set_selections(handle, document, &value, 1, 0))
+    }
+
+    func position(utf16 offset: Int, in document: UInt64) throws -> TextPosition {
+        var position = CEPosition(line: 0, column: 0)
+        try check(ce_position_from_utf16(handle, document, offset, &position))
+        return TextPosition(position)
+    }
+
+    func utf16(_ position: TextPosition, in document: UInt64) throws -> Int {
+        var offset = 0
+        try check(ce_utf16_from_position(handle, document, position.c, &offset))
+        return offset
+    }
+
+    @discardableResult
+    func erase(to other: TextPosition, in document: UInt64, backward: Bool) throws -> Bool {
+        try changed(ce_erase_to(handle, document, other.c, backward ? 1 : 0))
     }
 
     func line(_ index: Int, in document: UInt64) throws -> String {

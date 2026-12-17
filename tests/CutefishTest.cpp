@@ -4,6 +4,7 @@
 #include "editor/Document.hpp"
 #include "ui/application.h"
 #include "ui/event.h"
+#include "ui/keys.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/test_input.h"
@@ -69,11 +70,118 @@ TEST_F(CutefishTest, FirstFrame)
     window.window().resize({800, 500});
     driver->layout();
     EXPECT_GT(canvas->geometry().width, 640);
+}
 
-    EXPECT_TRUE(driver->click("editor:canvas"));
-    EXPECT_EQ(canvas->status().rfind("Clic en ", 0), 0u);
-    driver->typeKey('x', ui::NoModifier, "x");
-    EXPECT_EQ(canvas->status(), "Tecla: x");
+TEST_F(CutefishTest, TypeSelectAndScroll)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    const editor::DocumentId id = window.currentDocument();
+    editor::Document &document = *engine.document(id);
+    const auto text = [&] {
+        const auto &buffer = document.buffer();
+        const int last = buffer.lineCount() - 1;
+        return buffer.text({{0, 0}, {last, static_cast<int>(buffer.line(last).size())}});
+    };
+    const auto cursor = [&] { return document.selections().items[0].cursor; };
+    const auto key = [&](uint32_t code, uint32_t modifiers = ui::NoModifier) {
+        driver->typeKey(code, modifiers);
+        Driver::waitFor([] { return false; }, std::chrono::milliseconds(5));
+    };
+    canvas->setFocus();
+
+    // ñ, un emoji de varios puntos de código y un acento combinado.
+    const std::string family = "\U0001F469\u200D\U0001F469\u200D\U0001F467";
+    canvas->textInput({.commit = "ñ" + family + "e\u0301"});
+    key(ui::key::BackSpace);
+    EXPECT_EQ(text(), "ñ" + family);
+    key(ui::key::Left);
+    EXPECT_EQ(cursor().column, 2);
+    key(ui::key::Delete);
+    EXPECT_EQ(text(), "ñ");
+
+    // La composición se ve, pero no llega al motor; cancelarla no cambia nada.
+    canvas->textInput({.preedit = "´", .preeditCursorBegin = 2, .preeditCursorEnd = 2});
+    EXPECT_EQ(text(), "ñ");
+    canvas->textInput({});
+    EXPECT_EQ(text(), "ñ");
+    canvas->textInput({.commit = "á"});
+    EXPECT_EQ(text(), "ñá");
+
+    // Teclado, portapapeles e historial.
+    key('a', ui::ControlModifier);
+    key(ui::key::BackSpace);
+    driver->typeText("uno dos");
+    key(ui::key::Return);
+    driver->typeText("tres");
+    EXPECT_EQ(text(), "uno dos\ntres");
+    key(ui::key::Home, ui::ControlModifier);
+    key(ui::key::Right, ui::ControlModifier);
+    EXPECT_EQ(cursor().column, 3);
+    key(ui::key::Right, ui::ControlModifier | ui::ShiftModifier);
+    key('c', ui::ControlModifier);
+    key(ui::key::End, ui::ControlModifier);
+    key('v', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return text() == "uno dos\ntres dos"; })) << text();
+    key('z', ui::ControlModifier);
+    EXPECT_EQ(text(), "uno dos\ntres");
+    key('z', ui::ControlModifier | ui::ShiftModifier);
+    EXPECT_EQ(text(), "uno dos\ntres dos");
+    key('a', ui::ControlModifier);
+    key('x', ui::ControlModifier);
+    EXPECT_EQ(text(), "");
+
+    // Clic y arrastre con la geometría con la que se dibuja.
+    driver->typeText("hola mundo");
+    driver->layout();
+    const ui::PointF start = canvas->mapToWindow({17, 12});
+    ui::TestInput::movePointer(window.window(), start);
+    ui::TestInput::press(window.window(), start);
+    EXPECT_EQ(cursor().column, 0);
+    ui::TestInput::movePointer(window.window(), {start.x + 500, start.y});
+    ui::TestInput::release(window.window(), {start.x + 500, start.y});
+    EXPECT_EQ(cursor().column, 10);
+    EXPECT_EQ(document.selections().items[0].anchor.column, 0);
+
+    // Archivo largo: ir al final desplaza, y cambiar de pestaña lo recuerda.
+    std::string big;
+    for (int i = 0; i < 2000; ++i)
+        big += "línea\n";
+    document.insertText(big);
+    key(ui::key::End, ui::ControlModifier);
+    driver->layout();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
+    driver->layout();
+    const double scrolled = canvas->mapToWindow({0, 0}).y;
+    EXPECT_LT(scrolled, -10000);
+    ASSERT_FALSE(ui::TestInput::presentFrame(window.window()).isNull());
+    files.newTab(window);
+    driver->layout();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
+    EXPECT_GT(canvas->mapToWindow({0, 0}).y, 0);
+    window.selectDocument(id);
+    driver->layout();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
+    driver->layout();
+    EXPECT_NEAR(canvas->mapToWindow({0, 0}).y, scrolled, 2);
+
+    // Una línea más ancha que la vista desplaza en horizontal.
+    key(ui::key::End, ui::ControlModifier);
+    document.insertText(std::string(500, 'x'));
+    key(ui::key::Home);
+    key(ui::key::End);
+    driver->layout();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
+    driver->layout();
+    EXPECT_LT(canvas->mapToWindow({0, 0}).x, -1000);
+    key(ui::key::Home);
+    driver->layout();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
+    driver->layout();
+    EXPECT_NEAR(canvas->mapToWindow({0, 0}).x, 0, 2);
 }
 
 TEST_F(CutefishTest, OpenSaveAndClose)

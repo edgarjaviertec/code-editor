@@ -1,40 +1,565 @@
 import AppKit
-import CoreText
 
-/// Muestra las primeras líneas del documento. Desplazamiento y edición llegan con las vistas de texto.
-final class CodeCanvasView: NSView {
-    /// La línea pedida, o nil pasado el final.
-    var line: (Int) -> String? = { _ in nil }
+/// El texto de un documento. Es el documentView de un NSScrollView: solo pide al
+/// motor las líneas que dibuja.
+final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
+    private static let inset = NSPoint(x: 16, y: 8)
+
+    private let engine: Engine
+    private let document: UInt64
+    /// Se llama tras cada cambio del texto.
+    var onChange: () -> Void = {}
     var openDropped: ([URL]) -> Void = { _ in }
+    var pasteboard = NSPasteboard.general
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    private var selection = TextSelection(TextPosition(line: 0, column: 0))
+    private var lineCount = 1
+    /// Composición en curso: se ve aquí y no llega al motor hasta confirmarse.
+    private var marked = ""
+    private var markedSelection = NSRange(location: 0, length: 0)
+    /// La columna en puntos que intentan conservar las flechas verticales.
+    private var desiredX: CGFloat?
+    /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
+    private var widest: CGFloat = 0
+
+    init(engine: Engine, document: UInt64) {
+        self.engine = engine
+        self.document = document
+        super.init(frame: .zero)
         registerForDraggedTypes([.fileURL])
+        reload()
     }
 
     required init?(coder: NSCoder) {
         fatalError("La vista se crea solo desde código")
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: .iBeam)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        NotificationCenter.default.removeObserver(self)
+        if let clip = superview as? NSClipView {
+            clip.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(updateSize), name: NSView.frameDidChangeNotification, object: clip)
+        }
+        updateSize()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+
+    /// Relee del motor la selección y el tamaño.
+    func reload() {
+        selection = (try? engine.selection(of: document)) ?? selection
+        lineCount = (try? engine.lineCount(of: document)) ?? 1
+        updateSize()
+        needsDisplay = true
+    }
+
+    @objc private func updateSize() {
+        let visible = enclosingScrollView?.contentSize ?? bounds.size
+        let size = NSSize(
+            width: max(visible.width, widest + 2 * CodeCanvasView.inset.x),
+            height: max(visible.height,
+                        CGFloat(displayLineCount) * TextLayout.lineHeight + 2 * CodeCanvasView.inset.y))
+        if size != frame.size { setFrameSize(size) }
+    }
+
+    // MARK: - Lo que se ve
+
+    private var composing: Bool { !marked.isEmpty }
+
+    /// Las líneas tal como se ven: con la composición en el sitio de la selección.
+    private var displayLineCount: Int {
+        composing ? lineCount - (selection.end.line - selection.start.line) : lineCount
+    }
+
+    private func documentLine(_ index: Int) -> String {
+        (try? engine.lines(index, count: 1, in: document))?.first ?? ""
+    }
+
+    private var composedLine: String {
+        let head = documentLine(selection.start.line).utf8.prefix(selection.start.column)
+        let tail = documentLine(selection.end.line).utf8.dropFirst(selection.end.column)
+        return String(decoding: head, as: UTF8.self) + marked + String(decoding: tail, as: UTF8.self)
+    }
+
+    private func displayLines(_ range: Range<Int>) -> [String] {
+        guard composing else {
+            return (try? engine.lines(range.lowerBound, count: range.count, in: document)) ?? []
+        }
+        let removed = selection.end.line - selection.start.line
+        return range.map { index in
+            if index < selection.start.line { return documentLine(index) }
+            if index == selection.start.line { return composedLine }
+            return documentLine(index + removed)
+        }
+    }
+
+    private func layout(_ index: Int) -> TextLayout {
+        TextLayout(displayLines(index..<index + 1).first ?? "")
+    }
+
+    /// Dónde se dibuja el cursor: dentro de la composición si la hay.
+    private var caret: TextPosition {
+        guard composing else { return selection.cursor }
+        let inside = TextLayout(marked).column(utf16: markedSelection.location + markedSelection.length)
+        return TextPosition(line: selection.start.line, column: selection.start.column + inside)
+    }
+
+    private func point(of position: TextPosition) -> NSPoint {
+        NSPoint(x: CodeCanvasView.inset.x + layout(position.line).x(column: position.column),
+                y: CodeCanvasView.inset.y + CGFloat(position.line) * TextLayout.lineHeight)
+    }
+
+    private func caretRect(_ position: TextPosition) -> NSRect {
+        NSRect(origin: point(of: position), size: NSSize(width: 1.5, height: TextLayout.lineHeight))
+    }
+
+    /// La posición del texto más cercana a un punto de la vista.
+    func position(at point: NSPoint) -> TextPosition {
+        let row = Int(floor((point.y - CodeCanvasView.inset.y) / TextLayout.lineHeight))
+        let line = min(max(row, 0), displayLineCount - 1)
+        return TextPosition(line: line, column: layout(line).column(x: point.x - CodeCanvasView.inset.x))
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         dirtyRect.fill()
 
-        let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.textColor]
-        let height = ceil(font.ascender - font.descender + font.leading) + 2
-        var top: CGFloat = 12
-        var index = 0
-        while top < bounds.height, let text = line(index) {
-            if top + height >= dirtyRect.minY && top <= dirtyRect.maxY {
-                NSAttributedString(string: text, attributes: attributes).draw(at: NSPoint(x: 16, y: top))
+        let height = TextLayout.lineHeight
+        let first = max(0, Int((dirtyRect.minY - CodeCanvasView.inset.y) / height))
+        let last = min(displayLineCount, Int((dirtyRect.maxY - CodeCanvasView.inset.y) / height) + 2)
+        guard first < last else { return }
+        let focused = window?.firstResponder === self
+        var grew = false
+
+        for (offset, text) in displayLines(first..<last).enumerated() {
+            let index = first + offset
+            let line = TextLayout(text)
+            let top = CodeCanvasView.inset.y + CGFloat(index) * height
+            let left = CodeCanvasView.inset.x
+            if !composing && !selection.isEmpty && index >= selection.start.line && index <= selection.end.line {
+                let from = index == selection.start.line ? line.x(column: selection.start.column) : 0
+                // Un hueco al final marca que el salto de línea entra en la selección.
+                let to = index == selection.end.line ? line.x(column: selection.end.column) : line.width + 6
+                (focused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor)
+                    .setFill()
+                NSRect(x: left + from, y: top, width: to - from, height: height).fill()
             }
-            top += height
-            index += 1
+            line.draw(at: NSPoint(x: left, y: top))
+            if composing && index == selection.start.line {
+                let from = line.x(column: selection.start.column)
+                let to = line.x(column: selection.start.column + marked.utf8.count)
+                NSColor.textColor.setFill()
+                NSRect(x: left + from, y: top + height - 2, width: to - from, height: 1).fill()
+            }
+            if line.width > widest {
+                widest = line.width
+                grew = true
+            }
+        }
+        if focused && (selection.isEmpty || composing) {
+            NSColor.textColor.setFill()
+            caretRect(caret).fill()
+        }
+        // Cambiar el tamaño mientras se dibuja no está permitido.
+        if grew { DispatchQueue.main.async { [weak self] in self?.updateSize() } }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        unmarkText()
+        needsDisplay = true
+        return true
+    }
+
+    private func revealCaret() {
+        let position = caret
+        widest = max(widest, layout(position.line).width)
+        updateSize()
+        scrollToVisible(caretRect(position).insetBy(dx: -CodeCanvasView.inset.x, dy: -CodeCanvasView.inset.y))
+    }
+
+    // MARK: - Selección y edición
+
+    private func select(_ next: TextSelection, keepingX: Bool = false) {
+        try? engine.select(next, in: document)
+        selection = (try? engine.selection(of: document)) ?? next
+        if !keepingX { desiredX = nil }
+        needsDisplay = true
+        revealCaret()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    private func move(to position: TextPosition, extending: Bool, keepingX: Bool = false) {
+        select(extending ? TextSelection(anchor: selection.anchor, cursor: position) : TextSelection(position),
+               keepingX: keepingX)
+    }
+
+    private func edit(_ change: () throws -> Void) {
+        do {
+            try change()
+        } catch {
+            NSSound.beep()
+        }
+        desiredX = nil
+        reload()
+        revealCaret()
+        inputContext?.invalidateCharacterCoordinates()
+        onChange()
+    }
+
+    private func previous(_ position: TextPosition) -> TextPosition {
+        if position.column > 0 {
+            let column = TextLayout(documentLine(position.line)).column(before: position.column)
+            return TextPosition(line: position.line, column: column)
+        }
+        guard position.line > 0 else { return position }
+        return TextPosition(line: position.line - 1, column: documentLine(position.line - 1).utf8.count)
+    }
+
+    private func next(_ position: TextPosition) -> TextPosition {
+        let text = documentLine(position.line)
+        if position.column < text.utf8.count {
+            return TextPosition(line: position.line, column: TextLayout(text).column(after: position.column))
+        }
+        guard position.line + 1 < lineCount else { return position }
+        return TextPosition(line: position.line + 1, column: 0)
+    }
+
+    private func previousWord(_ position: TextPosition) -> TextPosition {
+        if position.column == 0 { return previous(position) }
+        let column = TextLayout(documentLine(position.line)).wordStart(before: position.column)
+        return TextPosition(line: position.line, column: column)
+    }
+
+    private func nextWord(_ position: TextPosition) -> TextPosition {
+        let text = documentLine(position.line)
+        if position.column >= text.utf8.count { return next(position) }
+        return TextPosition(line: position.line, column: TextLayout(text).wordEnd(after: position.column))
+    }
+
+    private func lineStart(_ position: TextPosition) -> TextPosition {
+        TextPosition(line: position.line, column: 0)
+    }
+
+    private func lineEnd(_ position: TextPosition) -> TextPosition {
+        TextPosition(line: position.line, column: documentLine(position.line).utf8.count)
+    }
+
+    private var documentStart: TextPosition { TextPosition(line: 0, column: 0) }
+    private var documentEnd: TextPosition {
+        lineEnd(TextPosition(line: lineCount - 1, column: 0))
+    }
+
+    private func moveVertically(by lines: Int, extending: Bool) {
+        let cursor = selection.cursor
+        let x = desiredX ?? layout(cursor.line).x(column: cursor.column)
+        let line = cursor.line + lines
+        let target: TextPosition
+        if line < 0 {
+            target = documentStart
+        } else if line >= lineCount {
+            target = documentEnd
+        } else {
+            target = TextPosition(line: line, column: layout(line).column(x: x))
+        }
+        move(to: target, extending: extending, keepingX: true)
+        desiredX = x
+    }
+
+    private var pageLines: Int {
+        max(1, Int(visibleRect.height / TextLayout.lineHeight) - 1)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        interpretKeyEvents([event])
+    }
+
+    override func doCommand(by selector: Selector) {
+        let cursor = selection.cursor
+        let extending = NSStringFromSelector(selector).hasSuffix("AndModifySelection:")
+        let name = NSStringFromSelector(selector).replacingOccurrences(of: "AndModifySelection:", with: ":")
+
+        switch name {
+        case "moveLeft:", "moveBackward:":
+            move(to: !extending && !selection.isEmpty ? selection.start : previous(cursor), extending: extending)
+        case "moveRight:", "moveForward:":
+            move(to: !extending && !selection.isEmpty ? selection.end : next(cursor), extending: extending)
+        case "moveUp:": moveVertically(by: -1, extending: extending)
+        case "moveDown:": moveVertically(by: 1, extending: extending)
+        case "pageUp:", "scrollPageUp:": moveVertically(by: -pageLines, extending: extending)
+        case "pageDown:", "scrollPageDown:": moveVertically(by: pageLines, extending: extending)
+        case "moveWordLeft:", "moveWordBackward:": move(to: previousWord(cursor), extending: extending)
+        case "moveWordRight:", "moveWordForward:": move(to: nextWord(cursor), extending: extending)
+        case "moveToBeginningOfLine:", "moveToLeftEndOfLine:", "moveToBeginningOfParagraph:":
+            move(to: lineStart(cursor), extending: extending)
+        case "moveToEndOfLine:", "moveToRightEndOfLine:", "moveToEndOfParagraph:":
+            move(to: lineEnd(cursor), extending: extending)
+        case "moveToBeginningOfDocument:", "scrollToBeginningOfDocument:":
+            move(to: documentStart, extending: extending)
+        case "moveToEndOfDocument:", "scrollToEndOfDocument:":
+            move(to: documentEnd, extending: extending)
+        case "deleteBackward:":
+            edit {
+                // Unir líneas lo hace el motor; dentro de una, se borra el grafema entero.
+                if selection.isEmpty && cursor.column > 0 {
+                    try engine.erase(to: previous(cursor), in: document, backward: true)
+                } else {
+                    try engine.erase(backward: true, word: false, in: document)
+                }
+            }
+        case "deleteForward:":
+            edit {
+                if selection.isEmpty && cursor.column < documentLine(cursor.line).utf8.count {
+                    try engine.erase(to: next(cursor), in: document, backward: false)
+                } else {
+                    try engine.erase(backward: false, word: false, in: document)
+                }
+            }
+        case "deleteWordBackward:": edit { try engine.erase(backward: true, word: true, in: document) }
+        case "deleteWordForward:": edit { try engine.erase(backward: false, word: true, in: document) }
+        case "deleteToBeginningOfLine:":
+            edit { try engine.erase(to: lineStart(cursor), in: document, backward: true) }
+        case "insertNewline:": edit { try engine.insert("\n", in: document) }
+        case "insertTab:": edit { try engine.insert("\t", in: document) }
+        default: break
         }
     }
+
+    // MARK: - Ratón
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        if composing {
+            unmarkText()
+            inputContext?.discardMarkedText()
+        }
+        let hit = position(at: convert(event.locationInWindow, from: nil))
+        switch event.clickCount {
+        case 2:
+            let word = TextLayout(documentLine(hit.line)).word(at: hit.column)
+            select(TextSelection(anchor: TextPosition(line: hit.line, column: word.start),
+                                 cursor: TextPosition(line: hit.line, column: word.end)))
+        case 3:
+            select(TextSelection(anchor: lineStart(hit), cursor: next(lineEnd(hit))))
+        default:
+            move(to: hit, extending: event.modifierFlags.contains(.shift))
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        autoscroll(with: event)
+        move(to: position(at: convert(event.locationInWindow, from: nil)), extending: true)
+    }
+
+    // MARK: - Menú Edición
+
+    private var selectedText: String {
+        guard !selection.isEmpty else { return "" }
+        let (start, end) = (selection.start, selection.end)
+        var lines = (try? engine.lines(start.line, count: end.line - start.line + 1, in: document)) ?? []
+        guard !lines.isEmpty else { return "" }
+        lines[lines.count - 1] = String(decoding: lines[lines.count - 1].utf8.prefix(end.column), as: UTF8.self)
+        lines[0] = String(decoding: lines[0].utf8.dropFirst(start.column), as: UTF8.self)
+        return lines.joined(separator: "\n")
+    }
+
+    @objc func copy(_ sender: Any?) {
+        guard !selection.isEmpty else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(selectedText, forType: .string)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        guard !selection.isEmpty else { return }
+        copy(sender)
+        edit { try engine.erase(backward: true, word: false, in: document) }
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let text = pasteboard.string(forType: .string) else { return }
+        unmarkText()
+        edit { try engine.insert(text, in: document) }
+    }
+
+    @objc override func selectAll(_ sender: Any?) {
+        unmarkText()
+        select(TextSelection(anchor: documentStart, cursor: documentEnd))
+    }
+
+    @objc func undo(_ sender: Any?) {
+        unmarkText()
+        edit { try engine.undo(in: document) }
+    }
+
+    @objc func redo(_ sender: Any?) {
+        unmarkText()
+        edit { try engine.redo(in: document) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)), #selector(cut(_:)): return !selection.isEmpty
+        case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
+        default: return true
+        }
+    }
+
+    // MARK: - NSTextInputClient
+
+    private func offset(_ position: TextPosition) -> Int {
+        (try? engine.utf16(position, in: document)) ?? 0
+    }
+
+    /// Los índices que ve el método de entrada incluyen la composición en curso.
+    private func textRange(_ range: NSRange) -> TextSelection? {
+        guard range.location != NSNotFound,
+              let start = try? engine.position(utf16: range.location, in: document),
+              let end = try? engine.position(utf16: NSMaxRange(range), in: document) else { return nil }
+        return TextSelection(anchor: start, cursor: end)
+    }
+
+    private func plain(_ string: Any) -> String {
+        (string as? NSAttributedString)?.string ?? string as? String ?? ""
+    }
+
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = plain(string)
+        // Con composición, lo confirmado ocupa su sitio, que es el de la selección.
+        if !composing, let range = textRange(replacementRange) {
+            try? engine.select(range, in: document)
+        }
+        marked = ""
+        edit { try engine.insert(text, in: document) }
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !composing, let range = textRange(replacementRange) {
+            select(range)
+        }
+        marked = plain(string)
+        markedSelection = selectedRange.location == NSNotFound
+            ? NSRange(location: marked.utf16.count, length: 0) : selectedRange
+        updateSize()
+        needsDisplay = true
+        revealCaret()
+    }
+
+    func unmarkText() {
+        guard composing else { return }
+        let text = marked
+        marked = ""
+        edit { try engine.insert(text, in: document) }
+    }
+
+    func hasMarkedText() -> Bool { composing }
+
+    func markedRange() -> NSRange {
+        composing ? NSRange(location: offset(selection.start), length: marked.utf16.count)
+                  : NSRange(location: NSNotFound, length: 0)
+    }
+
+    func selectedRange() -> NSRange {
+        let start = offset(selection.start)
+        if composing {
+            return NSRange(location: start + markedSelection.location, length: markedSelection.length)
+        }
+        return NSRange(location: start, length: offset(selection.end) - start)
+    }
+
+    private var textLength: Int {
+        let end = offset(documentEnd)
+        return composing ? end - (offset(selection.end) - offset(selection.start)) + marked.utf16.count : end
+    }
+
+    /// La posición en lo que se ve de un índice UTF-16 del texto con la composición.
+    private func displayPosition(_ index: Int) -> TextPosition {
+        let at = { (offset: Int) in
+            (try? self.engine.position(utf16: offset, in: self.document)) ?? self.documentStart
+        }
+        guard composing else { return at(index) }
+        let start = offset(selection.start)
+        let length = marked.utf16.count
+        if index <= start { return at(index) }
+        if index <= start + length {
+            let inside = TextLayout(marked).column(utf16: index - start)
+            return TextPosition(line: selection.start.line, column: selection.start.column + inside)
+        }
+        // Detrás de la composición: se traduce al texto del motor y se vuelve a situar.
+        var position = at(index - length + offset(selection.end) - start)
+        if position.line == selection.end.line {
+            position.column += selection.start.column + marked.utf8.count - selection.end.column
+        }
+        position.line -= selection.end.line - selection.start.line
+        return position
+    }
+
+    func attributedSubstring(forProposedRange range: NSRange,
+                             actualRange: NSRangePointer?) -> NSAttributedString? {
+        let length = textLength
+        guard range.location != NSNotFound, range.location <= length else { return nil }
+        let start = displayPosition(range.location)
+        let end = displayPosition(range.location + min(range.length, length - range.location))
+        var lines = displayLines(start.line..<end.line + 1)
+        guard !lines.isEmpty else { return nil }
+        lines[lines.count - 1] = String(decoding: lines[lines.count - 1].utf8.prefix(end.column), as: UTF8.self)
+        lines[0] = String(decoding: lines[0].utf8.dropFirst(start.column), as: UTF8.self)
+        let text = lines.joined(separator: "\n")
+        actualRange?.pointee = NSRange(location: composing ? range.location : offset(start),
+                                       length: text.utf16.count)
+        return TextLayout(text).attributed
+    }
+
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] {
+        []
+    }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let window = window, range.location != NSNotFound else { return .zero }
+        let start = displayPosition(range.location)
+        var end = displayPosition(NSMaxRange(range))
+        // Solo la primera línea del rango.
+        if end.line != start.line { end = TextPosition(line: start.line, column: layout(start.line).text.utf8.count) }
+        var rect = caretRect(start)
+        rect.size.width = max(rect.width, point(of: end).x - rect.minX)
+        actualRange?.pointee = range
+        return window.convertToScreen(convert(rect, to: nil))
+    }
+
+    func characterIndex(for point: NSPoint) -> Int {
+        guard let window = window else { return NSNotFound }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        let hit = position(at: local)
+        guard composing else { return offset(hit) }
+        let start = selection.start
+        if hit.line < start.line || (hit.line == start.line && hit.column <= start.column) { return offset(hit) }
+        if hit.line == start.line && hit.column <= start.column + marked.utf8.count {
+            let inside = TextLayout(marked).utf16(column: hit.column - start.column)
+            return offset(start) + inside
+        }
+        return offset(start) + marked.utf16.count
+    }
+
+    // MARK: - Archivos arrastrados
 
     private func files(_ info: NSDraggingInfo) -> [URL] {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]

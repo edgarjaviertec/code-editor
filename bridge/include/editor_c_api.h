@@ -34,7 +34,21 @@ int ce_insert(CEEngine *engine, CEDocument id, CEBytes text);
 int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
 int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
+/* Borra la selección o, si está vacía, desde el cursor hasta «other». */
+int ce_erase_to(CEEngine *engine, CEDocument id, CEPosition other, int backward);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
+int ce_line_count(const CEEngine *engine, CEDocument id, int *out);
+/* Rellena «count» vistas prestadas desde «first»; todas deben existir. */
+int ce_lines(const CEEngine *engine, CEDocument id, int first, size_t count, CEBytes *out);
+/* Unidades UTF-16 del texto lógico, con LF. Dentro de un par sustituto se toma el
+   inicio del carácter y más allá del final, el final. */
+int ce_position_from_utf16(const CEEngine *engine, CEDocument id, size_t offset, CEPosition *out);
+int ce_utf16_from_position(const CEEngine *engine, CEDocument id, CEPosition position, size_t *out);
+int ce_set_selections(CEEngine *engine, CEDocument id, const CESelection *selections, size_t count,
+                      size_t primary);
+/* Siempre da «count» y «primary»; copia hasta «capacity», que puede ser 0. */
+int ce_selections(const CEEngine *engine, CEDocument id, CESelection *out, size_t capacity,
+                  size_t *count, size_t *primary);
 /* Las rutas son los bytes del sistema de archivos, sin nulos. */
 int ce_open(CEEngine *engine, CEBytes path, CEDocument *out);
 int ce_save_as(CEEngine *engine, CEDocument id, CEBytes path);

@@ -5,12 +5,27 @@
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
 
+#include <algorithm>
+#include <vector>
+#include <unordered_map>
 #include <new>
 #include <string>
+
+namespace {
+
+/// Dónde empieza cada línea en unidades UTF-16, para una revisión del texto.
+struct LineStarts {
+    std::uint64_t revision = 0;
+    std::vector<std::size_t> offsets;
+};
+
+}
 
 struct CEEngine {
     editor::EditorEngine engine;
     std::string error;
+    // Se rehace entera tras cada edición; bastaría rehacer desde la línea tocada.
+    mutable std::unordered_map<CEDocument, LineStarts> starts;
 };
 
 struct CEFileJob {
@@ -222,6 +237,7 @@ int ce_close(CEEngine *engine, CEDocument id, int discard)
         engine->error.clear();
         if (!engine->engine.document(id))
             return CE_NOT_FOUND;
+        engine->starts.erase(id);
         return engine->engine.close(id, discard != 0) ? CE_OK : CE_UNSAVED;
     } catch (...) {
         return CE_FAILURE;
@@ -360,6 +376,146 @@ int ce_tab_move(CEEngine *engine, CEDocument id, uint64_t window, size_t index)
     } catch (...) {
         return CE_FAILURE;
     }
+}
+
+int ce_erase_to(CEEngine *engine, CEDocument id, CEPosition other, int backward)
+{
+    if (!engine)
+        return CE_INVALID_ARGUMENT;
+    try {
+        editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        return document->eraseTo({other.line, other.column}, backward != 0) ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_line_count(const CEEngine *engine, CEDocument id, int *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    *out = document->buffer().lineCount();
+    return CE_OK;
+}
+
+int ce_lines(const CEEngine *engine, CEDocument id, int first, size_t count, CEBytes *out)
+{
+    if (!engine || (!out && count))
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    const int total = document->buffer().lineCount();
+    if (first < 0 || first > total || count > static_cast<size_t>(total - first))
+        return CE_INVALID_ARGUMENT;
+    for (size_t i = 0; i < count; ++i) {
+        const std::string &line = document->buffer().line(first + static_cast<int>(i));
+        out[i] = {reinterpret_cast<const uint8_t *>(line.data()), line.size()};
+    }
+    return CE_OK;
+}
+
+namespace {
+
+const std::vector<std::size_t> &lineStarts(const CEEngine &engine, CEDocument id,
+                                           const editor::Document &document)
+{
+    LineStarts &cache = engine.starts[id];
+    if (cache.offsets.empty() || cache.revision != document.revision()) {
+        const editor::TextBuffer &buffer = document.buffer();
+        cache.offsets.clear();
+        std::size_t offset = 0;
+        for (int i = 0; i < buffer.lineCount(); ++i) {
+            cache.offsets.push_back(offset);
+            offset += editor::Unicode::utf16Length(buffer.line(i)) + 1;
+        }
+        cache.revision = document.revision();
+    }
+    return cache.offsets;
+}
+
+}
+
+int ce_position_from_utf16(const CEEngine *engine, CEDocument id, size_t offset, CEPosition *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        const editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        const auto &starts = lineStarts(*engine, id, *document);
+        const auto after = std::upper_bound(starts.begin(), starts.end(), offset);
+        const int line = static_cast<int>(after - starts.begin()) - 1;
+        const std::string &text = document->buffer().line(line);
+        const std::size_t column = editor::Unicode::byteFromUtf16(text, offset - starts[line]);
+        *out = {line, static_cast<int>(column)};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_utf16_from_position(const CEEngine *engine, CEDocument id, CEPosition position, size_t *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        const editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        const editor::TextPosition at = document->buffer().clamp({position.line, position.column});
+        const std::string_view line = document->buffer().line(at.line);
+        *out = lineStarts(*engine, id, *document)[at.line]
+            + editor::Unicode::utf16Length(line.substr(0, static_cast<std::size_t>(at.column)));
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_set_selections(CEEngine *engine, CEDocument id, const CESelection *selections, size_t count,
+                      size_t primary)
+{
+    if (!engine || !selections || primary >= count)
+        return CE_INVALID_ARGUMENT;
+    try {
+        editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        editor::Selections next{{}, primary};
+        for (size_t i = 0; i < count; ++i) {
+            const CESelection &s = selections[i];
+            next.items.push_back({{s.cursor.line, s.cursor.column}, {s.anchor.line, s.anchor.column}});
+        }
+        document->setSelections(std::move(next));
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_selections(const CEEngine *engine, CEDocument id, CESelection *out, size_t capacity,
+                  size_t *count, size_t *primary)
+{
+    if (!engine || (!out && capacity) || !count || !primary)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    const editor::Selections &current = document->selections();
+    *count = current.items.size();
+    *primary = current.primary;
+    for (size_t i = 0; i < std::min(capacity, current.items.size()); ++i) {
+        const editor::Selection &s = current.items[i];
+        out[i] = {{s.cursor.line, s.cursor.column}, {s.anchor.line, s.anchor.column}};
+    }
+    return CE_OK;
 }
 
 const char *ce_version(void)

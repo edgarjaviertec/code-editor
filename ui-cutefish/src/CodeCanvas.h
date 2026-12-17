@@ -1,33 +1,91 @@
 #pragma once
 
 #include "editor/EditorEngine.hpp"
+#include "editor/UndoStack.hpp"
 #include "ui/view.h"
 
+#include <functional>
+#include <map>
+#include <memory>
 #include <string>
+
+namespace cutefish::ui {
+class ScrollView;
+}
 
 namespace ui = cutefish::ui;
 
-/// Muestra las primeras líneas del documento y, al pie, la última entrada recibida.
+/// Dónde estaba el desplazamiento de cada documento, aunque cambie de ventana.
+using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
+
+/// El texto de un documento, dentro de un ScrollView. Solo pide al motor las
+/// líneas que dibuja.
 class CodeCanvas : public ui::View {
 public:
-    CodeCanvas(editor::EditorEngine &engine, editor::DocumentId id);
+    CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions);
 
     void setDocument(editor::DocumentId id);
     /// La primera línea.
     std::string text() const;
-    const std::string &status() const { return m_status; }
-    void setStatus(std::string status);
+    /// La posición del texto más cercana a un punto de la vista.
+    editor::TextPosition positionAt(ui::PointF point);
+    /// Se llama tras cada cambio del texto.
+    std::function<void()> onChange;
 
     bool acceptsFocus() const override { return true; }
     bool acceptsPointer() const override { return true; }
+    bool acceptsTextInput() const override { return true; }
+    ui::TextInputState textInputState() const override;
+    ui::SizeF sizeHint() const override;
 
-protected:
     void paint(ui::Painter &painter) override;
     bool keyPress(const ui::KeyEvent &event) override;
+    void textInput(const ui::TextInputEvent &event) override;
+
+protected:
+    void layout() override;
     void pointerPress(const ui::PointerEvent &event) override;
+    void pointerMove(const ui::PointerEvent &event) override;
+    void pointerRelease(const ui::PointerEvent &event) override;
+    void focusIn(ui::FocusReason reason) override;
+    void focusOut() override;
 
 private:
+    const editor::Document *document() const;
+    editor::Selection selection() const;
+    int lineCount() const;
+    std::string line(int index) const;
+    /// La línea como se ve, con la composición en curso.
+    std::string displayLine(int index) const;
+    int displayLineCount() const;
+    editor::TextPosition caret() const;
+    ui::RectF caretRect(editor::TextPosition position) const;
+
+    void select(editor::Selection next, bool keepX = false);
+    void moveTo(editor::TextPosition position, bool extend, bool keepX = false);
+    void moveVertically(int lines, bool extend);
+    editor::TextPosition previous(editor::TextPosition position, bool word) const;
+    editor::TextPosition next(editor::TextPosition position, bool word) const;
+    void insert(const std::string &text);
+    void erase(bool backward, bool word);
+    void copy();
+    void changed();
+    void reveal();
+    /// Una tarea para después que se anula si la vista ya no existe.
+    void post(std::function<void()> task);
+
     editor::EditorEngine &m_engine;
-    editor::DocumentId m_id;
-    std::string m_status;
+    ui::ScrollView &m_scroll;
+    ScrollPositions &m_positions;
+    editor::DocumentId m_id = 0;
+    /// Composición en curso: se ve aquí y no llega al motor hasta confirmarse.
+    std::string m_preedit;
+    int m_preeditCursor = 0;
+    /// La columna en puntos que intentan conservar las flechas verticales.
+    double m_desiredX = -1;
+    /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
+    double m_widest = 0;
+    bool m_dragging = false;
+    bool m_restore = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

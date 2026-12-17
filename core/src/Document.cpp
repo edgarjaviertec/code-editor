@@ -161,6 +161,15 @@ bool Document::erase(bool backward, bool word)
                    backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete);
 }
 
+bool Document::eraseTo(TextPosition other, bool backward)
+{
+    const Selection selection = m_selections.items[m_selections.primary];
+    if (selection.cursor != selection.anchor)
+        return replace(rangeOf(selection), {}, UndoGroup::Kind::Other);
+    return replace(rangeOf({m_buffer.clamp(other), selection.cursor}), {},
+                   backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete);
+}
+
 bool Document::replace(TextRange range, std::string_view inserted, UndoGroup::Kind kind)
 {
     EditStep step{range.start, m_buffer.text(range), std::string(inserted)};

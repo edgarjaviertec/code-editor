@@ -166,6 +166,44 @@ int main(void)
         CHECK(remove(name) == 0);
     }
 
+    {
+        /* Consultas por bloque, índices UTF-16 y selecciones. */
+        CEDocument doc = 0;
+        CEBytes lines[2];
+        CEPosition at = {0, 0};
+        size_t offset = 0, count = 0, primary = 0;
+        int total = 0;
+        CESelection selection = {{1, 1}, {0, 0}}, copy = {{0, 0}, {0, 0}};
+        /* «a», un emoji (2 unidades), salto y «ñ». */
+        CHECK(ce_new_document(engine, bytes("a\xF0\x9F\x98\x80\n\xC3\xB1", 8), &doc) == CE_OK);
+        CHECK(ce_line_count(engine, doc, &total) == CE_OK && total == 2);
+        CHECK(ce_lines(engine, doc, 0, 2, lines) == CE_OK && lines[0].size == 5 && lines[1].size == 2);
+        CHECK(ce_lines(engine, doc, 1, 2, lines) == CE_INVALID_ARGUMENT);
+        CHECK(ce_position_from_utf16(engine, doc, 2, &at) == CE_OK && at.line == 0 && at.column == 1);
+        CHECK(ce_position_from_utf16(engine, doc, 4, &at) == CE_OK && at.line == 1 && at.column == 0);
+        CHECK(ce_position_from_utf16(engine, doc, 99, &at) == CE_OK && at.line == 1 && at.column == 2);
+        at.line = 1;
+        at.column = 2;
+        CHECK(ce_utf16_from_position(engine, doc, at, &offset) == CE_OK && offset == 5);
+        CHECK(ce_set_selections(engine, doc, &selection, 1, 1) == CE_INVALID_ARGUMENT);
+        CHECK(ce_set_selections(engine, doc, &selection, 1, 0) == CE_OK);
+        CHECK(ce_selections(engine, doc, NULL, 0, &count, &primary) == CE_OK && count == 1);
+        CHECK(ce_selections(engine, doc, &copy, 1, &count, &primary) == CE_OK);
+        /* La columna 1 cae dentro de la ñ: se ajusta a su inicio. */
+        CHECK(copy.cursor.line == 1 && copy.cursor.column == 0);
+        at.line = 0;
+        at.column = 0;
+        selection.anchor.line = selection.cursor.line = 0;
+        selection.anchor.column = selection.cursor.column = 5;
+        CHECK(ce_set_selections(engine, doc, &selection, 1, 0) == CE_OK);
+        at.column = 1;
+        CHECK(ce_erase_to(engine, doc, at, 1) == CE_OK);
+        CHECK(ce_lines(engine, doc, 0, 1, lines) == CE_OK && lines[0].size == 1);
+        /* La caché de posiciones sigue a la edición. */
+        CHECK(ce_position_from_utf16(engine, doc, 2, &at) == CE_OK && at.line == 1 && at.column == 0);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

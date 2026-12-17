@@ -103,7 +103,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.representedURL = url
         window.title = url?.lastPathComponent ?? "Sin título"
         window.isDocumentEdited = (try? engine.isModified(id)) ?? false
-        window.contentView?.needsDisplay = true
+        (window.contentView as? NSScrollView)?.documentView?.needsDisplay = true
     }
 
     /// Las pestañas nativas se reordenan y separan sin avisar: se vuelcan al motor.
@@ -138,10 +138,17 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingIdentifier = appName
         window.delegate = self
-        let canvas = CodeCanvasView(frame: .zero)
-        canvas.line = { [weak self] index in try? self?.engine.line(index, in: id) }
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        let canvas = CodeCanvasView(engine: engine, document: id)
+        canvas.onChange = { [weak self] in self?.refresh(id) }
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
-        window.contentView = canvas
+        scroll.documentView = canvas
+        window.contentView = scroll
+        window.initialFirstResponder = canvas
+        window.makeFirstResponder(canvas)
         return window
     }
 

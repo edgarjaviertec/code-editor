@@ -12,6 +12,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/Engine.swift
     swift/FileActions.swift
     swift/MainWindow.swift
+    swift/TextLayout.swift
     swift/CodeCanvasView.swift
 )
 set_target_properties(code_editor_mac PROPERTIES

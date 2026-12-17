@@ -39,9 +39,24 @@ if(TARGET code_editor_linux)
     find_package(CutefishToolkit REQUIRED)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-cutefish/src")
     add_executable(cutefish_test CutefishTest.cpp
-        "${ui_dir}/FileActions.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp")
+        "${ui_dir}/FileActions.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
+        "${ui_dir}/CodeLayout.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
     target_compile_definitions(cutefish_test PRIVATE EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}")
     target_link_libraries(cutefish_test PRIVATE editor_core Cutefish::Toolkit GTest::gtest_main)
     gtest_discover_tests(cutefish_test)
+endif()
+
+if(TARGET code_editor_mac)
+    # Igual que en ui-macos: con hilos, Swift 5.7.2 no compila.
+    set(CMAKE_Swift_NUM_THREADS 0)
+    enable_language(Swift)
+    set(ui_dir "${PROJECT_SOURCE_DIR}/ui-macos/swift")
+    add_executable(mac_text_test MacTextTests.swift
+        "${ui_dir}/CodeCanvasView.swift" "${ui_dir}/Engine.swift" "${ui_dir}/TextLayout.swift")
+    target_compile_options(mac_text_test PRIVATE -parse-as-library
+        "SHELL:-import-objc-header \"${PROJECT_SOURCE_DIR}/ui-macos/bridge/Bridging-Header.h\"")
+    set_target_properties(mac_text_test PROPERTIES Swift_LANGUAGE_VERSION 5)
+    target_link_libraries(mac_text_test PRIVATE editor_c_api c++)
+    add_test(NAME MacTextTest COMMAND mac_text_test)
 endif()

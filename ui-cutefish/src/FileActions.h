@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CodeCanvas.h"
 #include "base/thread_pool.h"
 #include "editor/EditorEngine.hpp"
 
@@ -22,6 +23,7 @@ public:
     ~FileActions();
 
     editor::EditorEngine &engine() { return m_engine; }
+    ScrollPositions &scrollPositions() { return m_scrollPositions; }
 
     /// Una ventana con una pestaña vacía.
     MainWindow &newWindow();
@@ -58,4 +60,5 @@ private:
     std::map<std::uint64_t, cutefish::base::Job> m_jobs;
     std::uint64_t m_lastJob = 0;
     std::set<editor::DocumentId> m_saving;
+    ScrollPositions m_scrollPositions;
 };

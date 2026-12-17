@@ -6,6 +6,7 @@ add_executable(code_editor_linux
     src/FileActions.cpp
     src/MainWindow.cpp
     src/CodeCanvas.cpp
+    src/CodeLayout.cpp
 )
 set_target_properties(code_editor_linux PROPERTIES OUTPUT_NAME "${EDITOR_EXECUTABLE}")
 target_compile_definitions(code_editor_linux PRIVATE

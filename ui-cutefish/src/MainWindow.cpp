@@ -12,6 +12,7 @@
 #include "ui/file_drop_area.h"
 #include "ui/label.h"
 #include "ui/layout.h"
+#include "ui/scroll_view.h"
 #include "ui/window_header.h"
 
 #include <algorithm>
@@ -127,8 +128,13 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     auto *header = windowHeader->setContent<Header>(*this);
     m_tabBar = header->tabBar;
 
-    m_canvas = column->addChild<CodeCanvas>(m_files.engine(), 0);
+    auto *scroll = column->addChild<ui::ScrollView>();
+    scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
+    scroll->setScrollDirections(true, true);
+    m_canvas = scroll->setContent<CodeCanvas>(m_files.engine(), *scroll, m_files.scrollPositions());
     m_canvas->setLayoutHints({.fillWidth = true, .fillHeight = true});
+    // Marca la pestaña como modificada y pone al día el título.
+    m_canvas->onChange = [this] { sync(); };
 
     m_window.setContentView(std::move(root));
 
