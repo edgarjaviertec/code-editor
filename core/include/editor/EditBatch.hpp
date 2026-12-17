@@ -1,0 +1,32 @@
+#pragma once
+
+#include "editor/UndoStack.hpp"
+
+#include <optional>
+
+namespace editor {
+
+struct Replacement {
+    TextRange range;
+    std::string text;
+    std::size_t source;
+};
+
+class EditBatch {
+public:
+    static Selections normalize(const TextBuffer &buffer, Selections input);
+    /// Valida el lote y calcula las posiciones sin modificar el búfer.
+    /// Los rangos usan coordenadas originales y el texto usa UTF-8 con saltos LF.
+    static std::optional<UndoGroup> prepare(const TextBuffer &buffer,
+                                          const Selections &before,
+                                          std::vector<Replacement> changes);
+
+private:
+    friend class Document;
+    static std::optional<UndoGroup> prepare(const TextBuffer &buffer,
+                                          const Selections &before,
+                                          std::vector<Replacement> changes,
+                                          bool preserveSelections);
+};
+
+}

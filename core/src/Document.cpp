@@ -4,6 +4,7 @@
 #include "editor/Document.hpp"
 #include "editor/Unicode.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <utility>
@@ -97,6 +98,30 @@ TextRange rangeOf(const Selection &selection)
     return forward ? TextRange{a, c} : TextRange{c, a};
 }
 
+TextPosition characterBoundary(const TextBuffer &buffer, TextPosition cursor, bool backward)
+{
+    const std::string &line = buffer.line(cursor.line);
+    const auto column = static_cast<std::size_t>(cursor.column);
+    if (backward) {
+        if (column > 0)
+            return {cursor.line, static_cast<int>(previousIndex(line, column))};
+        if (cursor.line > 0)
+            return {cursor.line - 1, static_cast<int>(buffer.line(cursor.line - 1).size())};
+    } else {
+        if (column < line.size())
+            return {cursor.line, static_cast<int>(nextIndex(line, column))};
+        if (cursor.line + 1 < buffer.lineCount())
+            return {cursor.line + 1, 0};
+    }
+    return cursor;
+}
+
+std::size_t indentLength(const std::string &line)
+{
+    const auto end = line.find_first_not_of(" \t");
+    return end == std::string::npos ? line.size() : end;
+}
+
 }
 
 Document::Document(std::string_view initial)
@@ -108,8 +133,7 @@ void Document::setSelections(Selections next)
 {
     if (next.primary >= next.items.size())
         return;
-    for (Selection &selection : next.items)
-        selection = {m_buffer.clamp(selection.cursor), m_buffer.clamp(selection.anchor)};
+    next = EditBatch::normalize(m_buffer, std::move(next));
     if (next == m_selections)
         return;
     m_selections = std::move(next);
@@ -130,64 +154,115 @@ bool Document::insertText(std::string_view utf8)
             text += '\n';
     }
     const bool typed = text.find('\n') == std::string::npos && Unicode::utf16Length(text) <= 2;
-    const TextRange range = rangeOf(m_selections.items[m_selections.primary]);
-    return replace(range, text, typed ? UndoGroup::Kind::Typing : UndoGroup::Kind::Other);
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i)
+        changes.push_back({rangeOf(m_selections.items[i]), text, i});
+    return applyBatch(std::move(changes), typed ? UndoGroup::Kind::Typing : UndoGroup::Kind::Other);
 }
 
 bool Document::erase(bool backward, bool word)
 {
-    const Selection selection = m_selections.items[m_selections.primary];
-    if (selection.cursor != selection.anchor)
-        return replace(rangeOf(selection), {}, UndoGroup::Kind::Other);
-
-    const TextPosition cursor = selection.cursor;
-    const std::string &line = m_buffer.line(cursor.line);
-    const auto column = static_cast<std::size_t>(cursor.column);
-    TextPosition other = cursor;
-    if (word) {
-        other = wordBoundary(m_buffer, cursor, !backward);
-    } else if (backward) {
-        if (column > 0)
-            other.column = static_cast<int>(previousIndex(line, column));
-        else if (cursor.line > 0)
-            other = {cursor.line - 1, static_cast<int>(m_buffer.line(cursor.line - 1).size())};
-    } else {
-        if (column < line.size())
-            other.column = static_cast<int>(nextIndex(line, column));
-        else if (cursor.line + 1 < m_buffer.lineCount())
-            other = {cursor.line + 1, 0};
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    auto kind = backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const Selection &selection = m_selections.items[i];
+        TextRange range = rangeOf(selection);
+        if (selection.cursor == selection.anchor) {
+            const auto other = word ? wordBoundary(m_buffer, selection.cursor, !backward)
+                                    : characterBoundary(m_buffer, selection.cursor, backward);
+            range = rangeOf({other, selection.cursor});
+        } else {
+            kind = UndoGroup::Kind::Other;
+        }
+        changes.push_back({range, {}, i});
     }
-    return replace(rangeOf({other, cursor}), {},
-                   backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete);
+    return applyBatch(std::move(changes), kind);
 }
 
 bool Document::eraseTo(TextPosition other, bool backward)
 {
-    const Selection selection = m_selections.items[m_selections.primary];
+    const Selection &selection = m_selections.items[m_selections.primary];
     if (selection.cursor != selection.anchor)
-        return replace(rangeOf(selection), {}, UndoGroup::Kind::Other);
-    return replace(rangeOf({m_buffer.clamp(other), selection.cursor}), {},
-                   backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete);
+        return applyBatch({{rangeOf(selection), {}, m_selections.primary}});
+    const auto kind = backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete;
+    return applyBatch({{rangeOf({m_buffer.clamp(other), selection.cursor}), {}, m_selections.primary}}, kind);
 }
 
-bool Document::replace(TextRange range, std::string_view inserted, UndoGroup::Kind kind)
+bool Document::insertNewline(bool autoIndent)
 {
-    EditStep step{range.start, m_buffer.text(range), std::string(inserted)};
-    const TextPosition end = TextBuffer::endOf(range.start, inserted);
-    const Selections after{{Selection{end, end}}, 0};
-    if (step.removed == step.inserted) {
-        if (!step.removed.empty())
-            setSelections(after);
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const TextRange range = rangeOf(m_selections.items[i]);
+        std::string text = "\n";
+        if (autoIndent) {
+            const auto &line = m_buffer.line(range.start.line);
+            const auto prefix = std::min(indentLength(line), static_cast<std::size_t>(range.start.column));
+            text.append(line, 0, prefix);
+        }
+        changes.push_back({range, std::move(text), i});
+    }
+    return applyBatch(std::move(changes));
+}
+
+bool Document::indent(bool unindent)
+{
+    std::vector<Replacement> changes;
+    int nextLine = 0;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const auto range = rangeOf(m_selections.items[i]);
+        // Una selección que termina al inicio de una línea no la incluye.
+        const bool endsAtLineStart = range.start.line != range.end.line && range.end.column == 0;
+        const int last = range.end.line - endsAtLineStart;
+        for (int line = std::max(nextLine, range.start.line); line <= last; ++line) {
+            if (!unindent) {
+                changes.push_back({{{line, 0}, {line, 0}}, "\t", i});
+                continue;
+            }
+            const auto &text = m_buffer.line(line);
+            int count = 0;
+            if (!text.empty() && text.front() == '\t') {
+                count = 1;
+            } else {
+                constexpr int tabWidth = 4;
+                while (count < tabWidth && static_cast<std::size_t>(count) < text.size() && text[count] == ' ')
+                    ++count;
+            }
+            if (count)
+                changes.push_back({{{line, 0}, {line, count}}, {}, i});
+        }
+        nextLine = std::max(nextLine, last + 1);
+    }
+    return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
+}
+
+bool Document::applyBatch(std::vector<Replacement> changes)
+{
+    return applyBatch(std::move(changes), UndoGroup::Kind::Other);
+}
+
+bool Document::applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections)
+{
+    auto group = EditBatch::prepare(m_buffer, m_selections, std::move(changes), preserveSelections);
+    if (!group)
+        return false;
+    if (group->steps.empty()) {
+        setSelections(std::move(group->after));
         return false;
     }
 
+    // Los multicursores producen un grupo independiente por comando.
+    if (m_selections.items.size() == 1)
+        group->kind = kind;
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    UndoGroup group{{}, m_selections, after, kind,
-                    std::chrono::duration_cast<std::chrono::milliseconds>(now).count()};
-    apply(step, false);
-    group.steps.push_back(std::move(step));
-    m_undo.push(std::move(group));
-    m_selections = after;
+    group->time = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+    for (const auto &step : group->steps)
+        apply(step, false);
+    group->after = EditBatch::normalize(m_buffer, std::move(group->after));
+    m_selections = group->after;
+    m_undo.push(std::move(*group));
     ++m_revision;
     return true;
 }

@@ -29,12 +29,16 @@ void ce_destroy(CEEngine *engine);
 int ce_new_document(CEEngine *engine, CEBytes initial, CEDocument *out);
 /* out es prestado: vence al modificar o destruir el documento. */
 int ce_line(const CEEngine *engine, CEDocument id, int line, CEBytes *out);
-/* Editan sobre la selección principal e invalidan las vistas prestadas. */
+/* Editan sobre todas las selecciones e invalidan las vistas prestadas. */
 int ce_insert(CEEngine *engine, CEDocument id, CEBytes text);
 int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
+/* Inserta un salto en cada selección. Puede copiar la sangría hasta el inicio del rango. */
+int ce_newline(CEEngine *engine, CEDocument id, int auto_indent);
+/* Sangra una vez cada línea seleccionada, conservando la orientación de los rangos. */
+int ce_indent(CEEngine *engine, CEDocument id, int unindent);
 int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
-/* Borra la selección o, si está vacía, desde el cursor hasta «other». */
+/* Borra la selección principal o, si está vacía, desde su cursor hasta «other». */
 int ce_erase_to(CEEngine *engine, CEDocument id, CEPosition other, int backward);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
 int ce_line_count(const CEEngine *engine, CEDocument id, int *out);
@@ -44,6 +48,7 @@ int ce_lines(const CEEngine *engine, CEDocument id, int first, size_t count, CEB
    inicio del carácter y más allá del final, el final. */
 int ce_position_from_utf16(const CEEngine *engine, CEDocument id, size_t offset, CEPosition *out);
 int ce_utf16_from_position(const CEEngine *engine, CEDocument id, CEPosition position, size_t *out);
+/* Ajusta, ordena y fusiona selecciones, conservando la identidad de la principal. */
 int ce_set_selections(CEEngine *engine, CEDocument id, const CESelection *selections, size_t count,
                       size_t primary);
 /* Siempre da «count» y «primary»; copia hasta «capacity», que puede ser 0. */

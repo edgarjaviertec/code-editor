@@ -1,5 +1,6 @@
 add_library(editor_core STATIC
     src/Document.cpp
+    src/EditBatch.cpp
     src/EditorEngine.cpp
     src/FileIO.cpp
     src/TabModel.cpp

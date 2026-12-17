@@ -204,6 +204,57 @@ int main(void)
         CHECK(ce_close(engine, doc, 1) == CE_OK);
     }
 
+    {
+        enum { cursors = 1000 };
+        CEDocument doc = 0;
+        char original[cursors * 3];
+        CESelection selections[cursors], actual[cursors];
+        CEBytes line = {0};
+        uint64_t revision = 0;
+        size_t count = 0, primary = 0;
+        for (int i = 0; i < cursors; ++i) {
+            const int start = 3 * i;
+            memcpy(original + start, "aa ", 3);
+            selections[i] = (i % 2 == 0) ? (CESelection){{0, start}, {0, start + 2}}
+                                         : (CESelection){{0, start + 2}, {0, start}};
+        }
+        CHECK(ce_new_document(engine, bytes(original, sizeof original), &doc) == CE_OK);
+        CHECK(ce_set_selections(engine, doc, selections, cursors, 317) == CE_OK);
+        CHECK(ce_insert(engine, doc, bytes("X", 1)) == CE_OK);
+        CHECK(ce_revision(engine, doc, &revision) == CE_OK && revision == 1);
+        CHECK(ce_line(engine, doc, 0, &line) == CE_OK && line.size == cursors * 2);
+        CHECK(ce_selections(engine, doc, actual, cursors, &count, &primary) == CE_OK);
+        CHECK(count == cursors && primary == 317);
+        for (int i = 0; i < cursors; ++i) {
+            CHECK(line.data[i * 2] == 'X' && line.data[i * 2 + 1] == ' ');
+            CHECK(actual[i].cursor.column == i * 2 + 1 && actual[i].anchor.column == i * 2 + 1);
+        }
+        CHECK(ce_undo(engine, doc) == CE_OK);
+        CHECK(ce_line(engine, doc, 0, &line) == CE_OK && line.size == sizeof original);
+        CHECK(memcmp(line.data, original, sizeof original) == 0);
+        CHECK(ce_selections(engine, doc, actual, cursors, &count, &primary) == CE_OK);
+        CHECK(count == cursors && primary == 317);
+        for (int i = 0; i < cursors; ++i) {
+            CHECK(actual[i].cursor.line == 0 && actual[i].anchor.line == 0);
+            CHECK(actual[i].cursor.column == selections[i].cursor.column);
+            CHECK(actual[i].anchor.column == selections[i].anchor.column);
+        }
+        CHECK(ce_undo(engine, doc) == CE_NO_CHANGE);
+        CHECK(ce_redo(engine, doc) == CE_OK);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+
+        CHECK(ce_new_document(engine, bytes("  a", 3), &doc) == CE_OK);
+        selections[0] = (CESelection){{0, 3}, {0, 3}};
+        CHECK(ce_set_selections(engine, doc, selections, 1, 0) == CE_OK);
+        CHECK(ce_newline(engine, doc, 1) == CE_OK);
+        CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 2);
+        CHECK(ce_indent(engine, doc, 1) == CE_OK);
+        CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 0);
+        CHECK(ce_undo(engine, doc) == CE_OK);
+        CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 2);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

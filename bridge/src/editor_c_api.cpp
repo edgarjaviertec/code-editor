@@ -160,6 +160,20 @@ int ce_erase(CEEngine *engine, CEDocument id, int backward, int word)
     });
 }
 
+int ce_newline(CEEngine *engine, CEDocument id, int auto_indent)
+{
+    return edit(engine, id, [auto_indent](editor::Document &document) {
+        return document.insertNewline(auto_indent != 0);
+    });
+}
+
+int ce_indent(CEEngine *engine, CEDocument id, int unindent)
+{
+    return edit(engine, id, [unindent](editor::Document &document) {
+        return document.indent(unindent != 0);
+    });
+}
+
 int ce_undo(CEEngine *engine, CEDocument id)
 {
     return edit(engine, id, [](editor::Document &document) { return document.undo(); });
