@@ -2,6 +2,8 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindow?
+    private var startupURLs: [URL] = []
+    private var finishedLaunching = false
 
     // El motor debe existir antes de que Finder pida abrir archivos.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -21,12 +23,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let main = mainWindow else { return }
         if main.documents.isEmpty { main.newDocument(inNewWindow: true) }
         let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
-        main.files.open(arguments.map { URL(fileURLWithPath: $0) })
+        finishedLaunching = true
+        main.files.open(startupURLs + arguments.map { URL(fileURLWithPath: $0) })
+        startupURLs.removeAll()
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        mainWindow?.files.open(urls.filter(\.isFileURL))
+        let files = urls.filter(\.isFileURL)
+        // Finder puede pedir la apertura antes de que exista la pestaña que se va a sustituir.
+        if finishedLaunching {
+            mainWindow?.files.open(files)
+        } else {
+            startupURLs.append(contentsOf: files)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
