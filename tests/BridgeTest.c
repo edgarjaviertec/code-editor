@@ -255,6 +255,29 @@ int main(void)
         CHECK(ce_close(engine, doc, 1) == CE_OK);
     }
 
+    {
+        CEDocument doc = 0;
+        CEBytes text = {0};
+        size_t count = 0, primary = 0;
+        CHECK(ce_new_document(engine, bytes("sol sol sol", 11), &doc) == CE_OK);
+        CHECK(ce_select_next(engine, doc) == CE_OK);
+        CHECK(ce_select_next(engine, doc) == CE_OK);
+        CHECK(ce_select_next(engine, doc) == CE_OK);
+        CHECK(ce_select_next(engine, doc) == CE_NO_CHANGE);
+        CHECK(ce_clipboard_text(engine, doc, &text) == CE_OK);
+        CHECK(text.size == 11 && memcmp(text.data, "sol\nsol\nsol", 11) == 0);
+        CHECK(ce_selections(engine, doc, NULL, 0, &count, &primary) == CE_OK);
+        CHECK(count == 3 && primary == 2);
+        CHECK(ce_keep_primary(engine, doc) == CE_OK);
+        CHECK(ce_keep_primary(engine, doc) == CE_NO_CHANGE);
+        CHECK(ce_toggle_caret(engine, doc, (CEPosition){0, 0}) == CE_OK);
+        const CEPosition points[] = {{0, 0}, {0, 8}};
+        CHECK(ce_erase_to_all(engine, doc, points, 1, 1) == CE_INVALID_ARGUMENT);
+        CHECK(ce_erase_to_all(engine, doc, points, 2, 1) == CE_OK);
+        CHECK(lineEquals(engine, doc, 0, "sol sol ", 8));
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

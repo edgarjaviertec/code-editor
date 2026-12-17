@@ -24,6 +24,7 @@ struct LineStarts {
 struct CEEngine {
     editor::EditorEngine engine;
     std::string error;
+    std::string clipboard;
     // Se rehace entera tras cada edición; bastaría rehacer desde la línea tocada.
     mutable std::unordered_map<CEDocument, LineStarts> starts;
 };
@@ -401,6 +402,64 @@ int ce_erase_to(CEEngine *engine, CEDocument id, CEPosition other, int backward)
         if (!document)
             return CE_NOT_FOUND;
         return document->eraseTo({other.line, other.column}, backward != 0) ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_erase_to_all(CEEngine *engine, CEDocument id, const CEPosition *positions, size_t count, int backward)
+{
+    if (!engine || !positions || !count)
+        return CE_INVALID_ARGUMENT;
+    try {
+        auto *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        if (count != document->selections().items.size())
+            return CE_INVALID_ARGUMENT;
+        std::vector<editor::TextPosition> others;
+        others.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+            others.push_back({positions[i].line, positions[i].column});
+        return document->eraseToAll(others, backward != 0) ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position)
+{
+    return edit(engine, id, [position](editor::Document &document) {
+        return document.toggleCaret({position.line, position.column});
+    });
+}
+
+int ce_select_next(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.selectNextOccurrence(); });
+}
+
+int ce_keep_primary(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) {
+        if (document.selections().items.size() == 1)
+            return false;
+        document.keepPrimary();
+        return true;
+    });
+}
+
+int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        const auto *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        engine->clipboard = document->clipboardText();
+        *out = {reinterpret_cast<const uint8_t *>(engine->clipboard.data()), engine->clipboard.size()};
+        return CE_OK;
     } catch (...) {
         return CE_FAILURE;
     }

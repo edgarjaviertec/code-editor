@@ -37,6 +37,12 @@ public:
     /// Borra la selección o, si está vacía, hasta «other»: la interfaz, que conoce
     /// los grafemas, decide cuánto ocupa un carácter. Actúa sobre la selección principal.
     bool eraseTo(TextPosition other, bool backward);
+    /// Cada posición corresponde a una selección en el orden de selections().
+    bool eraseToAll(const std::vector<TextPosition> &others, bool backward);
+    bool toggleCaret(TextPosition position);
+    bool selectNextOccurrence();
+    void keepPrimary();
+    std::string clipboardText() const;
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().
     bool applyBatch(std::vector<Replacement> changes);
     bool insertNewline(bool autoIndent);

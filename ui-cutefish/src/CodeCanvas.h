@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/timer.h"
 #include "editor/EditorEngine.hpp"
 #include "editor/UndoStack.hpp"
 #include "ui/view.h"
@@ -68,7 +69,11 @@ private:
     editor::TextPosition next(editor::TextPosition position, bool word) const;
     void insert(const std::string &text);
     void erase(bool backward, bool word);
-    void copy();
+    bool copy();
+    void paste();
+    void selectionChanged();
+    void restartBlink();
+    void setZoom(double zoom);
     void changed();
     void reveal();
     /// Una tarea para después que se anula si la vista ya no existe.
@@ -85,6 +90,10 @@ private:
     double m_desiredX = -1;
     /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
     double m_widest = 0;
+    double m_zoom = 1;
+    bool m_caretVisible = true;
+    cutefish::base::Timer m_blink;
+    std::uint64_t m_documentGeneration = 0;
     bool m_dragging = false;
     bool m_restore = false;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

@@ -12,9 +12,9 @@ namespace ui = cutefish::ui;
 /// Las columnas son bytes UTF-8.
 class CodeLayout {
 public:
-    CodeLayout(std::string text, double scale);
+    CodeLayout(std::string text, double scale, double zoom = 1);
 
-    static double lineHeight(double scale);
+    static double lineHeight(double scale, double zoom = 1);
 
     double width() const;
     double cursorToX(std::size_t column) const;

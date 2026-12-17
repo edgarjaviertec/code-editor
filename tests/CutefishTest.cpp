@@ -3,6 +3,8 @@
 
 #include "editor/Document.hpp"
 #include "ui/application.h"
+#include "ui/clipboard.h"
+#include "ui/scroll_view.h"
 #include "ui/event.h"
 #include "ui/keys.h"
 #include "ui/image.h"
@@ -182,6 +184,113 @@ TEST_F(CutefishTest, TypeSelectAndScroll)
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
     driver->layout();
     EXPECT_NEAR(canvas->mapToWindow({0, 0}).x, 0, 2);
+}
+
+TEST_F(CutefishTest, MultiCursorCommands)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    const auto id = window.currentDocument();
+    auto &document = *engine.document(id);
+    canvas->setFocus();
+    document.insertText("sol sol sol");
+    driver->typeKey(ui::key::Home);
+    for (int i = 0; i < 4; ++i)
+        driver->typeKey('d', ui::ControlModifier);
+    ASSERT_EQ(document.selections().items.size(), 3u);
+    driver->typeKey('c', ui::ControlModifier);
+    std::string copied;
+    ui::Clipboard::requestText([&](std::string text) { copied = std::move(text); });
+    EXPECT_EQ(copied, "sol\nsol\nsol");
+    canvas->textInput({.preedit = "x", .preeditCursorBegin = 1});
+    canvas->textInput({.commit = "ñ"});
+    EXPECT_EQ(canvas->text(), "ñ ñ ñ");
+    driver->typeKey('z', ui::ControlModifier);
+    EXPECT_EQ(canvas->text(), "sol sol sol");
+    EXPECT_EQ(document.selections().items.size(), 3u);
+    driver->typeKey('x', ui::ControlModifier);
+    EXPECT_EQ(canvas->text(), "  ");
+    ui::Clipboard::setText("Z");
+    driver->typeKey('v', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return canvas->text() == "Z Z Z"; }));
+    driver->typeKey('z', ui::ControlModifier);
+    driver->typeKey('z', ui::ControlModifier);
+    canvas->textInput({.deleteBefore = 1, .commit = "X"});
+    EXPECT_EQ(canvas->text(), "sol sol soX");
+    EXPECT_EQ(document.selections().items.size(), 1u);
+
+    driver->typeKey(ui::key::Home);
+    driver->layout();
+    const auto point = canvas->mapToWindow({36, 12});
+    ui::TestInput::press(window.window(), point, ui::MouseButton::Left, ui::ControlModifier);
+    ui::TestInput::movePointer(window.window(), {point.x + 25, point.y});
+    ui::TestInput::release(window.window(), {point.x + 25, point.y});
+    ASSERT_EQ(document.selections().items.size(), 2u);
+    ui::TestInput::press(window.window(), point, ui::MouseButton::Left, ui::ControlModifier);
+    ui::TestInput::release(window.window(), point);
+    EXPECT_EQ(document.selections().items.size(), 1u);
+    const auto height = canvas->sizeHint().height;
+    driver->typeKey('=', ui::ControlModifier);
+    EXPECT_GT(canvas->sizeHint().height, height);
+
+    // La respuesta se entrega en otra vuelta del bucle y caduca si cambió la revisión o la vista murió.
+    ui::Clipboard::setText("tarde");
+    ui::KeyEvent paste;
+    paste.key = 'v';
+    paste.modifiers = ui::ControlModifier;
+    ASSERT_TRUE(canvas->keyPress(paste));
+    document.insertText("!");
+    const auto edited = canvas->text();
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(30));
+    EXPECT_EQ(canvas->text(), edited);
+    {
+        ui::ScrollView scroll;
+        ScrollPositions positions;
+        CodeCanvas detached(engine, scroll, positions);
+        detached.setDocument(id);
+        ASSERT_TRUE(detached.keyPress(paste));
+    }
+    Driver::waitFor([] { return false; }, std::chrono::milliseconds(30));
+    EXPECT_EQ(canvas->text(), edited);
+}
+
+TEST_F(CutefishTest, RendersSecondaryWithPrimaryOffscreen)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    std::string text = "sol\n";
+    for (int i = 0; i < 80; ++i)
+        text += "relleno\n";
+    text += "sol";
+    ASSERT_TRUE(document.insertText(text));
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->requestLayout();
+    driver->layout();
+    auto before = ui::TestInput::presentFrame(window.window());
+    ASSERT_FALSE(before.isNull());
+    ASSERT_TRUE(document.selectNextOccurrence());
+    ASSERT_TRUE(document.selectNextOccurrence());
+    EXPECT_EQ(document.selections().items[document.selections().primary].cursor.line, 81);
+    canvas->requestPaint();
+    auto after = ui::TestInput::presentFrame(window.window());
+    ASSERT_FALSE(after.isNull());
+    const auto point = canvas->mapToWindow({17, 8});
+    int changed = 0;
+    for (int y = 1; y < 16; ++y) {
+        for (int x = 0; x < 20; ++x) {
+            const int px = static_cast<int>(point.x) + x;
+            const int py = static_cast<int>(point.y) + y;
+            changed += before.pixel(px, py).argb() != after.pixel(px, py).argb();
+        }
+    }
+    EXPECT_GT(changed, 20);
 }
 
 TEST_F(CutefishTest, OpenSaveAndClose)

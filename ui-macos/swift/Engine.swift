@@ -226,16 +226,54 @@ final class Engine {
         return views.map(string)
     }
 
-    /// La selección principal.
-    func selection(of document: UInt64) throws -> TextSelection {
+    /// Selecciones en orden de documento y el índice de la principal.
+    func selections(of document: UInt64) throws -> (items: [TextSelection], primary: Int) {
         var count = 0
         var primary = 0
         try check(ce_selections(handle, document, nil, 0, &count, &primary))
         let zero = CEPosition(line: 0, column: 0)
         var all = [CESelection](repeating: CESelection(cursor: zero, anchor: zero), count: count)
-        try check(ce_selections(handle, document, &all, count, &count, &primary))
-        return TextSelection(anchor: TextPosition(all[primary].anchor),
-                             cursor: TextPosition(all[primary].cursor))
+        let capacity = all.count
+        try check(ce_selections(handle, document, &all, capacity, &count, &primary))
+        return (all.map { TextSelection(anchor: TextPosition($0.anchor), cursor: TextPosition($0.cursor)) }, primary)
+    }
+
+    func selection(of document: UInt64) throws -> TextSelection {
+        let state = try selections(of: document)
+        return state.items[state.primary]
+    }
+
+    func toggleCaret(_ at: TextPosition, in document: UInt64) throws -> Bool {
+        try changed(ce_toggle_caret(handle, document, at.c))
+    }
+
+    func selectNext(in document: UInt64) throws -> Bool {
+        try changed(ce_select_next(handle, document))
+    }
+
+    func keepPrimary(in document: UInt64) throws -> Bool {
+        try changed(ce_keep_primary(handle, document))
+    }
+
+    func newline(in document: UInt64) throws -> Bool {
+        try changed(ce_newline(handle, document, 1))
+    }
+
+    func indent(in document: UInt64, unindent: Bool) throws -> Bool {
+        try changed(ce_indent(handle, document, unindent ? 1 : 0))
+    }
+
+    func erase(to positions: [TextPosition], in document: UInt64, backward: Bool) throws -> Bool {
+        let values = positions.map(\.c)
+        return try values.withUnsafeBufferPointer {
+            try changed(ce_erase_to_all(handle, document, $0.baseAddress, $0.count, backward ? 1 : 0))
+        }
+    }
+
+    func clipboardText(in document: UInt64) throws -> String {
+        var value = CEBytes()
+        try check(ce_clipboard_text(handle, document, &value))
+        return string(value)
     }
 
     func select(_ selection: TextSelection, in document: UInt64) throws {

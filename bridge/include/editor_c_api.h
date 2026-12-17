@@ -40,6 +40,13 @@ int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
 /* Borra la selección principal o, si está vacía, desde su cursor hasta «other». */
 int ce_erase_to(CEEngine *engine, CEDocument id, CEPosition other, int backward);
+/* Cada destino corresponde a una selección, en el orden de ce_selections. */
+int ce_erase_to_all(CEEngine *engine, CEDocument id, const CEPosition *positions, size_t count, int backward);
+int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position);
+int ce_select_next(CEEngine *engine, CEDocument id);
+int ce_keep_primary(CEEngine *engine, CEDocument id);
+/* Texto prestado hasta la siguiente llamada a ce_clipboard_text o la destrucción del motor. */
+int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
 int ce_line_count(const CEEngine *engine, CEDocument id, int *out);
 /* Rellena «count» vistas prestadas desde «first»; todas deben existir. */

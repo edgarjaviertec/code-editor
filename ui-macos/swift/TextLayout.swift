@@ -4,24 +4,32 @@ import CoreText
 /// La geometría de una línea: la misma para dibujarla y para resolver clics.
 /// Las columnas son bytes UTF-8 y siempre caen entre grafemas.
 struct TextLayout {
-    static let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-    static let lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
+    struct Style {
+        let font: NSFont
+        let lineHeight: CGFloat
+        let paragraph: NSParagraphStyle
 
-    private static let paragraph: NSParagraphStyle = {
-        let style = NSMutableParagraphStyle()
-        style.tabStops = []
-        style.defaultTabInterval = 4 * ("0" as NSString).size(withAttributes: [.font: font]).width
-        return style
-    }()
+        init(size: CGFloat) {
+            font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
+            let style = NSMutableParagraphStyle()
+            style.tabStops = []
+            style.defaultTabInterval = 4 * ("0" as NSString).size(withAttributes: [.font: font]).width
+            paragraph = style
+        }
+    }
+
+    static let standard = Style(size: 14)
+    static let lineHeight = standard.lineHeight
 
     let text: String
     let attributed: NSAttributedString
     private let line: CTLine
 
-    init(_ text: String, color: NSColor = .textColor) {
+    init(_ text: String, color: NSColor = .textColor, style: Style = TextLayout.standard) {
         self.text = text
         attributed = NSAttributedString(string: text, attributes: [
-            .font: TextLayout.font, .foregroundColor: color, .paragraphStyle: TextLayout.paragraph,
+            .font: style.font, .foregroundColor: color, .paragraphStyle: style.paragraph,
         ])
         line = CTLineCreateWithAttributedString(attributed)
     }

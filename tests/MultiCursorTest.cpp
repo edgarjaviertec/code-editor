@@ -217,3 +217,50 @@ TEST(MultiCursorTest, Indentation)
     EXPECT_EQ(content(lines), "aa\nbb\ncc");
     EXPECT_EQ(lines.selections(), (Selections{{{{2, 0}, {0, 0}}}, 0}));
 }
+
+TEST(MultiCursorTest, SelectNextAndWrap)
+{
+    Document document("sol sol\nSOL sol");
+    document.setSelections({{caret(1, 6)}, 0});
+    ASSERT_TRUE(document.selectNextOccurrence());
+    EXPECT_EQ(document.selections().items[0], (Selection{{1, 7}, {1, 4}}));
+    ASSERT_TRUE(document.selectNextOccurrence());
+    ASSERT_TRUE(document.selectNextOccurrence());
+    EXPECT_FALSE(document.selectNextOccurrence());
+    EXPECT_EQ(document.clipboardText(), "sol\nsol\nsol");
+    EXPECT_EQ(document.selections().primary, 1u);
+    ASSERT_TRUE(document.insertText("x"));
+    EXPECT_EQ(content(document), "x x\nSOL x");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.clipboardText(), "sol\nsol\nsol");
+    document.keepPrimary();
+    EXPECT_EQ(document.selections(), (Selections{{{{0, 7}, {0, 4}}}, 0}));
+
+    Document literal("a+b a+b A+b");
+    literal.setSelections({{{{0, 0}, {0, 3}}}, 0});
+    ASSERT_TRUE(literal.selectNextOccurrence());
+    EXPECT_EQ(literal.selections().items.back(), (Selection{{0, 4}, {0, 7}}));
+    EXPECT_FALSE(literal.selectNextOccurrence());
+
+    Document unicode("año_1 😀");
+    unicode.setSelections({{caret(0, 3)}, 0});
+    ASSERT_TRUE(unicode.selectNextOccurrence());
+    EXPECT_EQ(unicode.clipboardText(), "año_1");
+}
+
+TEST(MultiCursorTest, ToggleAndGraphemes)
+{
+    Document document("a👩‍👩‍👧\nb👩‍👩‍👧");
+    const int end = static_cast<int>(document.buffer().line(0).size());
+    document.setSelections({{caret(0, end)}, 0});
+    EXPECT_FALSE(document.toggleCaret({0, end}));
+    ASSERT_TRUE(document.toggleCaret({1, end}));
+    EXPECT_EQ(document.selections(), (Selections{{caret(0, end), caret(1, end)}, 1}));
+    ASSERT_TRUE(document.toggleCaret({0, end}));
+    EXPECT_EQ(document.selections(), (Selections{{caret(1, end)}, 0}));
+    ASSERT_TRUE(document.toggleCaret({0, end}));
+    ASSERT_TRUE(document.eraseToAll({{0, 1}, {1, 1}}, true));
+    EXPECT_EQ(content(document), "a\nb");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.selections(), (Selections{{caret(0, end), caret(1, end)}, 0}));
+}

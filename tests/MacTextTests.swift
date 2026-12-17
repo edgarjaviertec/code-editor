@@ -115,14 +115,57 @@ struct MacTextTests {
         check(firstRect.height == TextLayout.lineHeight && firstRect.width > 1, "rectángulo del carácter")
         let inside = NSPoint(x: firstRect.minX + 1, y: firstRect.midY)
         check(view.characterIndex(for: inside) == 5, "clic sobre la m")
-        func mouse(_ type: NSEvent.EventType, at screen: NSPoint) -> NSEvent {
+        func mouse(_ type: NSEvent.EventType, at screen: NSPoint, modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: screen),
-                               modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                               modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
         view.mouseDown(with: mouse(.leftMouseDown, at: inside))
         view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: inside.x + 500, y: inside.y)))
         check(view.selectedRange() == NSRange(location: 5, length: 5), "arrastre hasta el final")
+
+        clear()
+        type("sol sol sol")
+        command("moveToBeginningOfDocument:")
+        for _ in 0..<4 { view.selectNextOccurrence(nil) }
+        check(try engine.selections(of: id).items.count == 3, "tres coincidencias y una sola vuelta")
+        view.copy(nil)
+        check(view.pasteboard.string(forType: .string) == "sol\nsol\nsol", "copiar todas las selecciones")
+        view.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        type("ñ")
+        check(try text() == "ñ ñ ñ", "confirmar la composición en los tres destinos")
+        view.undo(nil)
+        check(try text() == "sol sol sol", "un deshacer devuelve todo el lote")
+        check(try engine.selections(of: id).items.count == 3, "deshacer devuelve las tres selecciones")
+        view.cut(nil)
+        check(try text() == "  ", "cortar elimina todos los rangos en un lote")
+        view.pasteboard.clearContents()
+        view.pasteboard.setString("Z", forType: .string)
+        view.paste(nil)
+        check(try text() == "Z Z Z", "pegar repite el bloque en cada destino")
+        view.undo(nil)
+        view.undo(nil)
+        view.insertText("X", replacementRange: NSRange(location: 7, length: 1))
+        check(try text() == "sol solXsol", "reemplazo contextual solo en la principal")
+        view.undo(nil)
+        command("cancelOperation:")
+        check(try engine.selections(of: id).items.count == 1, "Escape conserva la principal")
+
+        command("moveToBeginningOfDocument:")
+        let second = view.firstRect(forCharacterRange: NSRange(location: 4, length: 0), actualRange: nil)
+        let secondPoint = NSPoint(x: second.midX, y: second.midY)
+        view.mouseDown(with: mouse(.leftMouseDown, at: secondPoint, modifiers: .command))
+        view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: second.midX + 30, y: second.midY),
+                                      modifiers: .command))
+        check(try engine.selections(of: id).items.count == 2, "el arrastre modificado no cambia los otros puntos")
+        view.mouseDown(with: mouse(.leftMouseDown, at: secondPoint, modifiers: .command))
+        check(try engine.selections(of: id).items.count == 1, "repetir clic quita el punto")
+        view.zoomIn(nil)
+        let zoomed = view.firstRect(forCharacterRange: NSRange(location: 4, length: 0), actualRange: nil)
+        check(zoomed.height > second.height, "zoom cambia la altura del cursor")
+        check(view.characterIndex(for: NSPoint(x: zoomed.midX, y: zoomed.midY)) == 4,
+              "el clic coincide con el texto tras el zoom")
+        view.resetZoom(nil)
 
         // Archivo grande: desplazarse no copia todo el documento.
         let big = try engine.newDocument(String(repeating: "línea\n", count: 100_000))
@@ -140,6 +183,23 @@ struct MacTextTests {
         check(tall.visibleRect.minY > 900_000, "desplazamiento")
         tall.doCommand(by: NSSelectorFromString("moveToEndOfDocument:"))
         check(tall.visibleRect.maxY >= tall.frame.height - 20, "el cursor final queda a la vista")
+
+        let distant = try engine.newDocument("sol\n" + String(repeating: "relleno\n", count: 80) + "sol")
+        let distantView = CodeCanvasView(engine: engine, document: distant)
+        scroll.documentView = distantView
+        distantView.scroll(.zero)
+        let top = distantView.visibleRect
+        func snapshot() -> Data? {
+            guard let bitmap = distantView.bitmapImageRepForCachingDisplay(in: top) else { return nil }
+            distantView.cacheDisplay(in: top, to: bitmap)
+            return bitmap.tiffRepresentation
+        }
+        let withoutSelection = snapshot()
+        _ = try engine.selectNext(in: distant)
+        _ = try engine.selectNext(in: distant)
+        distantView.reload()
+        check(try engine.selection(of: distant).cursor.line == 81, "la principal queda fuera del área capturada")
+        check(withoutSelection != nil && snapshot() != withoutSelection, "se dibuja la selección secundaria visible")
 
         // Una línea más ancha que la vista desplaza en horizontal.
         let wide = try engine.newDocument(String(repeating: "x", count: 500))

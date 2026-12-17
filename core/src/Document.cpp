@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Borrado por palabras adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #include "editor/Document.hpp"
+#include "editor/Searcher.hpp"
 #include "editor/Unicode.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace editor {
@@ -90,12 +92,16 @@ TextPosition wordBoundary(const TextBuffer &buffer, TextPosition from, bool forw
     return {from.line, static_cast<int>(i)};
 }
 
+bool earlier(TextPosition a, TextPosition b)
+{
+    return std::tie(a.line, a.column) < std::tie(b.line, b.column);
+}
+
 TextRange rangeOf(const Selection &selection)
 {
     const TextPosition &a = selection.anchor;
     const TextPosition &c = selection.cursor;
-    const bool forward = a.line < c.line || (a.line == c.line && a.column <= c.column);
-    return forward ? TextRange{a, c} : TextRange{c, a};
+    return earlier(c, a) ? TextRange{c, a} : TextRange{a, c};
 }
 
 TextPosition characterBoundary(const TextBuffer &buffer, TextPosition cursor, bool backward)
@@ -188,6 +194,92 @@ bool Document::eraseTo(TextPosition other, bool backward)
         return applyBatch({{rangeOf(selection), {}, m_selections.primary}});
     const auto kind = backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete;
     return applyBatch({{rangeOf({m_buffer.clamp(other), selection.cursor}), {}, m_selections.primary}}, kind);
+}
+
+bool Document::eraseToAll(const std::vector<TextPosition> &others, bool backward)
+{
+    if (others.size() != m_selections.items.size())
+        return false;
+    if (others.size() == 1)
+        return eraseTo(others.front(), backward);
+    std::vector<Replacement> changes;
+    changes.reserve(others.size());
+    for (std::size_t i = 0; i < others.size(); ++i) {
+        const auto &item = m_selections.items[i];
+        const auto range = item.cursor == item.anchor
+            ? rangeOf({m_buffer.clamp(others[i]), item.cursor}) : rangeOf(item);
+        changes.push_back({range, {}, i});
+    }
+    return applyBatch(std::move(changes));
+}
+
+bool Document::toggleCaret(TextPosition position)
+{
+    position = m_buffer.clamp(position);
+    auto next = m_selections;
+    for (std::size_t i = 0; i < next.items.size(); ++i) {
+        const auto &item = next.items[i];
+        const auto range = rangeOf(item);
+        if (item.cursor == position && item.anchor == position) {
+            if (next.items.size() == 1)
+                return false;
+            next.items.erase(next.items.begin() + i);
+            if (i < next.primary)
+                --next.primary;
+            next.primary = std::min(next.primary, next.items.size() - 1);
+            setSelections(std::move(next));
+            return true;
+        }
+        if (!earlier(position, range.start) && earlier(position, range.end))
+            return false;
+    }
+    next.primary = next.items.size();
+    next.items.push_back({position, position});
+    setSelections(std::move(next));
+    return true;
+}
+
+bool Document::selectNextOccurrence()
+{
+    auto next = m_selections;
+    Selection &primary = next.items[next.primary];
+    if (primary.cursor == primary.anchor) {
+        const auto word = Searcher::wordAt(m_buffer, primary.cursor);
+        if (!word)
+            return false;
+        primary = {word->end, word->start};
+    } else {
+        const auto range = rangeOf(primary);
+        if (range.start.line != range.end.line)
+            return false;
+        const auto literal = m_buffer.text(range);
+        const auto match = Searcher::nextLiteral(m_buffer, literal, range.end, m_selections);
+        if (!match)
+            return false;
+        next.primary = next.items.size();
+        next.items.push_back(primary.cursor == range.start ? Selection{match->start, match->end}
+                                                           : Selection{match->end, match->start});
+    }
+    setSelections(std::move(next));
+    return true;
+}
+
+void Document::keepPrimary()
+{
+    setSelections({{m_selections.items[m_selections.primary]}, 0});
+}
+
+std::string Document::clipboardText() const
+{
+    std::string result;
+    for (const auto &item : m_selections.items) {
+        if (item.cursor == item.anchor)
+            continue;
+        if (!result.empty())
+            result += '\n';
+        result += m_buffer.text(rangeOf(item));
+    }
+    return result;
 }
 
 bool Document::insertNewline(bool autoIndent)

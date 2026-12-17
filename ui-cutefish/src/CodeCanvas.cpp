@@ -13,6 +13,7 @@
 #include "ui/window.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -58,6 +59,12 @@ CodeCanvas::CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, Scr
 {
     setName("editor:canvas");
     setCursorShape(ui::CursorShape::Text);
+    m_blink.onTimeout = [this] {
+        m_caretVisible = !m_caretVisible;
+        const auto scroll = m_scroll.scrollPosition();
+        const auto viewport = m_scroll.geometry();
+        requestPaint({scroll.x, scroll.y, viewport.width, viewport.height});
+    };
 }
 
 const editor::Document *CodeCanvas::document() const
@@ -119,24 +126,24 @@ editor::TextPosition CodeCanvas::caret() const
 ui::RectF CodeCanvas::caretRect(editor::TextPosition position) const
 {
     const double scale = scaleOf(*this);
-    const double height = CodeLayout::lineHeight(scale);
-    const CodeLayout layout(displayLine(position.line), scale);
+    const double height = CodeLayout::lineHeight(scale, m_zoom);
+    const CodeLayout layout(displayLine(position.line), scale, m_zoom);
     return {insetX + layout.cursorToX(position.column), insetY + position.line * height, 1.5, height};
 }
 
 editor::TextPosition CodeCanvas::positionAt(ui::PointF point)
 {
     const double scale = scaleOf(*this);
-    const int row = static_cast<int>(std::floor((point.y - insetY) / CodeLayout::lineHeight(scale)));
+    const int row = static_cast<int>(std::floor((point.y - insetY) / CodeLayout::lineHeight(scale, m_zoom)));
     const int index = std::clamp(row, 0, displayLineCount() - 1);
-    const CodeLayout layout(displayLine(index), scale);
+    const CodeLayout layout(displayLine(index), scale, m_zoom);
     return {index, static_cast<int>(layout.xToCursor(point.x - insetX))};
 }
 
 ui::SizeF CodeCanvas::sizeHint() const
 {
     return {m_widest + 2 * insetX,
-            displayLineCount() * CodeLayout::lineHeight(scaleOf(*this)) + 2 * insetY};
+            displayLineCount() * CodeLayout::lineHeight(scaleOf(*this), m_zoom) + 2 * insetY};
 }
 
 void CodeCanvas::post(std::function<void()> task)
@@ -155,6 +162,8 @@ void CodeCanvas::setDocument(editor::DocumentId id)
     if (document())
         m_positions[m_id] = m_scroll.scrollPosition();
     m_id = id;
+    ++m_documentGeneration;
+    restartBlink();
     m_preedit.clear();
     m_desiredX = -1;
     m_widest = 0;
@@ -172,7 +181,10 @@ void CodeCanvas::layout()
     const auto found = m_positions.find(m_id);
     const ui::PointF position = found == m_positions.end() ? ui::PointF{0, 0} : found->second;
     // Fuera del recorrido de layout; el ScrollView vive lo que la vista.
-    post([this, position] { m_scroll.setScrollPosition(position); });
+    post([this, position, generation = m_documentGeneration] {
+        if (generation == m_documentGeneration)
+            m_scroll.setScrollPosition(position);
+    });
 }
 
 void CodeCanvas::paint(ui::Painter &painter)
@@ -183,7 +195,7 @@ void CodeCanvas::paint(ui::Painter &painter)
         return;
 
     const double scale = painter.scale();
-    const double height = CodeLayout::lineHeight(scale);
+    const double height = CodeLayout::lineHeight(scale, m_zoom);
     const double top = m_scroll.scrollPosition().y;
     const int first = std::max(0, static_cast<int>((top - insetY) / height));
     const int last = std::min(displayLineCount(),
@@ -191,15 +203,52 @@ void CodeCanvas::paint(ui::Painter &painter)
     const editor::Selection s = selection();
     const editor::TextPosition start = startOf(s);
     const editor::TextPosition end = endOf(s);
+    const auto &state = document()->selections();
+    const auto displayed = [&](std::size_t index) {
+        const auto &item = state.items[index];
+        if (m_preedit.empty())
+            return item;
+        if (index == state.primary) {
+            const auto position = caret();
+            return editor::Selection{position, position};
+        }
+        const auto translate = [&](editor::TextPosition position) {
+            if (!before(position, end)) {
+                if (position.line == end.line)
+                    position.column += start.column + static_cast<int>(m_preedit.size()) - end.column;
+                position.line -= end.line - start.line;
+            }
+            return position;
+        };
+        return editor::Selection{translate(item.cursor), translate(item.anchor)};
+    };
+    std::size_t current = 0;
+    std::size_t limit = state.items.size();
+    while (current < limit) {
+        const auto middle = current + (limit - current) / 2;
+        if (endOf(displayed(middle)).line < first)
+            current = middle + 1;
+        else
+            limit = middle;
+    }
     bool grew = false;
-
     for (int i = first; i < last; ++i) {
-        CodeLayout layout(displayLine(i), scale);
+        CodeLayout layout(displayLine(i), scale, m_zoom);
         const double y = insetY + i * height;
-        if (m_preedit.empty() && s.cursor != s.anchor && i >= start.line && i <= end.line) {
-            const double from = i == start.line ? layout.cursorToX(start.column) : 0;
-            // Un hueco al final marca que el salto de línea entra en la selección.
-            const double to = i == end.line ? layout.cursorToX(end.column) : layout.width() + 6;
+        while (current < state.items.size() && endOf(displayed(current)).line < i)
+            ++current;
+        auto after = current;
+        for (; after < state.items.size(); ++after) {
+            const auto item = displayed(after);
+            const auto fromPosition = startOf(item);
+            if (fromPosition.line > i)
+                break;
+            if (item.cursor == item.anchor)
+                continue;
+            const auto toPosition = endOf(item);
+            const double from = i == fromPosition.line ? layout.cursorToX(fromPosition.column) : 0;
+            // Un hueco al final marca que el salto entra en la selección.
+            const double to = i == toPosition.line ? layout.cursorToX(toPosition.column) : layout.width() + 6;
             painter.fillRect({insetX + from, y, to - from, height}, theme.highlight);
         }
         layout.draw(painter, {insetX, y});
@@ -208,13 +257,18 @@ void CodeCanvas::paint(ui::Painter &painter)
             const double to = layout.cursorToX(start.column + m_preedit.size());
             painter.fillRect({insetX + from, y + height - 2, to - from, 1}, theme.text);
         }
+        if (hasFocus() && (m_caretVisible || !m_preedit.empty())) {
+            for (auto index = current; index < after; ++index) {
+                const auto cursor = displayed(index).cursor;
+                if (cursor.line == i)
+                    painter.fillRect({insetX + layout.cursorToX(cursor.column), y, 1.5, height}, theme.text);
+            }
+        }
         if (layout.width() > m_widest) {
             m_widest = layout.width();
             grew = true;
         }
     }
-    if (hasFocus() && (s.cursor == s.anchor || !m_preedit.empty()))
-        painter.fillRect(caretRect(caret()), theme.text);
     // El tamaño no se cambia mientras se pinta.
     if (grew) {
         post([this] { requestLayout(); });
@@ -224,10 +278,12 @@ void CodeCanvas::paint(ui::Painter &painter)
 void CodeCanvas::reveal()
 {
     const ui::RectF at = caretRect(caret());
-    m_widest = std::max(m_widest, CodeLayout(displayLine(caret().line), scaleOf(*this)).width());
+    m_widest = std::max(m_widest, CodeLayout(displayLine(caret().line), scaleOf(*this), m_zoom).width());
     requestLayout();
     // Después de que el ScrollView conozca el tamaño nuevo.
-    post([this, at] {
+    post([this, at, generation = m_documentGeneration] {
+        if (generation != m_documentGeneration)
+            return;
         m_scroll.ensureVisible({at.x - insetX, at.y - insetY, at.width + 2 * insetX, at.height + 2 * insetY});
     });
 }
@@ -240,6 +296,7 @@ void CodeCanvas::select(editor::Selection next, bool keepX)
     current->setSelections({{next}, 0});
     if (!keepX)
         m_desiredX = -1;
+    restartBlink();
     requestPaint();
     reveal();
     updateTextInput();
@@ -255,13 +312,13 @@ void CodeCanvas::moveVertically(int lines, bool extend)
     const double scale = scaleOf(*this);
     const editor::TextPosition cursor = selection().cursor;
     const double x = m_desiredX >= 0 ? m_desiredX
-                                     : CodeLayout(line(cursor.line), scale).cursorToX(cursor.column);
+                                     : CodeLayout(line(cursor.line), scale, m_zoom).cursorToX(cursor.column);
     const int index = cursor.line + lines;
     editor::TextPosition target{0, 0};
     if (index >= lineCount())
         target = {lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
     else if (index >= 0)
-        target = {index, static_cast<int>(CodeLayout(line(index), scale).xToCursor(x))};
+        target = {index, static_cast<int>(CodeLayout(line(index), scale, m_zoom).xToCursor(x))};
     moveTo(target, extend, true);
     m_desiredX = x;
 }
@@ -292,14 +349,34 @@ editor::TextPosition CodeCanvas::next(editor::TextPosition position, bool word) 
     return {position.line + 1, 0};
 }
 
-void CodeCanvas::changed()
+void CodeCanvas::restartBlink()
+{
+    m_caretVisible = true;
+    if (hasFocus())
+        m_blink.start(std::chrono::milliseconds(500));
+}
+
+void CodeCanvas::selectionChanged()
 {
     m_desiredX = -1;
+    restartBlink();
     requestPaint();
     reveal();
     updateTextInput();
+}
+
+void CodeCanvas::changed()
+{
+    selectionChanged();
     if (onChange)
         onChange();
+}
+
+void CodeCanvas::setZoom(double zoom)
+{
+    m_zoom = std::clamp(zoom, 0.6, 2.4);
+    m_widest = 0;
+    selectionChanged();
 }
 
 void CodeCanvas::insert(const std::string &text)
@@ -307,6 +384,8 @@ void CodeCanvas::insert(const std::string &text)
     editor::Document *current = m_engine.document(m_id);
     if (current && current->insertText(text))
         changed();
+    else if (current)
+        selectionChanged();
 }
 
 void CodeCanvas::erase(bool backward, bool word)
@@ -314,24 +393,49 @@ void CodeCanvas::erase(bool backward, bool word)
     editor::Document *current = m_engine.document(m_id);
     if (!current)
         return;
-    const editor::Selection s = selection();
     bool done = false;
-    // Dentro de una línea se borra el grafema entero; el resto lo hace el motor.
-    const bool inside = backward ? s.cursor.column > 0
-                                 : static_cast<std::size_t>(s.cursor.column) < line(s.cursor.line).size();
-    if (!word && s.cursor == s.anchor && inside)
-        done = current->eraseTo(backward ? previous(s.cursor, false) : next(s.cursor, false), backward);
-    else
-        done = current->erase(backward, word);
+    if (word) {
+        done = current->erase(backward, true);
+    } else {
+        std::vector<editor::TextPosition> targets;
+        for (const auto &item : current->selections().items)
+            targets.push_back(backward ? previous(item.cursor, false) : next(item.cursor, false));
+        done = current->eraseToAll(targets, backward);
+    }
     if (done)
         changed();
+    else
+        selectionChanged();
 }
 
-void CodeCanvas::copy()
+bool CodeCanvas::copy()
 {
-    const editor::Selection s = selection();
-    if (document() && s.cursor != s.anchor)
-        ui::Clipboard::setText(document()->buffer().text({startOf(s), endOf(s)}));
+    if (!document())
+        return false;
+    const auto text = document()->clipboardText();
+    if (text.empty())
+        return false;
+    ui::Clipboard::setText(text);
+    return true;
+}
+
+void CodeCanvas::paste()
+{
+    const auto *current = document();
+    if (!current)
+        return;
+    auto receive = [this, id = m_id, generation = m_documentGeneration, revision = current->revision(),
+                    selections = current->selections(), alive = std::weak_ptr<bool>(m_alive)](std::string text) {
+        if (alive.expired() || id != m_id || generation != m_documentGeneration || text.empty())
+            return;
+        const auto *target = document();
+        if (target && target->revision() == revision && target->selections() == selections)
+            insert(text);
+    };
+    ui::Clipboard::requestText([receive = std::move(receive)](std::string text) {
+        // La entrega se difiere también cuando el portapapeles puede responder en la misma llamada.
+        cutefish::base::EventLoop::current()->post([receive, text = std::move(text)] { receive(text); });
+    });
 }
 
 bool CodeCanvas::keyPress(const ui::KeyEvent &event)
@@ -344,7 +448,7 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
     const bool command = event.modifiers & (ui::ControlModifier | ui::AltModifier | ui::SuperModifier);
     const editor::Selection s = selection();
     const int page = std::max(1, static_cast<int>(m_scroll.geometry().height
-                                                  / CodeLayout::lineHeight(scaleOf(*this))) - 1);
+                                                  / CodeLayout::lineHeight(scaleOf(*this), m_zoom)) - 1);
     const editor::TextPosition last{lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
 
     if (control && !(event.modifiers & (ui::AltModifier | ui::SuperModifier))) {
@@ -356,16 +460,25 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             copy();
             return true;
         case ui::key::letter('x'):
-            copy();
-            if (s.cursor != s.anchor)
-                erase(true, false);
+            if (copy())
+                insert("");
+            return true;
+        case ui::key::letter('d'):
+            if (m_preedit.empty() && current->selectNextOccurrence())
+                selectionChanged();
             return true;
         case ui::key::letter('v'):
-            // El portapapeles responde más tarde: se pega en el documento de ahora.
-            ui::Clipboard::requestText([this, id = m_id, alive = std::weak_ptr<bool>(m_alive)](std::string text) {
-                if (!alive.expired() && id == m_id && !text.empty())
-                    insert(text);
-            });
+            paste();
+            return true;
+        case '+':
+        case '=':
+            setZoom(m_zoom + 0.15);
+            return true;
+        case '-':
+            setZoom(m_zoom - 0.15);
+            return true;
+        case '0':
+            setZoom(1);
             return true;
         case ui::key::letter('z'):
             if (shift ? current->redo() : current->undo())
@@ -415,10 +528,17 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
         return true;
     case ui::key::Return:
     case ui::key::KeypadEnter:
-        insert("\n");
+        if (current->insertNewline(true))
+            changed();
         return true;
     case ui::key::Tab:
-        insert("\t");
+        if (current->indent(shift))
+            changed();
+        return true;
+    case ui::key::Escape:
+        m_preedit.clear();
+        current->keepPrimary();
+        selectionChanged();
         return true;
     default:
         break;
@@ -460,25 +580,24 @@ void CodeCanvas::textInput(const ui::TextInputEvent &event)
     if (!current)
         return;
     m_preedit.clear();
-    bool edited = false;
-    if (event.deleteBefore || event.deleteAfter) {
-        const editor::Selection s = selection();
-        const int column = s.cursor.column;
-        const editor::TextPosition from{s.cursor.line,
-                                        std::max(0, column - static_cast<int>(event.deleteBefore))};
-        const editor::TextPosition to{s.cursor.line, column + static_cast<int>(event.deleteAfter)};
+    const bool contextual = event.deleteBefore || event.deleteAfter;
+    if (contextual) {
+        current->keepPrimary();
+        const auto cursor = selection().cursor;
+        const auto size = line(cursor.line).size();
+        const auto beforeCount = std::min<std::size_t>(cursor.column, event.deleteBefore);
+        const auto afterCount = std::min<std::size_t>(size - cursor.column, event.deleteAfter);
+        const editor::TextPosition from{cursor.line, cursor.column - static_cast<int>(beforeCount)};
+        const editor::TextPosition to{cursor.line, cursor.column + static_cast<int>(afterCount)};
         current->setSelections({{{to, from}}, 0});
-        edited = current->insertText("");
     }
-    if (!event.commit.empty())
-        edited = current->insertText(event.commit) || edited;
+    const bool edited = (contextual || !event.commit.empty()) && current->insertText(event.commit);
     m_preedit = event.preedit;
     m_preeditCursor = event.preeditCursorBegin;
     if (edited)
         changed();
     else
-        reveal();
-    requestPaint();
+        selectionChanged();
 }
 
 void CodeCanvas::pointerPress(const ui::PointerEvent &event)
@@ -487,7 +606,14 @@ void CodeCanvas::pointerPress(const ui::PointerEvent &event)
     if (event.button != ui::MouseButton::Left)
         return;
     m_preedit.clear();
+    m_dragging = false;
     const editor::TextPosition hit = positionAt(event.position);
+    if (event.modifiers & ui::ControlModifier) {
+        auto *current = m_engine.document(m_id);
+        if (current && current->toggleCaret(hit))
+            selectionChanged();
+        return;
+    }
     const std::string current = line(hit.line);
     if (event.clickCount == 2) {
         const auto [first, last] = segments(current).wordAt(hit.column);
@@ -513,11 +639,13 @@ void CodeCanvas::pointerRelease(const ui::PointerEvent &)
 
 void CodeCanvas::focusIn(ui::FocusReason)
 {
+    restartBlink();
     requestPaint();
 }
 
 void CodeCanvas::focusOut()
 {
+    m_blink.stop();
     m_preedit.clear();
     m_dragging = false;
     requestPaint();

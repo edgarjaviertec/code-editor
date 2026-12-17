@@ -12,7 +12,13 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     var openDropped: ([URL]) -> Void = { _ in }
     var pasteboard = NSPasteboard.general
 
-    private var selection = TextSelection(TextPosition(line: 0, column: 0))
+    private var selections = [TextSelection(TextPosition(line: 0, column: 0))]
+    private var primary = 0
+    private var selection: TextSelection { selections[primary] }
+    private var dragSelecting = false
+    private var blink: Timer?
+    private var caretVisible = true
+    private var style = TextLayout.standard
     private var lineCount = 1
     /// Composición en curso: se ve aquí y no llega al motor hasta confirmarse.
     private var marked = ""
@@ -35,6 +41,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     deinit {
+        blink?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -47,13 +54,56 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        NotificationCenter.default.removeObserver(self)
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
         if let clip = superview as? NSClipView {
             clip.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self, selector: #selector(updateSize), name: NSView.frameDidChangeNotification, object: clip)
         }
         updateSize()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        if let window = window {
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                center.addObserver(self, selector: #selector(windowFocusChanged), name: name, object: window)
+            }
+        }
+        windowFocusChanged()
+    }
+
+    @objc private func windowFocusChanged() {
+        if window?.isKeyWindow == true && window?.firstResponder === self {
+            restartBlink()
+        } else {
+            blink?.invalidate()
+            blink = nil
+        }
+        needsDisplay = true
+    }
+
+    private func restartBlink() {
+        caretVisible = true
+        blink?.invalidate()
+        guard window?.isKeyWindow == true else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.caretVisible.toggle()
+            self.setNeedsDisplay(self.visibleRect)
+        }
+        blink = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func reloadSelections() {
+        if let state = try? engine.selections(of: document) {
+            selections = state.items
+            primary = state.primary
+        }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -63,7 +113,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     /// Relee del motor la selección y el tamaño.
     func reload() {
-        selection = (try? engine.selection(of: document)) ?? selection
+        reloadSelections()
         lineCount = (try? engine.lineCount(of: document)) ?? 1
         updateSize()
         needsDisplay = true
@@ -74,7 +124,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let size = NSSize(
             width: max(visible.width, widest + 2 * CodeCanvasView.inset.x),
             height: max(visible.height,
-                        CGFloat(displayLineCount) * TextLayout.lineHeight + 2 * CodeCanvasView.inset.y))
+                        CGFloat(displayLineCount) * style.lineHeight + 2 * CodeCanvasView.inset.y))
         if size != frame.size { setFrameSize(size) }
     }
 
@@ -110,7 +160,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private func layout(_ index: Int) -> TextLayout {
-        TextLayout(displayLines(index..<index + 1).first ?? "")
+        TextLayout(displayLines(index..<index + 1).first ?? "", style: style)
     }
 
     /// Dónde se dibuja el cursor: dentro de la composición si la hay.
@@ -122,43 +172,70 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func point(of position: TextPosition) -> NSPoint {
         NSPoint(x: CodeCanvasView.inset.x + layout(position.line).x(column: position.column),
-                y: CodeCanvasView.inset.y + CGFloat(position.line) * TextLayout.lineHeight)
+                y: CodeCanvasView.inset.y + CGFloat(position.line) * style.lineHeight)
     }
 
     private func caretRect(_ position: TextPosition) -> NSRect {
-        NSRect(origin: point(of: position), size: NSSize(width: 1.5, height: TextLayout.lineHeight))
+        NSRect(origin: point(of: position), size: NSSize(width: 1.5, height: style.lineHeight))
     }
 
     /// La posición del texto más cercana a un punto de la vista.
     func position(at point: NSPoint) -> TextPosition {
-        let row = Int(floor((point.y - CodeCanvasView.inset.y) / TextLayout.lineHeight))
+        let row = Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight))
         let line = min(max(row, 0), displayLineCount - 1)
         return TextPosition(line: line, column: layout(line).column(x: point.x - CodeCanvasView.inset.x))
+    }
+
+    private func displayedSelection(at index: Int) -> TextSelection {
+        let item = selections[index]
+        guard composing else { return item }
+        if index == primary { return TextSelection(caret) }
+        let start = selection.start
+        let end = selection.end
+        func translate(_ at: TextPosition) -> TextPosition {
+            guard at >= end else { return at }
+            let column = at.line == end.line ? at.column + start.column + marked.utf8.count - end.column
+                                             : at.column
+            return TextPosition(line: at.line - (end.line - start.line), column: column)
+        }
+        return TextSelection(anchor: translate(item.anchor), cursor: translate(item.cursor))
     }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         dirtyRect.fill()
 
-        let height = TextLayout.lineHeight
+        let height = style.lineHeight
         let first = max(0, Int((dirtyRect.minY - CodeCanvasView.inset.y) / height))
         let last = min(displayLineCount, Int((dirtyRect.maxY - CodeCanvasView.inset.y) / height) + 2)
         guard first < last else { return }
-        let focused = window?.firstResponder === self
+        let focused = window?.isKeyWindow == true && window?.firstResponder === self
+        var low = 0
+        var high = selections.count
+        while low < high {
+            let middle = low + (high - low) / 2
+            if displayedSelection(at: middle).end.line < first { low = middle + 1 } else { high = middle }
+        }
         var grew = false
-
         for (offset, text) in displayLines(first..<last).enumerated() {
             let index = first + offset
-            let line = TextLayout(text)
+            let line = TextLayout(text, style: style)
             let top = CodeCanvasView.inset.y + CGFloat(index) * height
             let left = CodeCanvasView.inset.x
-            if !composing && !selection.isEmpty && index >= selection.start.line && index <= selection.end.line {
-                let from = index == selection.start.line ? line.x(column: selection.start.column) : 0
-                // Un hueco al final marca que el salto de línea entra en la selección.
-                let to = index == selection.end.line ? line.x(column: selection.end.column) : line.width + 6
-                (focused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor)
-                    .setFill()
-                NSRect(x: left + from, y: top, width: to - from, height: height).fill()
+            while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
+            var scanned = low
+            while scanned < selections.count {
+                let item = displayedSelection(at: scanned)
+                if item.start.line > index { break }
+                if !item.isEmpty {
+                    let from = index == item.start.line ? line.x(column: item.start.column) : 0
+                    // Un hueco al final marca que el salto entra en la selección.
+                    let to = index == item.end.line ? line.x(column: item.end.column) : line.width + 6
+                    (focused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor)
+                        .setFill()
+                    NSRect(x: left + from, y: top, width: to - from, height: height).fill()
+                }
+                scanned += 1
             }
             line.draw(at: NSPoint(x: left, y: top))
             if composing && index == selection.start.line {
@@ -167,26 +244,35 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 NSColor.textColor.setFill()
                 NSRect(x: left + from, y: top + height - 2, width: to - from, height: 1).fill()
             }
+            if focused && (caretVisible || composing) {
+                NSColor.textColor.setFill()
+                for caretIndex in low..<scanned {
+                    let cursor = displayedSelection(at: caretIndex).cursor
+                    if cursor.line == index {
+                        let x = left + line.x(column: cursor.column)
+                        NSRect(x: x, y: top, width: 1.5, height: height).fill()
+                    }
+                }
+            }
             if line.width > widest {
                 widest = line.width
                 grew = true
             }
-        }
-        if focused && (selection.isEmpty || composing) {
-            NSColor.textColor.setFill()
-            caretRect(caret).fill()
         }
         // Cambiar el tamaño mientras se dibuja no está permitido.
         if grew { DispatchQueue.main.async { [weak self] in self?.updateSize() } }
     }
 
     override func becomeFirstResponder() -> Bool {
+        restartBlink()
         needsDisplay = true
         return true
     }
 
     override func resignFirstResponder() -> Bool {
         unmarkText()
+        blink?.invalidate()
+        blink = nil
         needsDisplay = true
         return true
     }
@@ -202,8 +288,13 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func select(_ next: TextSelection, keepingX: Bool = false) {
         try? engine.select(next, in: document)
-        selection = (try? engine.selection(of: document)) ?? next
+        selectionChanged(keepingX: keepingX)
+    }
+
+    private func selectionChanged(keepingX: Bool = false) {
+        reloadSelections()
         if !keepingX { desiredX = nil }
+        restartBlink()
         needsDisplay = true
         revealCaret()
         inputContext?.invalidateCharacterCoordinates()
@@ -222,8 +313,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
         desiredX = nil
         reload()
-        revealCaret()
-        inputContext?.invalidateCharacterCoordinates()
+        selectionChanged()
         onChange()
     }
 
@@ -287,7 +377,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private var pageLines: Int {
-        max(1, Int(visibleRect.height / TextLayout.lineHeight) - 1)
+        max(1, Int(visibleRect.height / style.lineHeight) - 1)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -319,28 +409,26 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         case "moveToEndOfDocument:", "scrollToEndOfDocument:":
             move(to: documentEnd, extending: extending)
         case "deleteBackward:":
-            edit {
-                // Unir líneas lo hace el motor; dentro de una, se borra el grafema entero.
-                if selection.isEmpty && cursor.column > 0 {
-                    try engine.erase(to: previous(cursor), in: document, backward: true)
-                } else {
-                    try engine.erase(backward: true, word: false, in: document)
-                }
-            }
+            edit { _ = try engine.erase(to: selections.map { previous($0.cursor) },
+                                        in: document, backward: true) }
         case "deleteForward:":
-            edit {
-                if selection.isEmpty && cursor.column < documentLine(cursor.line).utf8.count {
-                    try engine.erase(to: next(cursor), in: document, backward: false)
-                } else {
-                    try engine.erase(backward: false, word: false, in: document)
-                }
-            }
+            edit { _ = try engine.erase(to: selections.map { next($0.cursor) },
+                                        in: document, backward: false) }
         case "deleteWordBackward:": edit { try engine.erase(backward: true, word: true, in: document) }
         case "deleteWordForward:": edit { try engine.erase(backward: false, word: true, in: document) }
         case "deleteToBeginningOfLine:":
-            edit { try engine.erase(to: lineStart(cursor), in: document, backward: true) }
-        case "insertNewline:": edit { try engine.insert("\n", in: document) }
-        case "insertTab:": edit { try engine.insert("\t", in: document) }
+            edit { _ = try engine.erase(to: selections.map { lineStart($0.cursor) },
+                                        in: document, backward: true) }
+        case "insertNewline:": edit { _ = try engine.newline(in: document) }
+        case "insertTab:", "insertBacktab:":
+            edit { _ = try engine.indent(in: document, unindent: name == "insertBacktab:") }
+        case "cancelOperation:":
+            if composing {
+                marked = ""
+                inputContext?.discardMarkedText()
+                reload()
+            }
+            if (try? engine.keepPrimary(in: document)) == true { selectionChanged() }
         default: break
         }
     }
@@ -354,6 +442,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             inputContext?.discardMarkedText()
         }
         let hit = position(at: convert(event.locationInWindow, from: nil))
+        dragSelecting = !event.modifierFlags.contains(.command)
+        if !dragSelecting {
+            if (try? engine.toggleCaret(hit, in: document)) == true { selectionChanged() }
+            return
+        }
         switch event.clickCount {
         case 2:
             let word = TextLayout(documentLine(hit.line)).word(at: hit.column)
@@ -367,32 +460,40 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard dragSelecting else { return }
         autoscroll(with: event)
         move(to: position(at: convert(event.locationInWindow, from: nil)), extending: true)
     }
 
     // MARK: - Menú Edición
 
-    private var selectedText: String {
-        guard !selection.isEmpty else { return "" }
-        let (start, end) = (selection.start, selection.end)
-        var lines = (try? engine.lines(start.line, count: end.line - start.line + 1, in: document)) ?? []
-        guard !lines.isEmpty else { return "" }
-        lines[lines.count - 1] = String(decoding: lines[lines.count - 1].utf8.prefix(end.column), as: UTF8.self)
-        lines[0] = String(decoding: lines[0].utf8.dropFirst(start.column), as: UTF8.self)
-        return lines.joined(separator: "\n")
+    @objc func selectNextOccurrence(_ sender: Any?) {
+        guard window?.firstResponder === self, !composing else { return }
+        if (try? engine.selectNext(in: document)) == true { selectionChanged() }
     }
 
+    private func changeTextSize(_ size: CGFloat) {
+        style = TextLayout.Style(size: min(32, max(8, size)))
+        widest = 0
+        reload()
+        revealCaret()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    @objc func zoomIn(_ sender: Any?) { changeTextSize(style.font.pointSize + 2) }
+    @objc func zoomOut(_ sender: Any?) { changeTextSize(style.font.pointSize - 2) }
+    @objc func resetZoom(_ sender: Any?) { changeTextSize(TextLayout.standard.font.pointSize) }
+
     @objc func copy(_ sender: Any?) {
-        guard !selection.isEmpty else { return }
+        guard let text = try? engine.clipboardText(in: document), !text.isEmpty else { return }
         pasteboard.clearContents()
-        pasteboard.setString(selectedText, forType: .string)
+        pasteboard.setString(text, forType: .string)
     }
 
     @objc func cut(_ sender: Any?) {
-        guard !selection.isEmpty else { return }
+        guard selections.contains(where: { !$0.isEmpty }) else { return }
         copy(sender)
-        edit { try engine.erase(backward: true, word: false, in: document) }
+        edit { try engine.insert("", in: document) }
     }
 
     @objc func paste(_ sender: Any?) {
@@ -418,7 +519,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(copy(_:)), #selector(cut(_:)): return !selection.isEmpty
+        case #selector(copy(_:)), #selector(cut(_:)): return selections.contains { !$0.isEmpty }
         case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
         default: return true
         }
@@ -445,7 +546,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = plain(string)
         // Con composición, lo confirmado ocupa su sitio, que es el de la selección.
-        if !composing, let range = textRange(replacementRange) {
+        if !composing, let range = textRange(replacementRange),
+           range.start != selection.start || range.end != selection.end {
             try? engine.select(range, in: document)
         }
         marked = ""
@@ -453,7 +555,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        if !composing, let range = textRange(replacementRange) {
+        if !composing, let range = textRange(replacementRange),
+           range.start != selection.start || range.end != selection.end {
             select(range)
         }
         marked = plain(string)
@@ -526,7 +629,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let text = lines.joined(separator: "\n")
         actualRange?.pointee = NSRange(location: composing ? range.location : offset(start),
                                        length: text.utf16.count)
-        return TextLayout(text).attributed
+        return TextLayout(text, style: style).attributed
     }
 
     func validAttributesForMarkedText() -> [NSAttributedString.Key] {

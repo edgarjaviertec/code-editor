@@ -16,26 +16,33 @@ void lay(ui::TextLayout &layout)
     layout.endLayout();
 }
 
-double charWidth(double scale)
+ui::FontSpec editorFont(double zoom)
 {
-    ui::TextLayout layout("0", ui::systemFixedFont(), scale);
+    auto font = ui::systemFixedFont();
+    font.pointSize *= zoom;
+    return font;
+}
+
+double charWidth(double scale, double zoom)
+{
+    ui::TextLayout layout("0", editorFont(zoom), scale);
     lay(layout);
     return layout.lineAt(0).naturalTextWidth;
 }
 
 }
 
-CodeLayout::CodeLayout(std::string text, double scale)
-    : m_layout(std::move(text), ui::systemFixedFont(), scale)
+CodeLayout::CodeLayout(std::string text, double scale, double zoom)
+    : m_layout(std::move(text), editorFont(zoom), scale)
 {
-    m_layout.setTabStopDistance(4 * charWidth(scale));
+    m_layout.setTabStopDistance(4 * charWidth(scale, zoom));
     m_layout.setDefaultColor(ui::Theme::current().text);
     lay(m_layout);
 }
 
-double CodeLayout::lineHeight(double scale)
+double CodeLayout::lineHeight(double scale, double zoom)
 {
-    ui::TextLayout layout("M", ui::systemFixedFont(), scale);
+    ui::TextLayout layout("M", editorFont(zoom), scale);
     lay(layout);
     return std::ceil(layout.lineAt(0).ascent + layout.lineAt(0).descent) + 2;
 }
