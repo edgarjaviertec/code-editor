@@ -1,4 +1,5 @@
 add_library(editor_core STATIC
+    src/EditorEngine.cpp
     src/TextBuffer.cpp
     src/Unicode.cpp
 )

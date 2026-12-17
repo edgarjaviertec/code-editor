@@ -14,6 +14,20 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Aplicación de macOS
+
+Requiere además el compilador de Swift 5.7 (Command Line Tools o Xcode).
+
+```sh
+cmake -S . -B build/mac -G Ninja -DEDITOR_UI=appkit -DBUILD_TESTING=ON
+cmake --build build/mac --parallel
+ctest --test-dir build/mac --output-on-failure --no-tests=error
+open "build/mac/ui-macos/Code Editor.app"
+```
+
+Para probar el puente en C sin interfaz (también en Devuan), añade `-DEDITOR_BUILD_BRIDGE=ON` a la
+configuración del motor.
+
 ## Versión
 
 Sale del historial de Git en cada compilación y queda en `build/<config>/generated/`. Solo cuentan

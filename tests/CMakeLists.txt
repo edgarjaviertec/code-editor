@@ -25,3 +25,11 @@ add_test(NAME VersionTest
         "-DGENERATOR=${CMAKE_GENERATOR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/VersionTest.cmake"
 )
+
+if(TARGET editor_c_api)
+    add_executable(bridge_test BridgeTest.c)
+    target_link_libraries(bridge_test PRIVATE editor_c_api)
+    # La biblioteca es C++: hace falta su enlazador.
+    set_target_properties(bridge_test PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME BridgeTest COMMAND bridge_test)
+endif()

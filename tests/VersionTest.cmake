@@ -150,7 +150,7 @@ function(built expected)
     message(STATUS "compilación: ${output}")
 endfunction()
 
-run("${CMAKE_COMMAND}" -S . -B build -G "${GENERATOR}" -DBUILD_TESTING=OFF)
+run("${CMAKE_COMMAND}" -S . -B build -G "${GENERATOR}" -DBUILD_TESTING=OFF -DEDITOR_UI=none)
 built(0.1.0-dev.1)
 run("${GIT}" tag v1.0.0)
 built(1.0.0)
