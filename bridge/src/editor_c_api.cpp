@@ -5,6 +5,7 @@
 #include "editor/Searcher.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
+#include "editor/Workspace.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -28,6 +29,16 @@ struct CEEngine {
     std::string clipboard;
     // Se rehace entera tras cada edición; bastaría rehacer desde la línea tocada.
     mutable std::unordered_map<CEDocument, LineStarts> starts;
+};
+
+struct CEWorkspace {
+    editor::Workspace workspace;
+    // Mensajes prestados por ce_rows.
+    mutable std::vector<std::string> errors;
+};
+
+struct CEListing {
+    editor::Listing listing;
 };
 
 struct CEFileJob {
@@ -659,4 +670,150 @@ int ce_selections(const CEEngine *engine, CEDocument id, CESelection *out, size_
 const char *ce_version(void)
 {
     return editor::version::display();
+}
+
+CEWorkspace *ce_workspace_create(void)
+{
+    try {
+        return new CEWorkspace;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void ce_workspace_destroy(CEWorkspace *workspace)
+{
+    delete workspace;
+}
+
+int ce_add_root(CEWorkspace *workspace, CEBytes bytes, uint64_t *root)
+{
+    if (!workspace || !root)
+        return CE_INVALID_ARGUMENT;
+    try {
+        std::string path;
+        if (!readPath(bytes, path))
+            return CE_INVALID_ARGUMENT;
+        const std::size_t before = workspace->workspace.rows().size();
+        std::error_code ec;
+        const editor::NodeId id = workspace->workspace.addRoot(path, ec);
+        if (id == 0)
+            return CE_FAILURE;
+        *root = id;
+        return workspace->workspace.rows().size() == before ? CE_NO_CHANGE : CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_remove_root(CEWorkspace *workspace, uint64_t root)
+{
+    if (!workspace)
+        return CE_INVALID_ARGUMENT;
+    try {
+        return workspace->workspace.removeRoot(root) ? CE_OK : CE_NOT_FOUND;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_expand(CEWorkspace *workspace, uint64_t node, uint64_t *generation)
+{
+    if (!workspace || !generation)
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!workspace->workspace.contains(node))
+            return CE_NOT_FOUND;
+        *generation = workspace->workspace.expand(node);
+        return *generation ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_collapse(CEWorkspace *workspace, uint64_t node)
+{
+    if (!workspace)
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!workspace->workspace.contains(node))
+            return CE_NOT_FOUND;
+        workspace->workspace.collapse(node);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_refresh(CEWorkspace *workspace, uint64_t node)
+{
+    if (!workspace)
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!workspace->workspace.contains(node))
+            return CE_NOT_FOUND;
+        workspace->workspace.refresh(node);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_read_children(CEBytes bytes, CEListing **out)
+{
+    if (!out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        std::string path;
+        if (!readPath(bytes, path))
+            return CE_INVALID_ARGUMENT;
+        const std::atomic_bool cancel{false};
+        *out = new CEListing{editor::Workspace::readChildren(path, cancel)};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_accept(CEWorkspace *workspace, uint64_t node, uint64_t generation, const CEListing *listing)
+{
+    if (!workspace || !listing)
+        return CE_INVALID_ARGUMENT;
+    try {
+        return workspace->workspace.accept(node, generation, listing->listing) ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_listing_destroy(CEListing *listing)
+{
+    delete listing;
+}
+
+int ce_rows(const CEWorkspace *workspace, CERow *out, size_t capacity, size_t *count)
+{
+    if (!workspace || !count || (!out && capacity > 0))
+        return CE_INVALID_ARGUMENT;
+    try {
+        const auto &rows = workspace->workspace.rows();
+        *count = rows.size();
+        const std::size_t copied = std::min(capacity, rows.size());
+        // Se dimensiona antes de prestar punteros a sus cadenas.
+        workspace->errors.assign(copied, {});
+        for (std::size_t i = 0; i < copied; ++i) {
+            const editor::TreeRow &row = rows[i];
+            if (row.error)
+                workspace->errors[i] = row.error.message();
+            const std::string &path = row.path.native();
+            const std::string &error = workspace->errors[i];
+            out[i] = {row.id, row.root,
+                      {reinterpret_cast<const uint8_t *>(path.data()), path.size()},
+                      row.depth, row.expanded, row.directory,
+                      {reinterpret_cast<const uint8_t *>(error.data()), error.size()}};
+        }
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
 }

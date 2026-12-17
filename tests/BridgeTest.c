@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* assert desaparece con NDEBUG. */
 #define CHECK(condition) \
@@ -313,6 +314,51 @@ int main(void)
         CHECK(ce_spans(engine, doc, 1, NULL, 1, &count) == CE_INVALID_ARGUMENT);
         CHECK(ce_close(engine, doc, 1) == CE_OK);
         CHECK(remove(filename) == 0);
+    }
+
+    {
+        CEWorkspace *workspace = ce_workspace_create();
+        CEListing *listing = NULL;
+        CERow rows[2];
+        uint64_t root = 0, again = 0, generation = 0;
+        size_t count = 0;
+        const char folder[] = "bridge-tree";
+        const char file[] = "bridge-tree/file";
+        FILE *created = NULL;
+        remove(file);
+        remove(folder);
+        CHECK(workspace != NULL);
+        CHECK(mkdir(folder, 0700) == 0);
+        created = fopen(file, "w");
+        CHECK(created != NULL && fclose(created) == 0);
+        CHECK(ce_add_root(workspace, bytes(folder, sizeof folder - 1), &root) == CE_OK && root != 0);
+        CHECK(ce_add_root(workspace, bytes(folder, sizeof folder - 1), &again) == CE_NO_CHANGE && again == root);
+        CHECK(ce_add_root(workspace, bytes(file, sizeof file - 1), &again) == CE_FAILURE);
+        CHECK(ce_rows(workspace, NULL, 0, &count) == CE_OK && count == 1);
+        CHECK(ce_rows(workspace, NULL, 1, &count) == CE_INVALID_ARGUMENT);
+        CHECK(ce_expand(workspace, root, &generation) == CE_OK && generation != 0);
+        CHECK(ce_rows(workspace, rows, 2, &count) == CE_OK && count == 1 && rows[0].expanded);
+        CHECK(ce_read_children(rows[0].path, &listing) == CE_OK);
+        CHECK(ce_accept(workspace, root, generation, listing) == CE_OK);
+        CHECK(ce_accept(workspace, root, generation, listing) == CE_NO_CHANGE);
+        ce_listing_destroy(listing);
+        CHECK(ce_rows(workspace, rows, 2, &count) == CE_OK && count == 2);
+        CHECK(rows[1].root == root && rows[1].depth == 1 && !rows[1].directory && rows[1].error.size == 0);
+        CHECK(ce_collapse(workspace, root) == CE_OK);
+        CHECK(ce_expand(workspace, root, &generation) == CE_NO_CHANGE && generation == 0);
+        CHECK(remove(file) == 0 && remove(folder) == 0);
+        CHECK(ce_refresh(workspace, root) == CE_OK);
+        CHECK(ce_expand(workspace, root, &generation) == CE_OK);
+        CHECK(ce_read_children(bytes(folder, sizeof folder - 1), &listing) == CE_OK);
+        CHECK(ce_accept(workspace, root, generation, listing) == CE_OK);
+        ce_listing_destroy(listing);
+        CHECK(ce_rows(workspace, rows, 2, &count) == CE_OK && count == 1 && rows[0].error.size > 0);
+        CHECK(ce_remove_root(workspace, root) == CE_OK);
+        CHECK(ce_remove_root(workspace, root) == CE_NOT_FOUND);
+        CHECK(ce_expand(workspace, root, &generation) == CE_NOT_FOUND);
+        ce_workspace_destroy(workspace);
+        ce_workspace_destroy(NULL);
+        ce_listing_destroy(NULL);
     }
 
     ce_destroy(engine);

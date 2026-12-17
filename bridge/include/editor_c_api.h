@@ -104,6 +104,35 @@ void ce_file_job_destroy(CEFileJob *job);
 int ce_tab_owner(const CEEngine *engine, CEDocument id, uint64_t *window);
 int ce_tab_attach(CEEngine *engine, uint64_t window, CEDocument id);
 int ce_tab_move(CEEngine *engine, CEDocument id, uint64_t window, size_t index);
+/* Árbol de carpetas de una ventana. */
+typedef struct CEWorkspace CEWorkspace;
+typedef struct CEListing CEListing;
+/* path y error son prestadas: vencen al cambiar el árbol o al volver a pedir las filas.
+   error está vacío salvo que fallara la última lectura de la carpeta. */
+typedef struct {
+    uint64_t id, root;
+    CEBytes path;
+    int depth, expanded, directory;
+    CEBytes error;
+} CERow;
+/* NULL si no hay memoria. */
+CEWorkspace *ce_workspace_create(void);
+void ce_workspace_destroy(CEWorkspace *workspace);
+/* CE_NO_CHANGE si la carpeta ya era una raíz; root recibe la que había. */
+int ce_add_root(CEWorkspace *workspace, CEBytes path, uint64_t *root);
+int ce_remove_root(CEWorkspace *workspace, uint64_t root);
+/* CE_NO_CHANGE, con generation 0, si no hace falta leer nada. */
+int ce_expand(CEWorkspace *workspace, uint64_t node, uint64_t *generation);
+int ce_collapse(CEWorkspace *workspace, uint64_t node);
+int ce_refresh(CEWorkspace *workspace, uint64_t node);
+/* Sirve en cualquier hilo. Un fallo de lectura viaja dentro del listado, para ce_accept. */
+int ce_read_children(CEBytes path, CEListing **out);
+/* Copia lo que necesita; CE_NO_CHANGE si el resultado llega tarde. */
+int ce_accept(CEWorkspace *workspace, uint64_t node, uint64_t generation, const CEListing *listing);
+/* El llamador destruye siempre el listado, también si se descartó. */
+void ce_listing_destroy(CEListing *listing);
+/* Da siempre el total en count y copia hasta capacity, que puede ser 0. */
+int ce_rows(const CEWorkspace *workspace, CERow *out, size_t capacity, size_t *count);
 const char *ce_version(void);
 
 #ifdef __cplusplus
