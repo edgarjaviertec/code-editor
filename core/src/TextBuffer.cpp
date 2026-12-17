@@ -47,6 +47,27 @@ const std::string &TextBuffer::line(int index) const
     return m_lines[static_cast<std::size_t>(index)];
 }
 
+std::string TextBuffer::text(const TextRange &range) const
+{
+    TextPosition start = clamp(range.start);
+    TextPosition end = clamp(range.end);
+    if (before(end, start))
+        std::swap(start, end);
+
+    const std::string &first = line(start.line);
+    if (start.line == end.line)
+        return first.substr(static_cast<std::size_t>(start.column),
+                            static_cast<std::size_t>(end.column - start.column));
+    std::string result = first.substr(static_cast<std::size_t>(start.column));
+    for (int i = start.line + 1; i < end.line; ++i) {
+        result += '\n';
+        result += line(i);
+    }
+    result += '\n';
+    result.append(line(end.line), 0, static_cast<std::size_t>(end.column));
+    return result;
+}
+
 TextPosition TextBuffer::clamp(const TextPosition &p) const
 {
     if (p.line < 0)

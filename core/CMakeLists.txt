@@ -1,6 +1,8 @@
 add_library(editor_core STATIC
+    src/Document.cpp
     src/EditorEngine.cpp
     src/TextBuffer.cpp
+    src/UndoStack.cpp
     src/Unicode.cpp
 )
 target_include_directories(editor_core PUBLIC include)

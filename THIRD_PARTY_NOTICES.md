@@ -34,3 +34,6 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+`core/include/editor/UndoStack.hpp`, `core/src/UndoStack.cpp` y el borrado por palabras de
+`core/src/Document.cpp` proceden de la misma revisión y licencia.

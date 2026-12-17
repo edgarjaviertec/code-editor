@@ -28,6 +28,8 @@ public:
     void setText(std::string_view text);
     int lineCount() const;
     const std::string &line(int index) const;
+    /// El texto del rango, con LF entre líneas. Acepta cualquier orientación.
+    std::string text(const TextRange &range) const;
     // Dentro del texto y en una frontera de carácter.
     TextPosition clamp(const TextPosition &p) const;
     // Devuelve dónde termina lo insertado.

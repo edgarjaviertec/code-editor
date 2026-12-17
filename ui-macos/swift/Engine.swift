@@ -26,6 +26,38 @@ final class Engine {
         return id
     }
 
+    /// Las órdenes de edición devuelven false si no había nada que hacer.
+    func insert(_ text: String, in document: UInt64) throws -> Bool {
+        try changed(Array(text.utf8).withUnsafeBufferPointer { buffer in
+            ce_insert(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count))
+        })
+    }
+
+    func erase(backward: Bool, word: Bool, in document: UInt64) throws -> Bool {
+        try changed(ce_erase(handle, document, backward ? 1 : 0, word ? 1 : 0))
+    }
+
+    func undo(in document: UInt64) throws -> Bool {
+        try changed(ce_undo(handle, document))
+    }
+
+    func redo(in document: UInt64) throws -> Bool {
+        try changed(ce_redo(handle, document))
+    }
+
+    func revision(of document: UInt64) throws -> UInt64 {
+        var revision: UInt64 = 0
+        let code = ce_revision(handle, document, &revision)
+        guard code == Int32(CE_OK) else { throw EngineError(code: code) }
+        return revision
+    }
+
+    private func changed(_ code: Int32) throws -> Bool {
+        if code == Int32(CE_OK) { return true }
+        if code == Int32(CE_NO_CHANGE) { return false }
+        throw EngineError(code: code)
+    }
+
     func line(_ index: Int, in document: UInt64) throws -> String {
         guard let line = Int32(exactly: index) else { throw EngineError(code: Int32(CE_NOT_FOUND)) }
         var bytes = CEBytes(data: nil, size: 0)

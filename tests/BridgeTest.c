@@ -61,6 +61,36 @@ int main(void)
     CHECK(ce_new_document(NULL, bytes(zero, 3), &other) == CE_INVALID_ARGUMENT);
     CHECK(strlen(ce_version()) > 0);
 
+    {
+        /* Insertar, borrar el emoji, deshacer y rehacer, mirando texto y revisión. */
+        const char typed[] = "x\xF0\x9F\x98\x80";
+        CEDocument doc = 0;
+        uint64_t revision = 99;
+#define EXPECT_STATE(text, count) \
+    CHECK(lineEquals(engine, doc, 0, text, sizeof(text) - 1)); \
+    CHECK(ce_revision(engine, doc, &revision) == CE_OK && revision == (count))
+        CHECK(ce_new_document(engine, bytes("", 0), &doc) == CE_OK);
+        EXPECT_STATE("", 0);
+        CHECK(ce_undo(engine, doc) == CE_NO_CHANGE);
+        CHECK(ce_erase(engine, doc, 1, 0) == CE_NO_CHANGE);
+        CHECK(ce_insert(engine, doc, bytes(typed, sizeof typed - 1)) == CE_OK);
+        EXPECT_STATE("x\xF0\x9F\x98\x80", 1);
+        CHECK(ce_erase(engine, doc, 1, 0) == CE_OK);
+        EXPECT_STATE("x", 2);
+        CHECK(ce_undo(engine, doc) == CE_OK);
+        EXPECT_STATE("x\xF0\x9F\x98\x80", 3);
+        CHECK(ce_redo(engine, doc) == CE_OK);
+        EXPECT_STATE("x", 4);
+        CHECK(ce_redo(engine, doc) == CE_NO_CHANGE);
+        CHECK(ce_insert(engine, doc, bytes(bad, 2)) == CE_INVALID_ARGUMENT);
+        CHECK(ce_insert(engine, doc, bytes(NULL, 1)) == CE_INVALID_ARGUMENT);
+        CHECK(ce_insert(engine, 999, bytes("a", 1)) == CE_NOT_FOUND);
+        CHECK(ce_undo(NULL, doc) == CE_INVALID_ARGUMENT);
+        CHECK(ce_revision(engine, doc, NULL) == CE_INVALID_ARGUMENT);
+        EXPECT_STATE("x", 4);
+#undef EXPECT_STATE
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;
