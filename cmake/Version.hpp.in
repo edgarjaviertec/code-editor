@@ -1,0 +1,11 @@
+#pragma once
+
+// Generado por cmake/Version.cmake en cada compilación. No editar.
+namespace editor::version {
+
+inline const char *display() noexcept { return "@EDITOR_VERSION_DISPLAY@"; }
+inline const char *numeric() noexcept { return "@EDITOR_VERSION_NUMERIC@"; }
+inline const char *build() noexcept { return "@EDITOR_VERSION_BUILD@"; }
+inline const char *debian() noexcept { return "@EDITOR_VERSION_DEBIAN@"; }
+
+}

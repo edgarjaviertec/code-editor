@@ -17,3 +17,11 @@ target_link_libraries(editor_tests PRIVATE editor_core GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(editor_tests)
+
+add_test(NAME VersionTest
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/version-test"
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/VersionTest.cmake"
+)

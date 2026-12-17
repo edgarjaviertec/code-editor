@@ -10,6 +10,20 @@ if(NOT EDITOR_UI STREQUAL "none")
     message(FATAL_ERROR "EDITOR_UI=${EDITOR_UI} todavía no está implementada; usa -DEDITOR_UI=none")
 endif()
 
+include(cmake/Product.cmake)
+
+# Sin salida declarada, se ejecuta en cada compilación.
+add_custom_target(editor_version ALL
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DBINARY_DIR=${PROJECT_BINARY_DIR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/Version.cmake"
+    BYPRODUCTS
+        "${PROJECT_BINARY_DIR}/generated/editor/Version.hpp"
+        "${PROJECT_BINARY_DIR}/generated/version.cmake"
+    VERBATIM
+)
+
 add_subdirectory(core)
 
 include(CTest)

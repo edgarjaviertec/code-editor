@@ -14,6 +14,19 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Versión
+
+Sale del historial de Git en cada compilación y queda en `build/<config>/generated/`. Solo cuentan
+las etiquetas `vM.m.p` de la cadena de primer padre; las creas tú, la compilación no etiqueta.
+
+| Estado | Versión visible |
+| --- | --- |
+| Sin etiquetas, N commits | `0.1.0-dev.N` |
+| Etiqueta `v0.1.0` | `0.1.0` |
+| N commits después | `0.1.1-dev.N` |
+| Con cambios sin confirmar | añade `+local` |
+| Sin Git, sin commits o clon superficial | `0.1.0-dev.0+local` |
+
 ## Referencias
 
 Clones de solo lectura en `references/`, fuera de Git. La compilación no los necesita.
