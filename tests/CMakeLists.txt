@@ -12,7 +12,7 @@ if(NOT GTest_FOUND)
     FetchContent_MakeAvailable(googletest)
 endif()
 
-add_executable(editor_tests DocumentTest.cpp TextBufferTest.cpp)
+add_executable(editor_tests DocumentTest.cpp FileIOTest.cpp TextBufferTest.cpp)
 target_link_libraries(editor_tests PRIVATE editor_core GTest::gtest_main)
 
 include(GoogleTest)

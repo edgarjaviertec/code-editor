@@ -91,6 +91,45 @@ int main(void)
 #undef EXPECT_STATE
     }
 
+    {
+        /* Guardar, reabrir, detectar un cambio externo y cerrar. La ruta es relativa. */
+        const char name[] = "bridge_test.txt";
+        const CEBytes path = bytes(name, sizeof name - 1);
+        CEDocument doc = 0, again = 0;
+        CEBytes text;
+        FILE *external;
+        int modified = -1;
+        remove(name);
+        CHECK(ce_new_document(engine, bytes("uno\ndos\n", 8), &doc) == CE_OK);
+        CHECK(ce_save(engine, doc) == CE_FAILURE);
+        CHECK(ce_error_message(engine, &text) == CE_OK && text.size > 0);
+        CHECK(ce_save_as(engine, doc, path) == CE_OK);
+        CHECK(ce_error_message(engine, &text) == CE_OK && text.size == 0);
+        CHECK(ce_path(engine, doc, &text) == CE_OK && text.size >= sizeof name - 1);
+        CHECK(ce_open(engine, path, &again) == CE_OK && again == doc);
+
+        CHECK(ce_insert(engine, doc, bytes("x", 1)) == CE_OK);
+        CHECK(ce_modified(engine, doc, &modified) == CE_OK && modified == 1);
+        CHECK(ce_close(engine, doc, 0) == CE_UNSAVED);
+        external = fopen(name, "wb");
+        CHECK(external != NULL);
+        fputs("otro contenido\r\n", external);
+        CHECK(fclose(external) == 0);
+        CHECK(ce_save(engine, doc) == CE_CONFLICT);
+        CHECK(ce_modified(engine, doc, &modified) == CE_OK && modified == 1);
+        CHECK(ce_save_overwrite(engine, doc, path) == CE_OK);
+        CHECK(ce_modified(engine, doc, &modified) == CE_OK && modified == 0);
+        CHECK(ce_close(engine, doc, 0) == CE_OK);
+        CHECK(ce_close(engine, doc, 0) == CE_NOT_FOUND);
+
+        CHECK(ce_open(engine, path, &doc) == CE_OK);
+        CHECK(lineEquals(engine, doc, 0, "xuno", 4));
+        CHECK(lineEquals(engine, doc, 1, "dos", 3));
+        CHECK(ce_open(engine, bytes("no-existe", 9), &again) == CE_FAILURE);
+        CHECK(ce_open(engine, bytes("a\0b", 3), &again) == CE_INVALID_ARGUMENT);
+        CHECK(remove(name) == 0);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

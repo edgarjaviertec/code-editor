@@ -1,0 +1,275 @@
+#include "editor/FileIO.hpp"
+#include "editor/Unicode.hpp"
+
+#include <cerrno>
+#include <string_view>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace editor {
+namespace {
+
+constexpr std::string_view byteOrderMark = "\xEF\xBB\xBF";
+
+class Category : public std::error_category {
+public:
+    const char *name() const noexcept override { return "editor.file"; }
+    std::string message(int value) const override
+    {
+        switch (static_cast<FileError>(value)) {
+        case FileError::NotRegularFile: return "No es un archivo normal";
+        case FileError::Binary: return "El archivo parece binario";
+        case FileError::InvalidUtf8: return "El archivo no es UTF-8 válido";
+        case FileError::MixedLineEndings: return "El archivo mezcla finales de línea LF y CRLF";
+        case FileError::Conflict: return "El archivo cambió en el disco o ya existe";
+        case FileError::AlreadyOpen: return "El destino ya está abierto en otro documento";
+        case FileError::NoPath: return "El documento todavía no tiene ruta";
+        }
+        return "Error desconocido";
+    }
+};
+
+std::error_code systemError()
+{
+    return {errno, std::generic_category()};
+}
+
+// Cierra el descriptor al salir de cualquier camino.
+class Descriptor {
+public:
+    explicit Descriptor(int fd) : m_fd(fd) {}
+    ~Descriptor()
+    {
+        if (m_fd >= 0)
+            ::close(m_fd);
+    }
+    Descriptor(const Descriptor &) = delete;
+    int get() const { return m_fd; }
+    bool close()
+    {
+        const int fd = m_fd;
+        m_fd = -1;
+        return ::close(fd) == 0;
+    }
+
+private:
+    int m_fd;
+};
+
+bool writeAll(int fd, std::string_view bytes)
+{
+    while (!bytes.empty()) {
+        const ssize_t written = ::write(fd, bytes.data(), bytes.size());
+        if (written < 0) {
+            if (errno == EINTR)
+                continue;
+            return false;
+        }
+        bytes.remove_prefix(static_cast<std::size_t>(written));
+    }
+    return ::fsync(fd) == 0;
+}
+
+// Sigue los enlaces simbólicos, también si apuntan a un archivo que aún no existe.
+fs::path realTarget(fs::path path, std::error_code &ec)
+{
+    for (int depth = 0; depth < 32; ++depth) {
+        const fs::file_status status = fs::symlink_status(path, ec);
+        if (status.type() != fs::file_type::symlink) {
+            if (status.type() == fs::file_type::not_found)
+                ec.clear();
+            return path;
+        }
+        const fs::path next = fs::read_symlink(path, ec);
+        if (ec)
+            return path;
+        path = next.is_absolute() ? next : path.parent_path() / next;
+    }
+    ec = std::make_error_code(std::errc::too_many_symbolic_link_levels);
+    return path;
+}
+
+}
+
+std::error_code make_error_code(FileError error)
+{
+    static const Category category;
+    return {static_cast<int>(error), category};
+}
+
+fs::path FileIO::key(const fs::path &path, std::error_code &ec)
+{
+    const fs::path absolute = fs::absolute(path, ec);
+    if (ec)
+        return {};
+    return fs::weakly_canonical(absolute, ec);
+}
+
+std::optional<FileStamp> FileIO::stamp(const fs::path &path, std::error_code &ec)
+{
+    const fs::file_status status = fs::status(path, ec);
+    if (status.type() == fs::file_type::not_found) {
+        ec.clear();
+        return std::nullopt;
+    }
+    if (ec)
+        return std::nullopt;
+    if (!fs::is_regular_file(status)) {
+        ec = FileError::NotRegularFile;
+        return std::nullopt;
+    }
+    FileStamp result{fs::last_write_time(path, ec), 0};
+    if (!ec)
+        result.size = fs::file_size(path, ec);
+    if (ec)
+        return std::nullopt;
+    return result;
+}
+
+FileData FileIO::read(const fs::path &path, std::error_code &ec)
+{
+    ec.clear();
+    FileData data{path, {}, false, false};
+    // O_NONBLOCK impide quedarse esperando si la ruta es una tubería.
+    const Descriptor file(::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    struct stat info {};
+    if (file.get() < 0 || ::fstat(file.get(), &info) != 0) {
+        ec = systemError();
+        return data;
+    }
+    if (!S_ISREG(info.st_mode)) {
+        ec = FileError::NotRegularFile;
+        return data;
+    }
+
+    std::string bytes;
+    char chunk[65536];
+    while (true) {
+        const ssize_t count = ::read(file.get(), chunk, sizeof chunk);
+        if (count == 0)
+            break;
+        if (count < 0) {
+            if (errno == EINTR)
+                continue;
+            ec = systemError();
+            return data;
+        }
+        bytes.append(chunk, static_cast<std::size_t>(count));
+    }
+
+    std::string_view text = bytes;
+    data.bom = text.starts_with(byteOrderMark);
+    if (data.bom)
+        text.remove_prefix(byteOrderMark.size());
+    if (text.find('\0') != std::string_view::npos) {
+        ec = FileError::Binary;
+        return data;
+    }
+    if (!Unicode::isValid(text)) {
+        ec = FileError::InvalidUtf8;
+        return data;
+    }
+
+    std::size_t breaks = 0;
+    std::size_t withReturn = 0;
+    for (std::size_t i = text.find('\n'); i != std::string_view::npos; i = text.find('\n', i + 1)) {
+        ++breaks;
+        if (i > 0 && text[i - 1] == '\r')
+            ++withReturn;
+    }
+    if (withReturn != 0 && withReturn != breaks) {
+        ec = FileError::MixedLineEndings;
+        return data;
+    }
+    data.crlf = withReturn != 0;
+    data.utf8.reserve(text.size() - withReturn);
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        // Un CR suelto es contenido y se conserva.
+        if (data.crlf && text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+            continue;
+        data.utf8 += text[i];
+    }
+    return data;
+}
+
+bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std::error_code &ec)
+{
+    ec.clear();
+    const fs::path target = realTarget(data.path, ec);
+    if (ec)
+        return false;
+    const std::optional<FileStamp> current = stamp(target, ec);
+    if (ec)
+        return false;
+    if (current != expected) {
+        ec = FileError::Conflict;
+        return false;
+    }
+
+    struct stat previous {};
+    const bool exists = current && ::stat(target.c_str(), &previous) == 0;
+    // Reemplazar saltaría la protección de un archivo de solo lectura.
+    if (exists && ::access(target.c_str(), W_OK) != 0) {
+        ec = systemError();
+        return false;
+    }
+
+    std::string bytes(data.bom ? byteOrderMark : std::string_view());
+    bytes.reserve(bytes.size() + data.utf8.size());
+    for (const char c : data.utf8) {
+        if (data.crlf && c == '\n')
+            bytes += '\r';
+        bytes += c;
+    }
+
+    fs::path temporary;
+    int fd = -1;
+    for (int attempt = 0; fd < 0 && attempt < 100; ++attempt) {
+        temporary = target.parent_path()
+            / (".editor-" + std::to_string(::getpid()) + "-" + std::to_string(attempt) + ".tmp");
+        fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd < 0 && errno != EEXIST)
+            break;
+    }
+    if (fd < 0) {
+        ec = systemError();
+        return false;
+    }
+
+    Descriptor file(fd);
+    bool ok = true;
+    if (exists) {
+        // Solo root puede cambiar el dueño; el grupo y los permisos sí suelen poder copiarse.
+        if (::fchown(fd, previous.st_uid, previous.st_gid) != 0)
+            errno = 0;
+        ok = ::fchmod(fd, previous.st_mode & 07777) == 0;
+    }
+    ok = ok && writeAll(fd, bytes) && file.close();
+    if (!ok) {
+        ec = systemError();
+        ::unlink(temporary.c_str());
+        return false;
+    }
+
+    if (exists && previous.st_nlink > 1) {
+        // Renombrar separaría los enlaces duros: se reescribe en su sitio. Si falla,
+        // el temporal se queda junto al destino con el contenido completo.
+        Descriptor original(::open(target.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC));
+        if (original.get() < 0 || !writeAll(original.get(), bytes) || !original.close()) {
+            ec = systemError();
+            return false;
+        }
+        ::unlink(temporary.c_str());
+        return true;
+    }
+    if (::rename(temporary.c_str(), target.c_str()) != 0) {
+        ec = systemError();
+        ::unlink(temporary.c_str());
+        return false;
+    }
+    return true;
+}
+
+}

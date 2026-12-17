@@ -1,11 +1,22 @@
 #pragma once
 
+#include "editor/FileIO.hpp"
 #include "editor/UndoStack.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 namespace editor {
+
+/// Cómo se guarda un documento. Sin ruta mientras no tenga archivo.
+struct FileInfo {
+    fs::path path;
+    std::optional<FileStamp> stamp;
+    bool bom = false;
+    bool crlf = false;
+};
 
 /// Texto, selección e historial. De momento las órdenes de edición actúan sobre la
 /// selección principal y dejan un solo cursor.
@@ -27,6 +38,9 @@ public:
     bool undo();
     bool redo();
 
+    const FileInfo &file() const { return m_file; }
+    void setFile(FileInfo file) { m_file = std::move(file); }
+
     bool modified() const { return !m_undo.isClean(); }
     /// Marca el estado actual como el guardado.
     void markClean() { m_undo.setClean(); }
@@ -41,6 +55,7 @@ private:
     Selections m_selections{{Selection{{0, 0}, {0, 0}}}, 0};
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
+    FileInfo m_file;
 };
 
 }

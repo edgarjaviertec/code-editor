@@ -1,6 +1,7 @@
 add_library(editor_core STATIC
     src/Document.cpp
     src/EditorEngine.cpp
+    src/FileIO.cpp
     src/TextBuffer.cpp
     src/UndoStack.cpp
     src/Unicode.cpp

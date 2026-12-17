@@ -9,7 +9,9 @@ extern "C" {
 
 /* Las funciones que devuelven int dan CE_OK (0) si todo va bien. */
 enum { CE_OK = 0, CE_INVALID_ARGUMENT = 1, CE_NOT_FOUND = 2, CE_FAILURE = 3,
-       CE_NO_CHANGE = 4 /* La orden no tenía nada que hacer. */ };
+       CE_NO_CHANGE = 4, /* La orden no tenía nada que hacer. */
+       CE_CONFLICT = 5, /* El destino cambió o ya existe: confirmar antes de pisarlo. */
+       CE_UNSAVED = 6 /* Hay cambios sin guardar. */ };
 
 typedef struct CEEngine CEEngine;
 /* 0 nunca identifica un documento. */
@@ -33,6 +35,18 @@ int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
 int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
+/* Las rutas son los bytes del sistema de archivos, sin nulos. */
+int ce_open(CEEngine *engine, CEBytes path, CEDocument *out);
+int ce_save_as(CEEngine *engine, CEDocument id, CEBytes path);
+/* Como ce_save_as, pisando lo que haya: solo tras confirmarlo el usuario. */
+int ce_save_overwrite(CEEngine *engine, CEDocument id, CEBytes path);
+int ce_save(CEEngine *engine, CEDocument id);
+int ce_close(CEEngine *engine, CEDocument id, int discard);
+int ce_modified(const CEEngine *engine, CEDocument id, int *out);
+/* Prestada; vacía si el documento no tiene archivo. */
+int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
+/* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
+int ce_error_message(const CEEngine *engine, CEBytes *out);
 const char *ce_version(void);
 
 #ifdef __cplusplus

@@ -1,5 +1,9 @@
-struct EngineError: Error {
+import Foundation
+
+struct EngineError: LocalizedError {
     let code: Int32
+    var message = ""
+    var errorDescription: String? { message.isEmpty ? "Error del motor (\(code))" : message }
 }
 
 /// Dueña del puntero opaco del motor. Úsese solo desde el hilo principal.
@@ -56,6 +60,61 @@ final class Engine {
         if code == Int32(CE_OK) { return true }
         if code == Int32(CE_NO_CHANGE) { return false }
         throw EngineError(code: code)
+    }
+
+    func open(_ url: URL) throws -> UInt64 {
+        var id: CEDocument = 0
+        try check(withPath(url) { ce_open(handle, $0, &id) })
+        return id
+    }
+
+    /// Con «overwrite» pisa lo que haya: solo tras confirmarlo el usuario.
+    func save(_ document: UInt64, to url: URL, overwrite: Bool = false) throws {
+        try check(withPath(url) { path in
+            overwrite ? ce_save_overwrite(handle, document, path) : ce_save_as(handle, document, path)
+        })
+    }
+
+    func save(_ document: UInt64) throws {
+        try check(ce_save(handle, document))
+    }
+
+    func close(_ document: UInt64, discard: Bool) throws {
+        try check(ce_close(handle, document, discard ? 1 : 0))
+    }
+
+    func isModified(_ document: UInt64) throws -> Bool {
+        var modified: Int32 = 0
+        try check(ce_modified(handle, document, &modified))
+        return modified != 0
+    }
+
+    func path(of document: UInt64) throws -> String {
+        var bytes = CEBytes(data: nil, size: 0)
+        try check(ce_path(handle, document, &bytes))
+        return string(bytes)
+    }
+
+    private func check(_ code: Int32) throws {
+        guard code != Int32(CE_OK) else { return }
+        var bytes = CEBytes(data: nil, size: 0)
+        ce_error_message(handle, &bytes)
+        throw EngineError(code: code, message: string(bytes))
+    }
+
+    /// Los bytes de la ruta tal como los entiende el sistema de archivos.
+    private func withPath(_ url: URL, _ body: (CEBytes) -> Int32) -> Int32 {
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path = path else { return Int32(CE_INVALID_ARGUMENT) }
+            let size = strlen(path)
+            return path.withMemoryRebound(to: UInt8.self, capacity: size) {
+                body(CEBytes(data: $0, size: size))
+            }
+        }
+    }
+
+    private func string(_ bytes: CEBytes) -> String {
+        String(decoding: UnsafeBufferPointer(start: bytes.data, count: bytes.size), as: UTF8.self)
     }
 
     func line(_ index: Int, in document: UInt64) throws -> String {
