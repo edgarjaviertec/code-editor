@@ -13,6 +13,12 @@ struct CEEngine {
     std::string error;
 };
 
+struct CEFileJob {
+    editor::FileRequest request;
+    editor::FileResult result;
+    bool performed = false;
+};
+
 namespace {
 
 template <typename Command>
@@ -251,6 +257,109 @@ int ce_error_message(const CEEngine *engine, CEBytes *out)
         return CE_INVALID_ARGUMENT;
     *out = {reinterpret_cast<const uint8_t *>(engine->error.data()), engine->error.size()};
     return CE_OK;
+}
+
+int ce_prepare_open(CEEngine *engine, CEBytes path, CEFileJob **out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        std::string name;
+        if (!readPath(path, name))
+            return CE_INVALID_ARGUMENT;
+        *out = new CEFileJob{engine->engine.prepareOpen(name), {}, false};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_prepare_save(CEEngine *engine, CEDocument id, CEBytes path, int overwrite, CEFileJob **out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        std::string name;
+        if (!readPath(path, name))
+            return CE_INVALID_ARGUMENT;
+        if (!engine->engine.document(id))
+            return CE_NOT_FOUND;
+        *out = new CEFileJob{engine->engine.prepareSave(id, name, overwrite != 0), {}, false};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_perform_file_job(CEFileJob *job)
+{
+    if (!job || job->performed)
+        return CE_INVALID_ARGUMENT;
+    try {
+        job->result = editor::EditorEngine::perform(job->request);
+        job->performed = true;
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_finish_file_job(CEEngine *engine, CEFileJob *job, CEDocument *out)
+{
+    if (!engine || !job || !out || !job->performed)
+        return CE_INVALID_ARGUMENT;
+    try {
+        engine->error.clear();
+        job->performed = false;
+        std::error_code ec;
+        const CEDocument id = engine->engine.finish(std::move(job->result), ec);
+        if (ec)
+            return fail(engine, ec);
+        *out = id;
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_file_job_destroy(CEFileJob *job)
+{
+    delete job;
+}
+
+int ce_tab_owner(const CEEngine *engine, CEDocument id, uint64_t *window)
+{
+    if (!engine || !window)
+        return CE_INVALID_ARGUMENT;
+    const auto owner = engine->engine.tabs().owner(id);
+    if (!owner)
+        return CE_NOT_FOUND;
+    *window = *owner;
+    return CE_OK;
+}
+
+int ce_tab_attach(CEEngine *engine, uint64_t window, CEDocument id)
+{
+    if (!engine)
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!engine->engine.document(id))
+            return CE_NOT_FOUND;
+        return engine->engine.tabs().attach(window, id) ? CE_OK : CE_NO_CHANGE;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_tab_move(CEEngine *engine, CEDocument id, uint64_t window, size_t index)
+{
+    if (!engine)
+        return CE_INVALID_ARGUMENT;
+    try {
+        return engine->engine.tabs().move(id, window, index) ? CE_OK : CE_NOT_FOUND;
+    } catch (...) {
+        return CE_FAILURE;
+    }
 }
 
 const char *ce_version(void)

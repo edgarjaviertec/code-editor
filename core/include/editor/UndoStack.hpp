@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +41,8 @@ struct UndoGroup {
     Kind kind = Kind::Other;
     /// Milisegundos de un reloj monotónico.
     std::int64_t time = 0;
+    /// Lo asigna el historial.
+    std::uint64_t id = 0;
 };
 
 /// Historial agrupado: la escritura y el borrado por palabras, lo demás acción a acción.
@@ -54,16 +55,21 @@ public:
     /// Devuelve nullptr si no hay nada. El puntero vence con el siguiente push().
     const UndoGroup *undo();
     const UndoGroup *redo();
-    void setClean();
-    bool isClean() const { return m_clean == m_index; }
+    /// Identifica el estado actual y lo cierra para que nada se una a él.
+    std::uint64_t checkpoint();
+    void setClean(std::uint64_t checkpoint) { m_clean = checkpoint; }
+    void setClean() { setClean(checkpoint()); }
+    bool isClean() const { return m_clean == state(); }
 
 private:
     bool canMerge(const UndoGroup &group) const;
+    /// El id del último grupo aplicado; 0 es el texto inicial.
+    std::uint64_t state() const { return m_index == 0 ? 0 : m_groups[m_index - 1].id; }
 
     std::vector<UndoGroup> m_groups;
     std::size_t m_index = 0;
-    /// Vacío cuando el estado guardado ya no se puede alcanzar.
-    std::optional<std::size_t> m_clean = 0;
+    std::uint64_t m_clean = 0;
+    std::uint64_t m_lastId = 0;
     bool m_sealed = false;
 };
 

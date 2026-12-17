@@ -1,10 +1,13 @@
+#include "FileActions.h"
 #include "MainWindow.h"
-
 #include "editor/Version.hpp"
 #include "ui/application.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <string>
 #include <string_view>
+#include <vector>
 
 int main(int argc, char **argv)
 {
@@ -16,8 +19,16 @@ int main(int argc, char **argv)
     ui::Application application(argc, argv);
     application.setApplicationId(EDITOR_EXECUTABLE);
 
+    std::vector<std::string> paths;
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i][0] != '-')
+            paths.push_back(std::filesystem::absolute(argv[i]).string());
+    }
+
     editor::EditorEngine engine;
-    MainWindow window(engine);
+    FileActions files(engine);
+    MainWindow &window = files.newWindow();
     window.show();
+    files.open(paths, window);
     return application.run();
 }

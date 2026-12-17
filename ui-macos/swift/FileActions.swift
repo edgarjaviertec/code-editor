@@ -1,0 +1,164 @@
+import AppKit
+
+/// Abrir y guardar: el disco en segundo plano, el motor siempre en el hilo principal.
+final class FileActions {
+    private let engine: Engine
+    private unowned let window: MainWindow
+    private let queue = DispatchQueue(label: "editor.files", qos: .userInitiated)
+    private var saving: Set<UInt64> = []
+    /// Se llama cuando no queda ningún guardado en marcha.
+    var whenIdle: (() -> Void)?
+    var isSaving: Bool { !saving.isEmpty }
+
+    init(engine: Engine, window: MainWindow) {
+        self.engine = engine
+        self.window = window
+    }
+
+    private func run(_ job: FileJob, then done: @escaping () -> Void) {
+        queue.async {
+            job.perform()
+            DispatchQueue.main.async(execute: done)
+        }
+    }
+
+    func choose() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.begin { [weak self] response in
+            if response == .OK { self?.open(panel.urls) }
+        }
+    }
+
+    func open(_ urls: [URL]) {
+        for url in urls {
+            let blank = window.blankDocument()
+            do {
+                let job = try engine.prepareOpen(url)
+                run(job) { [weak self] in
+                    guard let self = self else { return }
+                    do {
+                        let id = try self.engine.finish(job)
+                        self.window.show(id)
+                        // Pudo dejar de estar vacía mientras se leía.
+                        if let blank = blank, blank != id, self.window.isBlank(blank) {
+                            self.window.discard(blank)
+                        }
+                    } catch {
+                        self.report("No se pudo abrir «\(url.lastPathComponent)»", error)
+                    }
+                }
+            } catch {
+                report("No se pudo abrir «\(url.lastPathComponent)»", error)
+            }
+        }
+    }
+
+    /// «done» recibe true solo si el texto quedó en disco.
+    func save(_ id: UInt64, done: @escaping (Bool) -> Void = { _ in }) {
+        let path = (try? engine.path(of: id)) ?? ""
+        if path.isEmpty {
+            saveAs(id, done: done)
+        } else {
+            write(id, to: URL(fileURLWithPath: path), overwrite: false, done: done)
+        }
+    }
+
+    func saveAs(_ id: UInt64, done: @escaping (Bool) -> Void = { _ in }) {
+        guard let sheetParent = window.window(of: id) else { return done(false) }
+        window.selectDocument(id)
+        let panel = NSSavePanel()
+        let path = (try? engine.path(of: id)) ?? ""
+        panel.nameFieldStringValue = path.isEmpty ? "Sin título.txt" : (path as NSString).lastPathComponent
+        panel.beginSheetModal(for: sheetParent) { [weak self] response in
+            guard let self = self, response == .OK, let url = panel.url else { return done(false) }
+            // El panel ya preguntó si se reemplaza otro archivo; el propio se sigue comprobando.
+            self.write(id, to: url, overwrite: url.path != path, done: done)
+        }
+    }
+
+    private func write(_ id: UInt64, to url: URL, overwrite: Bool, done: @escaping (Bool) -> Void) {
+        // Un segundo guardado a la vez daría un conflicto falso.
+        guard !saving.contains(id) else { return done(false) }
+        do {
+            let job = try engine.prepareSave(id, to: url, overwrite: overwrite)
+            saving.insert(id)
+            run(job) { [weak self] in
+                guard let self = self else { return }
+                self.saving.remove(id)
+                do {
+                    _ = try self.engine.finish(job)
+                    self.window.refresh(id)
+                    done(true)
+                } catch let error as EngineError where error.code == Int32(CE_CONFLICT) {
+                    // Lo que no se guardó cancela la salida pendiente.
+                    self.whenIdle = nil
+                    self.confirmOverwrite(id, url: url, done: done)
+                } catch {
+                    self.whenIdle = nil
+                    self.report("No se pudo guardar «\(url.lastPathComponent)»", error)
+                    done(false)
+                }
+                if self.saving.isEmpty { self.whenIdle?() }
+            }
+        } catch {
+            report("No se pudo guardar «\(url.lastPathComponent)»", error)
+            done(false)
+        }
+    }
+
+    private func confirmOverwrite(_ id: UInt64, url: URL, done: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "«\(url.lastPathComponent)» cambió en el disco"
+        alert.informativeText = "Si lo sobrescribes se pierde lo que haya ahora en el archivo."
+        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Sobrescribir")
+        present(alert, over: id) { [weak self] response in
+            if response == .alertSecondButtonReturn {
+                self?.write(id, to: url, overwrite: true, done: done)
+            } else {
+                done(false)
+            }
+        }
+    }
+
+    /// Pregunta por un documento con cambios; «done» recibe true si ya se puede cerrar.
+    func confirmClose(_ id: UInt64, done: @escaping (Bool) -> Void) {
+        window.selectDocument(id)
+        let alert = NSAlert()
+        let name = window.window(of: id)?.title ?? "Sin título"
+        alert.messageText = "¿Guardar los cambios de «\(name)»?"
+        alert.informativeText = "Si los descartas no se pueden recuperar."
+        alert.addButton(withTitle: "Guardar")
+        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Descartar")
+        present(alert, over: id) { [weak self] response in
+            switch response {
+            case .alertFirstButtonReturn:
+                // La hoja debe cerrarse antes de abrir el panel de guardar.
+                DispatchQueue.main.async { self?.save(id, done: done) }
+            case .alertThirdButtonReturn:
+                done(true)
+            default:
+                done(false)
+            }
+        }
+    }
+
+    private func present(_ alert: NSAlert, over id: UInt64,
+                         then: @escaping (NSApplication.ModalResponse) -> Void) {
+        if let parent = window.window(of: id), parent.attachedSheet == nil {
+            alert.beginSheetModal(for: parent, completionHandler: then)
+        } else {
+            then(alert.runModal())
+        }
+    }
+
+    private func report(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+}

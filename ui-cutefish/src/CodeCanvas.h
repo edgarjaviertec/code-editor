@@ -7,11 +7,13 @@
 
 namespace ui = cutefish::ui;
 
-/// Muestra la primera línea del documento y, debajo, la última entrada recibida.
+/// Muestra las primeras líneas del documento y, al pie, la última entrada recibida.
 class CodeCanvas : public ui::View {
 public:
     CodeCanvas(editor::EditorEngine &engine, editor::DocumentId id);
 
+    void setDocument(editor::DocumentId id);
+    /// La primera línea.
     std::string text() const;
     const std::string &status() const { return m_status; }
     void setStatus(std::string status);

@@ -6,6 +6,24 @@ struct EngineError: LocalizedError {
     var errorDescription: String? { message.isEmpty ? "Error del motor (\(code))" : message }
 }
 
+/// Un trabajo de archivo. perform() puede ir en otro hilo: no toca el motor.
+final class FileJob {
+    fileprivate let handle: OpaquePointer
+
+    fileprivate init(_ handle: OpaquePointer) {
+        self.handle = handle
+    }
+
+    deinit {
+        ce_file_job_destroy(handle)
+    }
+
+    func perform() {
+        // El resultado, también el fallo, se recoge al terminar.
+        ce_perform_file_job(handle)
+    }
+}
+
 /// Dueña del puntero opaco del motor. Úsese solo desde el hilo principal.
 final class Engine {
     private let handle: OpaquePointer
@@ -115,6 +133,37 @@ final class Engine {
 
     private func string(_ bytes: CEBytes) -> String {
         String(decoding: UnsafeBufferPointer(start: bytes.data, count: bytes.size), as: UTF8.self)
+    }
+
+    func prepareOpen(_ url: URL) throws -> FileJob {
+        var job: OpaquePointer?
+        try check(withPath(url) { ce_prepare_open(handle, $0, &job) })
+        guard let prepared = job else { throw EngineError(code: Int32(CE_FAILURE)) }
+        return FileJob(prepared)
+    }
+
+    func prepareSave(_ document: UInt64, to url: URL, overwrite: Bool) throws -> FileJob {
+        var job: OpaquePointer?
+        try check(withPath(url) { ce_prepare_save(handle, document, $0, overwrite ? 1 : 0, &job) })
+        guard let prepared = job else { throw EngineError(code: Int32(CE_FAILURE)) }
+        return FileJob(prepared)
+    }
+
+    func finish(_ job: FileJob) throws -> UInt64 {
+        var id: CEDocument = 0
+        try check(ce_finish_file_job(handle, job.handle, &id))
+        return id
+    }
+
+    func tabOwner(_ document: UInt64) -> UInt64? {
+        var window: UInt64 = 0
+        return ce_tab_owner(handle, document, &window) == Int32(CE_OK) ? window : nil
+    }
+
+    /// Añade la pestaña si no tenía ventana y la deja en su posición.
+    func placeTab(_ document: UInt64, window: UInt64, at index: Int) {
+        ce_tab_attach(handle, window, document)
+        ce_tab_move(handle, document, window, index)
     }
 
     func line(_ index: Int, in document: UInt64) throws -> String {

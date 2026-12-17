@@ -44,6 +44,9 @@ public:
     bool modified() const { return !m_undo.isClean(); }
     /// Marca el estado actual como el guardado.
     void markClean() { m_undo.setClean(); }
+    /// Para marcar después como guardado el texto de ahora, aunque se siga editando.
+    std::uint64_t checkpoint() { return m_undo.checkpoint(); }
+    void markClean(std::uint64_t checkpoint) { m_undo.setClean(checkpoint); }
     /// Sube una vez por cada orden que cambia el texto.
     std::uint64_t revision() const { return m_revision; }
 

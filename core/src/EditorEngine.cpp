@@ -47,64 +47,127 @@ std::optional<DocumentId> EditorEngine::findOpen(const fs::path &path) const
 
 DocumentId EditorEngine::openFile(const fs::path &path, std::error_code &ec)
 {
-    ec.clear();
-    if (const auto open = findOpen(path))
-        return *open;
-    const fs::path absolute = fs::absolute(path, ec);
-    if (ec)
-        return 0;
-    // El sello se toma antes de leer: un cambio durante la lectura dará conflicto al guardar.
-    const auto stamp = FileIO::stamp(absolute, ec);
-    if (ec)
-        return 0;
-    const FileData data = FileIO::read(absolute, ec);
-    if (ec)
-        return 0;
-    auto document = std::make_unique<Document>(data.utf8);
-    document->setFile({absolute, stamp, data.bom, data.crlf});
-    m_documents.emplace(m_lastId + 1, std::move(document));
-    return ++m_lastId;
+    return finish(perform(prepareOpen(path)), ec);
 }
 
 bool EditorEngine::saveAs(DocumentId id, const fs::path &path, std::error_code &ec, bool overwrite)
 {
-    ec.clear();
+    return finish(perform(prepareSave(id, path, overwrite)), ec) != 0;
+}
+
+FileRequest EditorEngine::prepareOpen(const fs::path &path)
+{
+    FileRequest request;
+    if (const auto open = findOpen(path)) {
+        request.id = *open;
+        request.data.path = path;
+        return request;
+    }
+    request.data.path = fs::absolute(path, request.error);
+    return request;
+}
+
+FileRequest EditorEngine::prepareSave(DocumentId id, const fs::path &path, bool overwrite)
+{
+    FileRequest request;
+    request.kind = FileRequest::Kind::Save;
+    request.id = id;
+    request.overwrite = overwrite;
     Document *target = document(id);
     if (!target || path.empty()) {
-        ec = std::make_error_code(std::errc::invalid_argument);
-        return false;
+        request.error = std::make_error_code(std::errc::invalid_argument);
+        return request;
     }
-    if (const auto open = findOpen(path); open && *open != id) {
-        ec = FileError::AlreadyOpen;
-        return false;
+    const auto open = findOpen(path);
+    if (open && *open != id) {
+        request.error = FileError::AlreadyOpen;
+        return request;
     }
-    FileInfo file = target->file();
-    const fs::path absolute = fs::absolute(path, ec);
-    if (ec)
-        return false;
-
-    std::optional<FileStamp> expected;
-    if (overwrite) {
-        expected = FileIO::stamp(absolute, ec);
-        if (ec)
-            return false;
-    } else if (const auto open = findOpen(path); open && *open == id) {
-        expected = file.stamp;
-    }
+    const FileInfo &file = target->file();
+    // Sin «overwrite», solo el archivo propio puede existir, y sin haber cambiado.
+    if (open)
+        request.expected = file.stamp;
 
     const TextBuffer &buffer = target->buffer();
     const int last = buffer.lineCount() - 1;
     const TextRange all{{0, 0}, {last, static_cast<int>(buffer.line(last).size())}};
-    if (!FileIO::write({absolute, buffer.text(all), file.bom, file.crlf}, expected, ec))
-        return false;
+    request.data = {fs::absolute(path, request.error), buffer.text(all), file.bom, file.crlf};
+    request.checkpoint = target->checkpoint();
+    return request;
+}
 
-    file.path = absolute;
-    std::error_code ignored;
-    // Si no se puede sellar, el siguiente guardado pedirá confirmación.
-    file.stamp = FileIO::stamp(absolute, ignored);
+FileResult EditorEngine::perform(const FileRequest &request)
+{
+    FileResult result;
+    result.request = request;
+    result.error = request.error;
+    if (result.error)
+        return result;
+
+    const fs::path &path = request.data.path;
+    if (request.kind == FileRequest::Kind::Open) {
+        if (request.id != 0)
+            return result;
+        // El sello se toma antes de leer: un cambio durante la lectura dará conflicto al guardar.
+        result.stamp = FileIO::stamp(path, result.error);
+        if (!result.error)
+            result.data = FileIO::read(path, result.error);
+        return result;
+    }
+
+    std::optional<FileStamp> expected = request.expected;
+    if (request.overwrite) {
+        expected = FileIO::stamp(path, result.error);
+        if (result.error)
+            return result;
+    }
+    if (FileIO::write(request.data, expected, result.error)) {
+        std::error_code ignored;
+        // Si no se puede sellar, el siguiente guardado pedirá confirmación.
+        result.stamp = FileIO::stamp(path, ignored);
+    }
+    return result;
+}
+
+DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
+{
+    ec = result.error;
+    if (ec)
+        return 0;
+    const FileRequest &request = result.request;
+
+    if (request.kind == FileRequest::Kind::Open) {
+        // Ya estaba abierto, o se abrió por otra ruta mientras se leía.
+        if (request.id != 0 && document(request.id))
+            return request.id;
+        if (const auto open = findOpen(request.data.path))
+            return *open;
+        if (request.id != 0) {
+            ec = std::make_error_code(std::errc::operation_canceled);
+            return 0;
+        }
+        auto opened = std::make_unique<Document>(result.data.utf8);
+        opened->setFile({request.data.path, result.stamp, result.data.bom, result.data.crlf});
+        m_documents.emplace(m_lastId + 1, std::move(opened));
+        return ++m_lastId;
+    }
+
+    Document *target = document(request.id);
+    if (!target) {
+        ec = std::make_error_code(std::errc::operation_canceled);
+        return 0;
+    }
+    if (const auto open = findOpen(request.data.path); open && *open != request.id) {
+        ec = FileError::AlreadyOpen;
+        return 0;
+    }
+    FileInfo file = target->file();
+    file.path = request.data.path;
+    file.stamp = result.stamp;
     target->setFile(std::move(file));
-    target->markClean();
-    return true;
+    // Solo queda limpio lo que se escribió, no lo tecleado mientras tanto.
+    target->markClean(request.checkpoint);
+    return request.id;
 }
 
 bool EditorEngine::close(DocumentId id, bool discard)
@@ -112,6 +175,7 @@ bool EditorEngine::close(DocumentId id, bool discard)
     const Document *found = document(id);
     if (!found || (found->modified() && !discard))
         return false;
+    m_tabs.remove(id);
     m_documents.erase(id);
     return true;
 }

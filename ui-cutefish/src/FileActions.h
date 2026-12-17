@@ -1,0 +1,61 @@
+#pragma once
+
+#include "base/thread_pool.h"
+#include "editor/EditorEngine.hpp"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+class MainWindow;
+
+/// Las ventanas del proceso y lo que se hace con sus documentos. El disco va en
+/// segundo plano; el motor se toca siempre en el hilo de la interfaz.
+class FileActions {
+public:
+    using Done = std::function<void(bool)>;
+
+    explicit FileActions(editor::EditorEngine &engine);
+    ~FileActions();
+
+    editor::EditorEngine &engine() { return m_engine; }
+
+    /// Una ventana con una pestaña vacía.
+    MainWindow &newWindow();
+    /// Una ventana sin pestañas, para recibir una que se separa.
+    MainWindow &newEmptyWindow();
+    MainWindow *window(editor::WindowId id) const;
+    MainWindow *windowOf(editor::DocumentId id) const;
+    std::vector<MainWindow *> windows() const;
+    /// La ventana se destruye al terminar el evento en curso.
+    void removeWindow(editor::WindowId id);
+
+    void newTab(MainWindow &window);
+    void open(const std::vector<std::string> &paths, MainWindow &target);
+    /// «done» recibe true solo si el texto quedó en disco.
+    void save(editor::DocumentId id, Done done = {});
+    void saveAs(editor::DocumentId id, Done done = {});
+    void closeDocument(editor::DocumentId id);
+    void closeWindow(editor::WindowId id);
+    void quit();
+
+private:
+    void write(editor::DocumentId id, const std::string &path, bool overwrite, Done done);
+    void run(editor::FileRequest request, std::function<void(editor::FileResult)> then);
+    bool isBlank(editor::DocumentId id) const;
+    bool modified(editor::DocumentId id) const;
+    /// Pregunta por un documento con cambios; true si ya se puede cerrar.
+    void confirm(editor::DocumentId id, Done done);
+    void confirmAll(std::vector<editor::DocumentId> pending, Done done);
+    void discard(editor::DocumentId id);
+
+    editor::EditorEngine &m_engine;
+    std::map<editor::WindowId, std::unique_ptr<MainWindow>> m_windows;
+    editor::WindowId m_lastWindow = 0;
+    std::map<std::uint64_t, cutefish::base::Job> m_jobs;
+    std::uint64_t m_lastJob = 0;
+    std::set<editor::DocumentId> m_saving;
+};

@@ -1,19 +1,63 @@
 #pragma once
 
 #include "CodeCanvas.h"
+#include "ui/dialog_window.h"
 #include "ui/file_chooser.h"
 #include "ui/window.h"
+#include "ui/window_tab_bar.h"
 
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+class FileActions;
+
+/// Una ventana lógica: sus pestañas son las que el motor le asigna.
 class MainWindow {
 public:
-    explicit MainWindow(editor::EditorEngine &engine);
-    void show();
+    MainWindow(FileActions &files, editor::WindowId id);
 
+    void show();
     ui::Window &window() { return m_window; }
+    editor::WindowId id() const { return m_id; }
+
+    void selectDocument(editor::DocumentId id);
+    void requestClose(editor::DocumentId id);
+    editor::DocumentId currentDocument() const { return m_current; }
+    std::string title(editor::DocumentId id) const;
+    /// Pone las pestañas como dice el motor.
+    void sync();
+
+    /// «answer» recibe el índice del botón, o -1 si se descarta el diálogo. Se
+    /// llama después de cerrarlo, así que puede abrir otro.
+    void ask(const std::string &title, const std::string &text, std::vector<std::string> buttons,
+             std::function<void(int)> answer);
+    void report(const std::string &title, const std::string &text);
+    /// Vacío si se cancela.
+    void chooseSavePath(const std::string &suggested, std::function<void(const std::string &)> answer);
 
 private:
+    class Header;
+
+    void chooseFiles();
+    void moveTab(int from, int to);
+    void detachTab(int index, ui::PointF position);
+    void answerDialog(int choice);
+    void post(std::function<void()> task);
+
+    FileActions &m_files;
+    editor::WindowId m_id;
+    editor::DocumentId m_current = 0;
+    /// Los documentos en el orden de la barra.
+    std::vector<editor::DocumentId> m_tabs;
+    // Lo que destruya una tarea pendiente la anula.
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     ui::Window m_window;
+    ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
-    // Se declara después de la ventana para destruirse antes que ella.
+    // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
+    std::unique_ptr<ui::DialogWindow> m_dialog;
+    std::function<void(int)> m_answer;
 };

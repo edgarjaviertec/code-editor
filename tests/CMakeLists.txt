@@ -12,7 +12,7 @@ if(NOT GTest_FOUND)
     FetchContent_MakeAvailable(googletest)
 endif()
 
-add_executable(editor_tests DocumentTest.cpp FileIOTest.cpp TextBufferTest.cpp)
+add_executable(editor_tests DocumentTest.cpp FileIOTest.cpp TabModelTest.cpp TextBufferTest.cpp)
 target_link_libraries(editor_tests PRIVATE editor_core GTest::gtest_main)
 
 include(GoogleTest)
@@ -38,7 +38,8 @@ if(TARGET code_editor_linux)
     # Los objetivos importados solo se ven en el directorio que los busca.
     find_package(CutefishToolkit REQUIRED)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-cutefish/src")
-    add_executable(cutefish_test CutefishTest.cpp "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp")
+    add_executable(cutefish_test CutefishTest.cpp
+        "${ui_dir}/FileActions.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
     target_compile_definitions(cutefish_test PRIVATE EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}")
     target_link_libraries(cutefish_test PRIVATE editor_core Cutefish::Toolkit GTest::gtest_main)

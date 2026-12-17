@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/FileIO.hpp"
+#include "editor/TabModel.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -12,7 +13,26 @@ namespace editor {
 
 class Document;
 
-using DocumentId = std::uint64_t;
+/// Todo lo que un trabajador necesita para leer o escribir: no toca el motor.
+struct FileRequest {
+    enum class Kind { Open, Save };
+    Kind kind = Kind::Open;
+    DocumentId id = 0;
+    /// El texto a escribir; al abrir solo cuenta su ruta.
+    FileData data{{}, {}, false, false};
+    std::optional<FileStamp> expected;
+    bool overwrite = false;
+    std::uint64_t checkpoint = 0;
+    /// Fallo detectado al preparar; el trabajo no hace nada.
+    std::error_code error;
+};
+
+struct FileResult {
+    FileRequest request;
+    FileData data{{}, {}, false, false};
+    std::optional<FileStamp> stamp;
+    std::error_code error;
+};
 
 class EditorEngine {
 public:
@@ -30,6 +50,15 @@ public:
     DocumentId openFile(const fs::path &path, std::error_code &ec);
     /// Sin «overwrite» no pisa un archivo ajeno ni uno cambiado desde que se leyó.
     bool saveAs(DocumentId id, const fs::path &path, std::error_code &ec, bool overwrite = false);
+    TabModel &tabs() { return m_tabs; }
+    const TabModel &tabs() const { return m_tabs; }
+    /// Las tres fases de la E/S: preparar y terminar en el hilo del motor,
+    /// perform() en cualquiera. Todo lo preparado debe terminarse o descartarse.
+    FileRequest prepareOpen(const fs::path &path);
+    FileRequest prepareSave(DocumentId id, const fs::path &path, bool overwrite = false);
+    static FileResult perform(const FileRequest &request);
+    /// El documento abierto o guardado; 0 y «ec» si falló.
+    DocumentId finish(FileResult result, std::error_code &ec);
     /// Devuelve false si no existe, o si tiene cambios y no se pide descartarlos.
     bool close(DocumentId id, bool discard);
     bool contains(DocumentId id, int line) const;
@@ -39,6 +68,7 @@ public:
 private:
     std::unordered_map<DocumentId, std::unique_ptr<Document>> m_documents;
     DocumentId m_lastId = 0;
+    TabModel m_tabs;
 };
 
 }

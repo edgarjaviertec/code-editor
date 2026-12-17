@@ -1,39 +1,124 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var engine: Engine?
     private var mainWindow: MainWindow?
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    // El motor debe existir antes de que Finder pida abrir archivos.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        installMenu(appName: name)
+        // Los argumentos se leen aquí abajo; si no, AppKit los abriría otra vez.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         do {
-            let engine = try Engine()
-            let document = try engine.newDocument("a😀ñ")
-            let window = MainWindow(title: name, subtitle: Engine.version,
-                                    firstLine: try engine.line(0, in: document))
-            window.show()
-            self.engine = engine
-            mainWindow = window
+            mainWindow = MainWindow(engine: try Engine(), appName: name)
         } catch {
             NSAlert(error: error).runModal()
             NSApp.terminate(nil)
         }
+        installMenu(appName: name)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let main = mainWindow else { return }
+        if main.documents.isEmpty { main.newDocument(inNewWindow: true) }
+        let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
+        main.files.open(arguments.map { URL(fileURLWithPath: $0) })
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        mainWindow?.files.open(urls.filter(\.isFileURL))
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let main = mainWindow else { return .terminateNow }
+        let open = main.documents
+        if main.files.isSaving {
+            main.files.whenIdle = { [weak main] in
+                main?.files.whenIdle = nil
+                NSApp.terminate(nil)
+            }
+            return .terminateCancel
+        }
+        let dirty = open.filter { main.window(of: $0)?.isDocumentEdited == true }.sorted()
+        if dirty.isEmpty { return .terminateNow }
+        confirm(dirty[...])
+        return .terminateLater
+    }
+
+    /// Pregunta uno por uno; cancelar cualquiera cancela la salida.
+    private func confirm(_ pending: ArraySlice<UInt64>) {
+        guard let main = mainWindow, let id = pending.first else {
+            return NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        main.files.confirmClose(id) { [weak self] proceed in
+            if proceed {
+                self?.confirm(pending.dropFirst())
+            } else {
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+    }
+
+    @objc func newTab(_ sender: Any?) {
+        mainWindow?.newDocument(inNewWindow: false)
+    }
+
+    /// El botón «+» de la barra de pestañas.
+    @objc func newWindowForTab(_ sender: Any?) {
+        newTab(sender)
+    }
+
+    @objc func newWindow(_ sender: Any?) {
+        mainWindow?.newDocument(inNewWindow: true)
+    }
+
+    @objc func openDocument(_ sender: Any?) {
+        mainWindow?.files.choose()
+    }
+
+    @objc func saveDocument(_ sender: Any?) {
+        guard let main = mainWindow, let id = main.currentDocument else { return }
+        main.files.save(id)
+    }
+
+    @objc func saveDocumentAs(_ sender: Any?) {
+        guard let main = mainWindow, let id = main.currentDocument else { return }
+        main.files.saveAs(id)
+    }
+
     private func installMenu(appName: String) {
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Salir de \(appName)",
-                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let item = NSMenuItem()
-        item.submenu = appMenu
         let menu = NSMenu()
-        menu.addItem(item)
+        func submenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            let submenu = NSMenu(title: title)
+            item.submenu = submenu
+            menu.addItem(item)
+            return submenu
+        }
+        func add(_ target: NSMenu, _ title: String, _ action: Selector, _ key: String,
+                 _ modifiers: NSEvent.ModifierFlags = .command) {
+            target.addItem(withTitle: title, action: action, keyEquivalent: key)
+                .keyEquivalentModifierMask = modifiers
+        }
+
+        add(submenu(appName), "Salir de \(appName)", #selector(NSApplication.terminate(_:)), "q")
+        let file = submenu("Archivo")
+        add(file, "Nueva pestaña", #selector(newTab(_:)), "t")
+        add(file, "Nueva ventana", #selector(newWindow(_:)), "n")
+        add(file, "Abrir…", #selector(openDocument(_:)), "o")
+        file.addItem(.separator())
+        add(file, "Guardar", #selector(saveDocument(_:)), "s")
+        add(file, "Guardar como…", #selector(saveDocumentAs(_:)), "s", [.command, .shift])
+        file.addItem(.separator())
+        add(file, "Cerrar pestaña", #selector(NSWindow.performClose(_:)), "w")
+        let windows = submenu("Ventana")
+        add(windows, "Mover pestaña a una ventana nueva", #selector(NSWindow.moveTabToNewWindow(_:)), "")
+        add(windows, "Fusionar todas las ventanas", #selector(NSWindow.mergeAllWindows(_:)), "")
+        NSApp.windowsMenu = windows
         NSApp.mainMenu = menu
     }
 }

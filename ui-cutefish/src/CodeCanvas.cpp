@@ -34,6 +34,12 @@ std::string CodeCanvas::text() const
     return m_engine.contains(m_id, 0) ? std::string(m_engine.line(m_id, 0)) : std::string();
 }
 
+void CodeCanvas::setDocument(editor::DocumentId id)
+{
+    m_id = id;
+    requestPaint();
+}
+
 void CodeCanvas::setStatus(std::string status)
 {
     m_status = std::move(status);
@@ -43,9 +49,11 @@ void CodeCanvas::setStatus(std::string status)
 void CodeCanvas::paint(ui::Painter &painter)
 {
     painter.fillRect(localRect(), ui::Theme::current().background);
-    drawLine(painter, text(), 16);
+    // Desplazamiento y edición llegan con las vistas de texto.
+    for (int i = 0; 16 + i * 22 < localRect().height && m_engine.contains(m_id, i); ++i)
+        drawLine(painter, std::string(m_engine.line(m_id, i)), 16 + i * 22);
     if (!m_status.empty())
-        drawLine(painter, m_status, 48);
+        drawLine(painter, m_status, localRect().height - 28);
 }
 
 bool CodeCanvas::keyPress(const ui::KeyEvent &event)

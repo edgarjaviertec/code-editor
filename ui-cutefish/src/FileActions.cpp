@@ -1,0 +1,296 @@
+#include "FileActions.h"
+
+#include "MainWindow.h"
+#include "base/event_loop.h"
+#include "editor/Document.hpp"
+#include "ui/application.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <utility>
+
+namespace {
+
+std::string name(const std::string &path)
+{
+    return std::filesystem::path(path).filename().string();
+}
+
+}
+
+FileActions::FileActions(editor::EditorEngine &engine)
+    : m_engine(engine)
+{
+}
+
+FileActions::~FileActions()
+{
+    // Los resultados pendientes se descartan antes de que falten las ventanas.
+    m_jobs.clear();
+}
+
+MainWindow &FileActions::newEmptyWindow()
+{
+    const editor::WindowId id = ++m_lastWindow;
+    auto &slot = m_windows[id];
+    slot = std::make_unique<MainWindow>(*this, id);
+    return *slot;
+}
+
+MainWindow &FileActions::newWindow()
+{
+    MainWindow &created = newEmptyWindow();
+    newTab(created);
+    return created;
+}
+
+MainWindow *FileActions::window(editor::WindowId id) const
+{
+    const auto found = m_windows.find(id);
+    return found == m_windows.end() ? nullptr : found->second.get();
+}
+
+MainWindow *FileActions::windowOf(editor::DocumentId id) const
+{
+    const auto owner = m_engine.tabs().owner(id);
+    return owner ? window(*owner) : nullptr;
+}
+
+std::vector<MainWindow *> FileActions::windows() const
+{
+    std::vector<MainWindow *> all;
+    for (const auto &[id, window] : m_windows)
+        all.push_back(window.get());
+    return all;
+}
+
+void FileActions::removeWindow(editor::WindowId id)
+{
+    if (MainWindow *gone = window(id))
+        gone->window().hide();
+    cutefish::base::EventLoop::current()->post([this, id] {
+        m_windows.erase(id);
+        if (m_windows.empty())
+            ui::Application::instance()->quit();
+    });
+}
+
+void FileActions::newTab(MainWindow &window)
+{
+    const editor::DocumentId id = m_engine.newDocument("");
+    m_engine.tabs().attach(window.id(), id);
+    window.sync();
+    window.selectDocument(id);
+}
+
+bool FileActions::isBlank(editor::DocumentId id) const
+{
+    const editor::Document *document = m_engine.document(id);
+    return document && document->file().path.empty() && document->revision() == 0;
+}
+
+bool FileActions::modified(editor::DocumentId id) const
+{
+    const editor::Document *document = m_engine.document(id);
+    return document && document->modified();
+}
+
+void FileActions::run(editor::FileRequest request, std::function<void(editor::FileResult)> then)
+{
+    const std::uint64_t job = ++m_lastJob;
+    m_jobs[job] = cutefish::base::runInThread(
+        [request = std::move(request)] { return editor::EditorEngine::perform(request); },
+        [this, job, then = std::move(then)](editor::FileResult result) {
+            m_jobs.erase(job);
+            then(std::move(result));
+        });
+}
+
+void FileActions::open(const std::vector<std::string> &paths, MainWindow &target)
+{
+    const editor::WindowId targetId = target.id();
+    for (const std::string &path : paths) {
+        const editor::DocumentId current = target.currentDocument();
+        const editor::DocumentId blank = isBlank(current) ? current : 0;
+        run(m_engine.prepareOpen(path), [this, path, targetId, blank](editor::FileResult result) {
+            std::error_code ec;
+            const editor::DocumentId id = m_engine.finish(std::move(result), ec);
+            // La ventana que lo pidió pudo cerrarse mientras se leía.
+            MainWindow *host = window(targetId);
+            if (!host && !m_windows.empty())
+                host = m_windows.begin()->second.get();
+            if (ec) {
+                if (host)
+                    host->report("No se pudo abrir «" + name(path) + "»", ec.message());
+                return;
+            }
+            if (MainWindow *owner = windowOf(id)) {
+                owner->selectDocument(id);
+                owner->window().activate();
+                return;
+            }
+            if (!host)
+                host = &newEmptyWindow();
+            m_engine.tabs().attach(host->id(), id);
+            // Pudo dejar de estar vacía mientras se leía.
+            if (blank != 0 && isBlank(blank) && windowOf(blank) == host)
+                m_engine.close(blank, true);
+            host->sync();
+            host->selectDocument(id);
+            host->show();
+        });
+    }
+}
+
+void FileActions::save(editor::DocumentId id, Done done)
+{
+    const editor::Document *document = m_engine.document(id);
+    if (!document) {
+        if (done)
+            done(false);
+        return;
+    }
+    if (document->file().path.empty())
+        saveAs(id, std::move(done));
+    else
+        write(id, document->file().path.string(), false, std::move(done));
+}
+
+void FileActions::saveAs(editor::DocumentId id, Done done)
+{
+    MainWindow *host = windowOf(id);
+    const editor::Document *document = m_engine.document(id);
+    if (!host || !document) {
+        if (done)
+            done(false);
+        return;
+    }
+    const std::string current = document->file().path.string();
+    host->selectDocument(id);
+    host->chooseSavePath(current.empty() ? "Sin título.txt" : current,
+                         [this, id, current, done = std::move(done)](const std::string &path) {
+        if (path.empty()) {
+            if (done)
+                done(false);
+            return;
+        }
+        // El selector ya preguntó si se reemplaza otro archivo; el propio se sigue comprobando.
+        write(id, path, path != current, done);
+    });
+}
+
+void FileActions::write(editor::DocumentId id, const std::string &path, bool overwrite, Done done)
+{
+    // Un segundo guardado a la vez daría un conflicto falso.
+    if (!m_engine.document(id) || m_saving.count(id)) {
+        if (done)
+            done(false);
+        return;
+    }
+    m_saving.insert(id);
+    run(m_engine.prepareSave(id, path, overwrite), [this, id, path, done = std::move(done)](editor::FileResult result) {
+        m_saving.erase(id);
+        std::error_code ec;
+        m_engine.finish(std::move(result), ec);
+        MainWindow *host = windowOf(id);
+        if (host)
+            host->sync();
+        if (ec == editor::FileError::Conflict && host) {
+            host->ask("«" + name(path) + "» cambió en el disco",
+                      "Si lo sobrescribes se pierde lo que haya ahora en el archivo.",
+                      {"Cancelar", "Sobrescribir"}, [this, id, path, done](int choice) {
+                if (choice == 1)
+                    write(id, path, true, done);
+                else if (done)
+                    done(false);
+            });
+            return;
+        }
+        if (ec && host)
+            host->report("No se pudo guardar «" + name(path) + "»", ec.message());
+        if (done)
+            done(!ec);
+    });
+}
+
+void FileActions::confirm(editor::DocumentId id, Done done)
+{
+    MainWindow *host = windowOf(id);
+    if (!host || !modified(id)) {
+        done(true);
+        return;
+    }
+    host->selectDocument(id);
+    host->window().activate();
+    host->ask("¿Guardar los cambios de «" + host->title(id) + "»?",
+              "Si los descartas no se pueden recuperar.",
+              {"Descartar", "Cancelar", "Guardar"}, [this, id, done](int choice) {
+        if (choice == 0)
+            done(true);
+        else if (choice == 2)
+            // Lo tecleado mientras se guardaba impide cerrar.
+            save(id, [this, id, done](bool saved) { done(saved && !modified(id)); });
+        else
+            done(false);
+    });
+}
+
+void FileActions::confirmAll(std::vector<editor::DocumentId> pending, Done done)
+{
+    if (pending.empty()) {
+        done(true);
+        return;
+    }
+    const editor::DocumentId id = pending.front();
+    pending.erase(pending.begin());
+    confirm(id, [this, pending = std::move(pending), done](bool proceed) {
+        if (proceed)
+            confirmAll(pending, done);
+        else
+            done(false);
+    });
+}
+
+void FileActions::discard(editor::DocumentId id)
+{
+    MainWindow *host = windowOf(id);
+    if (!m_engine.close(id, true) || !host)
+        return;
+    host->sync();
+    if (m_engine.tabs().tabs(host->id()).empty())
+        removeWindow(host->id());
+}
+
+void FileActions::closeDocument(editor::DocumentId id)
+{
+    confirm(id, [this, id](bool proceed) {
+        if (proceed)
+            discard(id);
+    });
+}
+
+void FileActions::closeWindow(editor::WindowId id)
+{
+    // No se cierra nada hasta tener todas las respuestas.
+    confirmAll(m_engine.tabs().tabs(id), [this, id](bool proceed) {
+        if (!proceed)
+            return;
+        for (const editor::DocumentId document : m_engine.tabs().tabs(id))
+            m_engine.close(document, true);
+        removeWindow(id);
+    });
+}
+
+void FileActions::quit()
+{
+    std::vector<editor::DocumentId> all;
+    for (const auto &[id, window] : m_windows) {
+        const auto tabs = m_engine.tabs().tabs(id);
+        all.insert(all.end(), tabs.begin(), tabs.end());
+    }
+    confirmAll(std::move(all), [this](bool proceed) {
+        // Con un guardado en marcha no se sale: se perdería.
+        if (proceed && m_saving.empty())
+            ui::Application::instance()->quit();
+    });
+}

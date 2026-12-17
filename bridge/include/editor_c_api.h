@@ -47,6 +47,19 @@ int ce_modified(const CEEngine *engine, CEDocument id, int *out);
 int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
 /* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
 int ce_error_message(const CEEngine *engine, CEBytes *out);
+/* E/S en tres pasos: preparar y terminar en el hilo del motor; ejecutar en
+   cualquiera. Cada trabajo se destruye siempre, se termine o no. */
+typedef struct CEFileJob CEFileJob;
+int ce_prepare_open(CEEngine *engine, CEBytes path, CEFileJob **out);
+int ce_prepare_save(CEEngine *engine, CEDocument id, CEBytes path, int overwrite, CEFileJob **out);
+int ce_perform_file_job(CEFileJob *job);
+/* out recibe el documento; el fallo de la E/S se devuelve aquí. */
+int ce_finish_file_job(CEEngine *engine, CEFileJob *job, CEDocument *out);
+void ce_file_job_destroy(CEFileJob *job);
+/* Pestañas: una ventana lógica por identificador, elegido por el cliente. */
+int ce_tab_owner(const CEEngine *engine, CEDocument id, uint64_t *window);
+int ce_tab_attach(CEEngine *engine, uint64_t window, CEDocument id);
+int ce_tab_move(CEEngine *engine, CEDocument id, uint64_t window, size_t index);
 const char *ce_version(void);
 
 #ifdef __cplusplus

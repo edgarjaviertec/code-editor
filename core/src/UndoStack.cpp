@@ -20,7 +20,7 @@ bool isBlank(char c)
 
 bool UndoStack::canMerge(const UndoGroup &next) const
 {
-    if (m_sealed || m_index == 0 || m_clean == m_index)
+    if (m_sealed || m_index == 0 || isClean())
         return false;
     const UndoGroup &group = m_groups[m_index - 1];
     if (next.kind == UndoGroup::Kind::Other || group.kind != next.kind
@@ -57,11 +57,10 @@ void UndoStack::push(UndoGroup group)
         return;
     const bool merge = canMerge(group);
     m_groups.resize(m_index);
-    if (m_clean && *m_clean > m_index)
-        m_clean.reset();
     m_sealed = false;
 
     if (!merge) {
+        group.id = ++m_lastId;
         m_groups.push_back(std::move(group));
         ++m_index;
         return;
@@ -97,10 +96,10 @@ const UndoGroup *UndoStack::redo()
     return &m_groups[m_index++];
 }
 
-void UndoStack::setClean()
+std::uint64_t UndoStack::checkpoint()
 {
-    m_clean = m_index;
     m_sealed = true;
+    return state();
 }
 
 }

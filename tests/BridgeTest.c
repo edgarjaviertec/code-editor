@@ -130,6 +130,42 @@ int main(void)
         CHECK(remove(name) == 0);
     }
 
+    {
+        /* Trabajos de archivo y pestañas. */
+        const char name[] = "bridge_job.txt";
+        const CEBytes path = bytes(name, sizeof name - 1);
+        CEDocument doc = 0, out = 0;
+        CEFileJob *job = NULL;
+        uint64_t window = 0;
+        remove(name);
+        CHECK(ce_new_document(engine, bytes("uno", 3), &doc) == CE_OK);
+        CHECK(ce_prepare_save(engine, doc, path, 0, &job) == CE_OK);
+        CHECK(ce_finish_file_job(engine, job, &out) == CE_INVALID_ARGUMENT);
+        CHECK(ce_perform_file_job(job) == CE_OK);
+        CHECK(ce_perform_file_job(job) == CE_INVALID_ARGUMENT);
+        CHECK(ce_finish_file_job(engine, job, &out) == CE_OK && out == doc);
+        ce_file_job_destroy(job);
+        CHECK(ce_prepare_open(engine, path, &job) == CE_OK);
+        CHECK(ce_perform_file_job(job) == CE_OK);
+        CHECK(ce_finish_file_job(engine, job, &out) == CE_OK && out == doc);
+        ce_file_job_destroy(job);
+        /* Un trabajo cancelado solo se destruye. */
+        CHECK(ce_prepare_open(engine, path, &job) == CE_OK);
+        ce_file_job_destroy(job);
+        ce_file_job_destroy(NULL);
+
+        CHECK(ce_tab_owner(engine, doc, &window) == CE_NOT_FOUND);
+        CHECK(ce_tab_move(engine, doc, 2, 0) == CE_NOT_FOUND);
+        CHECK(ce_tab_attach(engine, 1, doc) == CE_OK);
+        CHECK(ce_tab_attach(engine, 2, doc) == CE_NO_CHANGE);
+        CHECK(ce_tab_attach(engine, 1, 999) == CE_NOT_FOUND);
+        CHECK(ce_tab_move(engine, doc, 2, 9) == CE_OK);
+        CHECK(ce_tab_owner(engine, doc, &window) == CE_OK && window == 2);
+        CHECK(ce_close(engine, doc, 0) == CE_OK);
+        CHECK(ce_tab_owner(engine, doc, &window) == CE_NOT_FOUND);
+        CHECK(remove(name) == 0);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

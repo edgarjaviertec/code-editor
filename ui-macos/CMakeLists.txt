@@ -10,6 +10,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/main.swift
     swift/AppDelegate.swift
     swift/Engine.swift
+    swift/FileActions.swift
     swift/MainWindow.swift
     swift/CodeCanvasView.swift
 )
