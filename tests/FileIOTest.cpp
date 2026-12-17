@@ -11,7 +11,13 @@
 #include <vector>
 
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/acl.h>
+#else
+#include <cstdint>
+#endif
 
 namespace fs = std::filesystem;
 using editor::EditorEngine;
@@ -47,6 +53,75 @@ std::string get(const fs::path &path)
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
+
+#ifdef __APPLE__
+constexpr const char *attributeName = "com.apple.metadata:_kMDItemUserTags";
+
+bool setAttribute(const fs::path &path, const std::string &value)
+{
+    return ::setxattr(path.c_str(), attributeName, value.data(), value.size(), 0, 0) == 0;
+}
+
+std::string attribute(const fs::path &path, const char *name = attributeName)
+{
+    char value[256];
+    const ssize_t size = ::getxattr(path.c_str(), name, value, sizeof value, 0, 0);
+    return size < 0 ? std::string() : std::string(value, static_cast<std::size_t>(size));
+}
+
+bool addAcl(const fs::path &path)
+{
+    const std::string command = "/bin/chmod +a 'everyone allow read' '" + path.string() + "'";
+    return std::system(command.c_str()) == 0;
+}
+
+std::string acl(const fs::path &path)
+{
+    acl_t list = ::acl_get_file(path.c_str(), ACL_TYPE_EXTENDED);
+    if (!list)
+        return {};
+    char *text = ::acl_to_text(list, nullptr);
+    std::string result = text ? text : "";
+    ::acl_free(text);
+    ::acl_free(list);
+    return result;
+}
+#else
+constexpr const char *attributeName = "user.editor.etiqueta";
+constexpr const char *aclName = "system.posix_acl_access";
+
+bool setAttribute(const fs::path &path, const std::string &value)
+{
+    return ::setxattr(path.c_str(), attributeName, value.data(), value.size(), 0) == 0;
+}
+
+std::string attribute(const fs::path &path, const char *name = attributeName)
+{
+    char value[256];
+    const ssize_t size = ::getxattr(path.c_str(), name, value, sizeof value);
+    return size < 0 ? std::string() : std::string(value, static_cast<std::size_t>(size));
+}
+
+bool addAcl(const fs::path &path)
+{
+    // Formato del núcleo, versión 2: dueño, un usuario más, grupo, máscara y otros.
+    struct Entry {
+        std::uint16_t tag, permissions;
+        std::uint32_t id;
+    };
+    const struct {
+        std::uint32_t version = 2;
+        Entry entries[5] = {{0x01, 6, ~0u}, {0x02, 4, 65534}, {0x04, 4, ~0u},
+                            {0x10, 4, ~0u}, {0x20, 0, ~0u}};
+    } value;
+    return ::setxattr(path.c_str(), aclName, &value, sizeof value, 0) == 0;
+}
+
+std::string acl(const fs::path &path)
+{
+    return attribute(path, aclName);
+}
+#endif
 
 int entries(const fs::path &folder)
 {
@@ -220,4 +295,39 @@ TEST(FileIOTest, RoundTrip)
     struct stat info {};
     ASSERT_EQ(::stat(script.c_str(), &info), 0);
     EXPECT_EQ(info.st_mode & 07777, 0751u);
+}
+
+TEST(FileIOTest, KeepsAttributesAndAcl)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "nota.txt";
+    put(file, "uno\n");
+    ASSERT_TRUE(setAttribute(file, "roja"));
+    ASSERT_TRUE(addAcl(file));
+    const std::string before = acl(file);
+    ASSERT_FALSE(before.empty());
+
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_TRUE(engine.document(id)->insertText("x"));
+    ASSERT_TRUE(engine.saveAs(id, file, ec)) << ec.message();
+    EXPECT_EQ(get(file), "xuno\n");
+    EXPECT_EQ(attribute(file), "roja");
+    EXPECT_EQ(acl(file), before);
+    EXPECT_EQ(entries(folder.path), 1);
+
+#ifdef __APPLE__
+    // Un archivo que prohíbe borrarse no se puede reemplazar: se avisa y queda intacto.
+    const std::string deny = "/bin/chmod +a 'everyone deny delete' '" + file.string() + "'";
+    ASSERT_EQ(std::system(deny.c_str()), 0);
+    ASSERT_TRUE(engine.document(id)->insertText("y"));
+    EXPECT_FALSE(engine.saveAs(id, file, ec));
+    EXPECT_TRUE(ec);
+    EXPECT_EQ(get(file), "xuno\n");
+    EXPECT_EQ(entries(folder.path), 1);
+    const std::string clear = "/bin/chmod -N '" + file.string() + "'";
+    EXPECT_EQ(std::system(clear.c_str()), 0);
+#endif
 }

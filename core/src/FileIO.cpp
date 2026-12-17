@@ -7,6 +7,12 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <copyfile.h>
+#else
+#include <sys/xattr.h>
+#include <vector>
+#endif
 
 namespace editor {
 namespace {
@@ -70,6 +76,39 @@ bool writeAll(int fd, std::string_view bytes)
         bytes.remove_prefix(static_cast<std::size_t>(written));
     }
     return ::fsync(fd) == 0;
+}
+
+// Copia los atributos extendidos. Si falla, errno dice por qué.
+bool copyAttributes(int from, int to)
+{
+#ifdef __APPLE__
+    // Sin COPYFILE_STAT: copiaría la fecha anterior y el cambio no se notaría.
+    return ::fcopyfile(from, to, nullptr, COPYFILE_XATTR) == 0;
+#else
+    // En Linux las ACL son también atributos extendidos.
+    const ssize_t length = ::flistxattr(from, nullptr, 0);
+    if (length <= 0)
+        return length == 0 || errno == ENOTSUP;
+    std::vector<char> names(static_cast<std::size_t>(length));
+    const ssize_t listed = ::flistxattr(from, names.data(), names.size());
+    if (listed < 0)
+        return false;
+    for (const char *name = names.data(); name < names.data() + listed;
+         name += std::string_view(name).size() + 1) {
+        const ssize_t size = ::fgetxattr(from, name, nullptr, 0);
+        if (size < 0)
+            return false;
+        std::vector<char> value(static_cast<std::size_t>(size));
+        const ssize_t read = ::fgetxattr(from, name, value.data(), value.size());
+        if (read < 0)
+            return false;
+        // Los de seguridad del sistema no se pueden escribir sin privilegios.
+        if (::fsetxattr(to, name, value.data(), static_cast<std::size_t>(read), 0) != 0
+            && errno != EPERM && errno != ENOTSUP)
+            return false;
+    }
+    return true;
+#endif
 }
 
 // Sigue los enlaces simbólicos, también si apuntan a un archivo que aún no existe.
@@ -246,7 +285,14 @@ bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std:
             errno = 0;
         ok = ::fchmod(fd, previous.st_mode & 07777) == 0;
     }
-    ok = ok && writeAll(fd, bytes) && file.close();
+    ok = ok && writeAll(fd, bytes);
+    // Con enlaces duros se conserva el archivo original y no hay nada que copiar.
+    const bool replaces = exists && previous.st_nlink == 1;
+    // Abierto antes de renombrar para poder leer del original después.
+    const Descriptor source(replaces ? ::open(target.c_str(), O_RDONLY | O_CLOEXEC) : -1);
+    if (replaces)
+        ok = ok && source.get() >= 0 && copyAttributes(source.get(), fd);
+    ok = ok && file.close();
     if (!ok) {
         ec = systemError();
         ::unlink(temporary.c_str());
@@ -269,6 +315,15 @@ bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std:
         ::unlink(temporary.c_str());
         return false;
     }
+#ifdef __APPLE__
+    // La ACL va después: con «deny delete» el temporal no se podría renombrar ni borrar.
+    // El contenido ya está guardado, así que un fallo aquí no anula el guardado.
+    if (replaces) {
+        const Descriptor saved(::open(target.c_str(), O_RDONLY | O_CLOEXEC));
+        if (saved.get() >= 0)
+            ::fcopyfile(source.get(), saved.get(), nullptr, COPYFILE_ACL);
+    }
+#endif
     return true;
 }
 
