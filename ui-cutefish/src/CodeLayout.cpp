@@ -3,6 +3,7 @@
 #include "ui/editable_text.h"
 #include "ui/theme.h"
 
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -30,13 +31,37 @@ double charWidth(double scale, double zoom)
     return layout.lineAt(0).naturalTextWidth;
 }
 
+std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpan> spans, bool dark)
+{
+    // El índice corresponde al estilo semántico devuelto por el motor.
+    static constexpr std::array light = {
+        0, 0x8B246F, 0x005A68, 0x734408, 0x3E671E, 0x925017, 0x83531D, 0x54665C, 0x755588, 0x255B9F,
+    };
+    static constexpr std::array darkColors = {
+        0, 0xE8A4D3, 0x86D7D6, 0xF2C17F, 0xA8CE85, 0xF8BB88, 0xEDBD7E, 0x9AAEA0, 0xC7A8DA, 0x9FBFFF,
+    };
+    const auto &colors = dark ? darkColors : light;
+    std::vector<ui::TextFormatRange> formats;
+    formats.reserve(spans.size());
+    for (const auto &span : spans) {
+        if (span.style > 0 && span.style < colors.size()) {
+            formats.push_back({static_cast<std::size_t>(span.start), static_cast<std::size_t>(span.length),
+                               ui::Color::rgb(colors[span.style])});
+        }
+    }
+    return formats;
 }
 
-CodeLayout::CodeLayout(std::string text, double scale, double zoom)
+}
+
+CodeLayout::CodeLayout(std::string text, double scale, double zoom, std::span<const editor::SyntaxSpan> spans)
     : m_layout(std::move(text), editorFont(zoom), scale)
 {
     m_layout.setTabStopDistance(4 * charWidth(scale, zoom));
-    m_layout.setDefaultColor(ui::Theme::current().text);
+    const auto &theme = ui::Theme::current();
+    m_layout.setDefaultColor(theme.text);
+    if (!spans.empty())
+        m_layout.setFormats(syntaxFormats(spans, theme.darkMode));
     lay(m_layout);
 }
 

@@ -135,6 +135,15 @@ Document::Document(std::string_view initial)
     m_buffer.setText(initial);
 }
 
+void Document::setFile(FileInfo file)
+{
+    if (file.path != m_file.path) {
+        const auto extension = file.path.extension().string();
+        m_syntax.setLanguage(Syntax::languageForExtension(extension));
+    }
+    m_file = std::move(file);
+}
+
 void Document::setSelections(Selections next)
 {
     if (next.primary >= next.items.size())
@@ -450,8 +459,15 @@ void Document::apply(const EditStep &step, bool reverse)
 {
     const std::string &remove = reverse ? step.inserted : step.removed;
     const std::string &insert = reverse ? step.removed : step.inserted;
-    m_buffer.remove({step.at, TextBuffer::endOf(step.at, remove)});
-    m_buffer.insert(step.at, insert);
+    const auto oldEnd = TextBuffer::endOf(step.at, remove);
+    m_buffer.remove({step.at, oldEnd});
+    const auto newEnd = m_buffer.insert(step.at, insert);
+    if (m_buffer.byteSize() > Syntax::maxBytes) {
+        m_syntax.clear();
+    } else {
+        // Se sigue el mismo orden que el búfer, también al deshacer un lote.
+        m_syntax.invalidate(step.at.line, oldEnd.line - step.at.line + 1, newEnd.line - step.at.line + 1);
+    }
 }
 
 bool Document::undo()

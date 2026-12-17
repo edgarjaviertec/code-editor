@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/Syntax.hpp"
 #include "ui/painter.h"
 #include "ui/text_layout.h"
 
@@ -12,7 +13,7 @@ namespace ui = cutefish::ui;
 /// Las columnas son bytes UTF-8.
 class CodeLayout {
 public:
-    CodeLayout(std::string text, double scale, double zoom = 1);
+    CodeLayout(std::string text, double scale, double zoom = 1, std::span<const editor::SyntaxSpan> spans = {});
 
     static double lineHeight(double scale, double zoom = 1);
 

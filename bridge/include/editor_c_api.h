@@ -58,6 +58,13 @@ int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size
 /* El alcance explícito se conserva al navegar; NULL usa el alcance normal de ce_find. */
 int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *scope, size_t *count);
+enum {
+    CE_SYNTAX_KEYWORD = 1, CE_SYNTAX_TYPE, CE_SYNTAX_CONSTANT, CE_SYNTAX_STRING, CE_SYNTAX_ESCAPE,
+    CE_SYNTAX_NUMBER, CE_SYNTAX_COMMENT, CE_SYNTAX_PREPROCESSOR, CE_SYNTAX_FUNCTION
+};
+typedef struct { int start; int length; uint32_t style; } CESpan;
+/* Intervalos en bytes UTF-8. Devuelve el total aunque la capacidad sea menor o cero. */
+int ce_spans(CEEngine *engine, CEDocument id, int line, CESpan *out, size_t capacity, size_t *count);
 int ce_revision(const CEEngine *engine, CEDocument id, uint64_t *out);
 int ce_line_count(const CEEngine *engine, CEDocument id, int *out);
 /* Rellena «count» vistas prestadas desde «first»; todas deben existir. */

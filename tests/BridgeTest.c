@@ -296,6 +296,25 @@ int main(void)
         CHECK(ce_close(engine, doc, 1) == CE_OK);
     }
 
+    {
+        CEDocument doc = 0;
+        size_t count = 0;
+        CESpan span = {0};
+        const char filename[] = "bridge-syntax.cpp";
+        const char contents[] = "/* a\n*/ int x;\n";
+        remove(filename);
+        CHECK(ce_new_document(engine, bytes(contents, sizeof contents - 1), &doc) == CE_OK);
+        CHECK(ce_spans(engine, doc, 1, NULL, 0, &count) == CE_OK && count == 0);
+        CHECK(ce_save_as(engine, doc, bytes(filename, sizeof filename - 1)) == CE_OK);
+        CHECK(ce_spans(engine, doc, 1, NULL, 0, &count) == CE_OK && count == 2);
+        CHECK(ce_spans(engine, doc, 1, &span, 1, &count) == CE_OK && count == 2);
+        CHECK(span.start == 0 && span.length == 2 && span.style == CE_SYNTAX_COMMENT);
+        CHECK(ce_spans(engine, doc, 7, &span, 1, &count) == CE_INVALID_ARGUMENT);
+        CHECK(ce_spans(engine, doc, 1, NULL, 1, &count) == CE_INVALID_ARGUMENT);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+        CHECK(remove(filename) == 0);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

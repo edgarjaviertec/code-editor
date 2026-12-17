@@ -35,6 +35,7 @@ bool before(const TextPosition &a, const TextPosition &b)
 void TextBuffer::setText(std::string_view text)
 {
     m_lines = splitAtNewlines(text);
+    m_byteSize = text.size();
 }
 
 int TextBuffer::lineCount() const
@@ -101,6 +102,7 @@ TextPosition TextBuffer::insert(const TextPosition &p, std::string_view text)
     if (text.find('\n') == std::string_view::npos) {
         const int size = static_cast<int>(text.size());
         first.insert(static_cast<std::size_t>(at.column), text);
+        m_byteSize += text.size();
         return {at.line, at.column + size};
     }
 
@@ -113,6 +115,7 @@ TextPosition TextBuffer::insert(const TextPosition &p, std::string_view text)
     first += pieces.front();
     m_lines.insert(m_lines.begin() + at.line + 1, std::make_move_iterator(pieces.begin() + 1),
                    std::make_move_iterator(pieces.end()));
+    m_byteSize += text.size();
     return result;
 }
 
@@ -125,13 +128,19 @@ void TextBuffer::remove(const TextRange &range)
 
     std::string &first = m_lines[static_cast<std::size_t>(start.line)];
     if (start.line == end.line) {
-        first.erase(static_cast<std::size_t>(start.column),
-                    static_cast<std::size_t>(end.column - start.column));
+        const auto size = static_cast<std::size_t>(end.column - start.column);
+        first.erase(static_cast<std::size_t>(start.column), size);
+        m_byteSize -= size;
         return;
     }
+    // El intervalo contiene también los LF que separan las líneas eliminadas.
+    auto removed = first.size() - start.column + end.column + (end.line - start.line);
+    for (int i = start.line + 1; i < end.line; ++i)
+        removed += line(i).size();
     first.resize(static_cast<std::size_t>(start.column));
     first.append(line(end.line), static_cast<std::size_t>(end.column));
     m_lines.erase(m_lines.begin() + start.line + 1, m_lines.begin() + end.line + 1);
+    m_byteSize -= removed;
 }
 
 }

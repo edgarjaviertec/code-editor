@@ -115,6 +115,21 @@ std::string CodeCanvas::displayLine(int index) const
     return line(start.line).substr(0, start.column) + m_preedit + line(end.line).substr(end.column);
 }
 
+CodeLayout CodeCanvas::lineLayout(int displayIndex, double scale) const
+{
+    const auto *current = document();
+    const auto s = selection();
+    const auto start = startOf(s);
+    const auto end = endOf(s);
+    const bool composing = !m_preedit.empty();
+    const int index = composing && displayIndex > start.line
+        ? displayIndex + end.line - start.line : displayIndex;
+    // La línea compuesta usa texto provisional y no comparte intervalos con el búfer.
+    const auto spans = current && (!composing || displayIndex != start.line)
+        ? current->syntaxSpans(index) : std::span<const editor::SyntaxSpan>();
+    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans);
+}
+
 editor::TextPosition CodeCanvas::caret() const
 {
     if (m_preedit.empty())
@@ -127,7 +142,7 @@ ui::RectF CodeCanvas::caretRect(editor::TextPosition position) const
 {
     const double scale = scaleOf(*this);
     const double height = CodeLayout::lineHeight(scale, m_zoom);
-    const CodeLayout layout(displayLine(position.line), scale, m_zoom);
+    const auto layout = lineLayout(position.line, scale);
     return {insetX + layout.cursorToX(position.column), insetY + position.line * height, 1.5, height};
 }
 
@@ -136,7 +151,7 @@ editor::TextPosition CodeCanvas::positionAt(ui::PointF point)
     const double scale = scaleOf(*this);
     const int row = static_cast<int>(std::floor((point.y - insetY) / CodeLayout::lineHeight(scale, m_zoom)));
     const int index = std::clamp(row, 0, displayLineCount() - 1);
-    const CodeLayout layout(displayLine(index), scale, m_zoom);
+    const auto layout = lineLayout(index, scale);
     return {index, static_cast<int>(layout.xToCursor(point.x - insetX))};
 }
 
@@ -157,8 +172,10 @@ void CodeCanvas::post(std::function<void()> task)
 
 void CodeCanvas::setDocument(editor::DocumentId id)
 {
-    if (id == m_id)
+    if (id == m_id) {
+        requestPaint();
         return;
+    }
     if (document())
         m_positions[m_id] = m_scroll.scrollPosition();
     m_id = id;
@@ -233,7 +250,7 @@ void CodeCanvas::paint(ui::Painter &painter)
     }
     bool grew = false;
     for (int i = first; i < last; ++i) {
-        CodeLayout layout(displayLine(i), scale, m_zoom);
+        auto layout = lineLayout(i, scale);
         const double y = insetY + i * height;
         while (current < state.items.size() && endOf(displayed(current)).line < i)
             ++current;
@@ -278,7 +295,7 @@ void CodeCanvas::paint(ui::Painter &painter)
 void CodeCanvas::reveal()
 {
     const ui::RectF at = caretRect(caret());
-    m_widest = std::max(m_widest, CodeLayout(displayLine(caret().line), scaleOf(*this), m_zoom).width());
+    m_widest = std::max(m_widest, lineLayout(caret().line, scaleOf(*this)).width());
     requestLayout();
     // Después de que el ScrollView conozca el tamaño nuevo.
     post([this, at, generation = m_documentGeneration] {
@@ -311,14 +328,16 @@ void CodeCanvas::moveVertically(int lines, bool extend)
 {
     const double scale = scaleOf(*this);
     const editor::TextPosition cursor = selection().cursor;
-    const double x = m_desiredX >= 0 ? m_desiredX
-                                     : CodeLayout(line(cursor.line), scale, m_zoom).cursorToX(cursor.column);
+    const auto layoutForMove = [&](int index) {
+        return m_preedit.empty() ? lineLayout(index, scale) : CodeLayout(line(index), scale, m_zoom);
+    };
+    const double x = m_desiredX >= 0 ? m_desiredX : layoutForMove(cursor.line).cursorToX(cursor.column);
     const int index = cursor.line + lines;
     editor::TextPosition target{0, 0};
     if (index >= lineCount())
         target = {lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
     else if (index >= 0)
-        target = {index, static_cast<int>(CodeLayout(line(index), scale, m_zoom).xToCursor(x))};
+        target = {index, static_cast<int>(layoutForMove(index).xToCursor(x))};
     moveTo(target, extend, true);
     m_desiredX = x;
 }

@@ -509,6 +509,27 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
     }
 }
 
+int ce_spans(CEEngine *engine, CEDocument id, int line, CESpan *out, size_t capacity, size_t *count)
+{
+    if (!engine || !count || (!out && capacity))
+        return CE_INVALID_ARGUMENT;
+    *count = 0;
+    try {
+        const auto *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        if (line < 0 || line >= document->buffer().lineCount())
+            return CE_INVALID_ARGUMENT;
+        const auto spans = document->syntaxSpans(line);
+        *count = spans.size();
+        for (size_t i = 0; i < std::min(*count, capacity); ++i)
+            out[i] = {spans[i].start, spans[i].length, spans[i].style};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
 int ce_line_count(const CEEngine *engine, CEDocument id, int *out)
 {
     if (!engine || !out)

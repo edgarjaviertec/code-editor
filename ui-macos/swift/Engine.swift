@@ -226,6 +226,16 @@ final class Engine {
         return views.map(string)
     }
 
+    func syntaxSpans(on line: Int, in document: UInt64) throws -> [CESpan] {
+        var count = 0
+        try check(ce_spans(handle, document, Int32(line), nil, 0, &count))
+        guard count > 0 else { return [] }
+        var spans = Array(repeating: CESpan(), count: count)
+        let capacity = spans.count
+        try check(ce_spans(handle, document, Int32(line), &spans, capacity, &count))
+        return spans
+    }
+
     /// Selecciones en orden de documento y el índice de la principal.
     func selections(of document: UInt64) throws -> (items: [TextSelection], primary: Int) {
         var count = 0

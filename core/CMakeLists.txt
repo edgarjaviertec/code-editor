@@ -5,6 +5,7 @@ add_library(editor_core STATIC
     src/FileIO.cpp
     src/RegExp.cpp
     src/Searcher.cpp
+    src/Syntax.cpp
     src/TabModel.cpp
     src/TextBuffer.cpp
     src/UndoStack.cpp

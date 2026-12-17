@@ -16,6 +16,8 @@ class ScrollView;
 
 namespace ui = cutefish::ui;
 
+class CodeLayout;
+
 /// Dónde estaba el desplazamiento de cada documento, aunque cambie de ventana.
 using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
 
@@ -60,6 +62,7 @@ private:
     /// La línea como se ve, con la composición en curso.
     std::string displayLine(int index) const;
     int displayLineCount() const;
+    CodeLayout lineLayout(int displayIndex, double scale) const;
     editor::TextPosition caret() const;
     ui::RectF caretRect(editor::TextPosition position) const;
 

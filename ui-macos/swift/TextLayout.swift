@@ -26,11 +26,55 @@ struct TextLayout {
     let attributed: NSAttributedString
     private let line: CTLine
 
-    init(_ text: String, color: NSColor = .textColor, style: Style = TextLayout.standard) {
+    private static func syntaxPalette(_ colors: [UInt32]) -> [NSColor] {
+        colors.map { color in
+            NSColor(srgbRed: CGFloat((color >> 16) & 255) / 255,
+                    green: CGFloat((color >> 8) & 255) / 255,
+                    blue: CGFloat(color & 255) / 255, alpha: 1)
+        }
+    }
+
+    // El índice es el estilo semántico del motor. El estilo cero usa el texto del tema.
+    private static let lightSyntax = syntaxPalette([
+        0, 0x8B246F, 0x005A68, 0x734408, 0x3E671E, 0x925017, 0x83531D, 0x54665C, 0x755588, 0x255B9F
+    ])
+    private static let darkSyntax = syntaxPalette([
+        0, 0xE8A4D3, 0x86D7D6, 0xF2C17F, 0xA8CE85, 0xF8BB88, 0xEDBD7E, 0x9AAEA0, 0xC7A8DA, 0x9FBFFF
+    ])
+
+    init(_ text: String, color: NSColor = .textColor, style: Style = TextLayout.standard,
+         spans: [CESpan] = [], darkAppearance: Bool = false) {
         self.text = text
-        attributed = NSAttributedString(string: text, attributes: [
+        let string = NSMutableAttributedString(string: text, attributes: [
             .font: style.font, .foregroundColor: color, .paragraphStyle: style.paragraph,
         ])
+        if !spans.isEmpty {
+            let palette = darkAppearance ? TextLayout.darkSyntax : TextLayout.lightSyntax
+            let utf8 = text.utf8
+            var cursor = utf8.startIndex
+            var bytes = 0
+            var units = 0
+            // Los intervalos vienen ordenados en bytes. Se convierte la línea en un solo recorrido.
+            func utf16Offset(_ end: Int) -> Int {
+                while bytes < end && cursor < utf8.endIndex {
+                    let byte = utf8[cursor]
+                    if byte >= 0xF0 { units += 2 }
+                    else if byte < 0x80 || byte >= 0xC0 { units += 1 }
+                    bytes += 1
+                    utf8.formIndex(after: &cursor)
+                }
+                return units
+            }
+            for span in spans {
+                let index = Int(span.style)
+                guard index > 0 && index < palette.count else { continue }
+                let start = utf16Offset(Int(span.start))
+                let end = utf16Offset(Int(span.start) + Int(span.length))
+                string.addAttribute(.foregroundColor, value: palette[index],
+                                    range: NSRange(location: start, length: end - start))
+            }
+        }
+        attributed = string
         line = CTLineCreateWithAttributedString(attributed)
     }
 

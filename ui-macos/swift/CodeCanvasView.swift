@@ -106,6 +106,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         needsDisplay = true
@@ -159,8 +164,17 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
     }
 
-    private func layout(_ index: Int) -> TextLayout {
-        TextLayout(displayLines(index..<index + 1).first ?? "", style: style)
+    private func layout(_ index: Int, text: String? = nil) -> TextLayout {
+        let content = text ?? displayLines(index..<index + 1).first ?? ""
+        // El texto provisional del IME aún no tiene coordenadas en el motor.
+        if composing && index == selection.start.line {
+            return TextLayout(content, style: style)
+        }
+        let line = composing && index > selection.start.line
+            ? index + selection.end.line - selection.start.line : index
+        let spans = (try? engine.syntaxSpans(on: line, in: document)) ?? []
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return TextLayout(content, style: style, spans: spans, darkAppearance: dark)
     }
 
     /// Dónde se dibuja el cursor: dentro de la composición si la hay.
@@ -219,7 +233,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         var grew = false
         for (offset, text) in displayLines(first..<last).enumerated() {
             let index = first + offset
-            let line = TextLayout(text, style: style)
+            let line = layout(index, text: text)
             let top = CodeCanvasView.inset.y + CGFloat(index) * height
             let left = CodeCanvasView.inset.x
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }

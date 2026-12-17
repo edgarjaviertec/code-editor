@@ -238,6 +238,34 @@ struct MacTextTests {
             check(false, "el campo de búsqueda está en la barra")
         }
 
+        let syntaxFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: syntaxFolder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: syntaxFolder) }
+        let sample = "😀 int x;"
+        let syntaxID = try engine.newDocument(sample)
+        check(try engine.syntaxSpans(on: 0, in: syntaxID).isEmpty, "sin archivo se usa texto plano")
+        try engine.save(syntaxID, to: syntaxFolder.appendingPathComponent("prueba.cpp"))
+        let spans = try engine.syntaxSpans(on: 0, in: syntaxID)
+        check(spans.count == 1 && spans.first?.start == 5 && spans.first?.style == UInt32(CE_SYNTAX_TYPE),
+              "el puente entrega el estilo después del emoji en bytes UTF-8")
+        let light = TextLayout(sample, spans: spans)
+        let dark = TextLayout(sample, spans: spans, darkAppearance: true)
+        let attribute = NSAttributedString.Key.foregroundColor
+        func color(_ layout: TextLayout, _ unit: Int) -> NSColor? {
+            layout.attributed.attribute(attribute, at: unit, effectiveRange: nil) as? NSColor
+        }
+        check(color(light, 2) == color(light, 6), "los espacios junto al token conservan el color normal")
+        check(color(light, 2) != color(light, 3), "el estilo empieza en la unidad UTF-16 3")
+        check(color(light, 3) != color(dark, 3), "la apariencia cambia el color del tipo")
+        let syntaxView = CodeCanvasView(engine: engine, document: syntaxID)
+        scroll.documentView = syntaxView
+        window.contentView = scroll
+        syntaxView.appearance = NSAppearance(named: .darkAqua)
+        syntaxView.displayIfNeeded()
+        check(try engine.revision(of: syntaxID) == 0, "tema y resaltado conservan la revisión")
+        check(try engine.line(0, in: syntaxID) == sample, "tema y resaltado conservan el texto")
+        check(try !engine.undo(in: syntaxID), "tema y resaltado no escriben en el historial")
+
         if failures > 0 { exit(1) }
     }
 }

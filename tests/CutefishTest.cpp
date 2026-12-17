@@ -12,6 +12,7 @@
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/test_input.h"
+#include "ui/theme.h"
 
 #include <gtest/gtest.h>
 
@@ -341,6 +342,49 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     EXPECT_EQ(status->text(), "Patrón de búsqueda inválido");
     driver->typeKey(ui::key::Escape);
     EXPECT_FALSE(bar->isVisible());
+}
+
+TEST_F(CutefishTest, SyntaxInDarkTheme)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("int value = 42;"));
+    document.markClean();
+    const auto revision = document.revision();
+
+    ui::Theme::setCurrent(ui::Theme::dark());
+    const auto plain = ui::TestInput::presentFrame(window.window());
+    ASSERT_FALSE(plain.isNull());
+    document.setFile({"ejemplo.cpp"});
+    window.sync();
+    const auto dark = ui::TestInput::presentFrame(window.window());
+    ASSERT_FALSE(dark.isNull());
+    ui::Theme::setCurrent(ui::Theme::light());
+    const auto light = ui::TestInput::presentFrame(window.window());
+    ASSERT_FALSE(light.isNull());
+
+    const auto point = canvas->mapToWindow({17, 9});
+    int colored = 0;
+    int changedTheme = 0;
+    for (int y = 0; y < 14; ++y) {
+        for (int x = 0; x < 20; ++x) {
+            const int px = static_cast<int>(point.x) + x;
+            const int py = static_cast<int>(point.y) + y;
+            colored += plain.pixel(px, py) != dark.pixel(px, py);
+            changedTheme += dark.pixel(px, py) != light.pixel(px, py);
+        }
+    }
+    EXPECT_GT(colored, 0);
+    EXPECT_GT(changedTheme, 0);
+    EXPECT_FALSE(document.modified());
+    EXPECT_EQ(document.revision(), revision);
+    EXPECT_EQ(canvas->text(), "int value = 42;");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(canvas->text(), "");
 }
 
 TEST_F(CutefishTest, OpenSaveAndClose)

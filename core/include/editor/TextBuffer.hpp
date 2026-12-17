@@ -3,6 +3,7 @@
 // Adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@ class TextBuffer {
 public:
     void setText(std::string_view text);
     int lineCount() const;
+    std::size_t byteSize() const { return m_byteSize; }
     const std::string &line(int index) const;
     /// El texto del rango, con LF entre líneas. Acepta cualquier orientación.
     std::string text(const TextRange &range) const;
@@ -38,6 +40,7 @@ public:
     static TextPosition endOf(const TextPosition &p, std::string_view text);
 
 private:
+    std::size_t m_byteSize = 0;
     std::vector<std::string> m_lines = std::vector<std::string>(1);
 };
 

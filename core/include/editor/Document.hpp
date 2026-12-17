@@ -2,6 +2,7 @@
 
 #include "editor/EditBatch.hpp"
 #include "editor/FileIO.hpp"
+#include "editor/Syntax.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -57,7 +58,8 @@ public:
     bool redo();
 
     const FileInfo &file() const { return m_file; }
-    void setFile(FileInfo file) { m_file = std::move(file); }
+    void setFile(FileInfo file);
+    std::span<const SyntaxSpan> syntaxSpans(int line) const { return m_syntax.spanView(m_buffer, line); }
 
     bool modified() const { return !m_undo.isClean(); }
     /// Marca el estado actual como el guardado.
@@ -78,6 +80,7 @@ private:
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
     FileInfo m_file;
+    mutable Syntax m_syntax;
 };
 
 }

@@ -37,3 +37,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 `core/include/editor/UndoStack.hpp`, `core/src/UndoStack.cpp` y el borrado por palabras de
 `core/src/Document.cpp` proceden de la misma revisión y licencia.
+
+Las reglas de resaltado C/C++ de `core/src/Syntax.cpp` y sus estilos de
+`core/include/editor/Syntax.hpp` están adaptados de la misma revisión y licencia.
