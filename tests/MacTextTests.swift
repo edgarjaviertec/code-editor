@@ -13,8 +13,61 @@ struct MacTextTests {
         }
     }
 
+    /// Atiende la cola principal, donde vuelven las lecturas, hasta que se cumpla.
+    static func wait(_ condition: () -> Bool) -> Bool {
+        let limit = Date(timeIntervalSinceNow: 5)
+        while !condition() && Date() < limit {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        return condition()
+    }
+
+    static func projectSidebar() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("mac-tree-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: folder) }
+        try files.createDirectory(at: folder.appendingPathComponent("A/sub"), withIntermediateDirectories: true)
+        try files.createDirectory(at: folder.appendingPathComponent("B"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("A/ñ.txt"))
+
+        let project = ProjectWorkspace()
+        let sidebar = ProjectSidebar(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        var opened: [String] = []
+        sidebar.openFile = { opened.append($0.lastPathComponent.precomposedStringWithCanonicalMapping) }
+        project.onChange = { sidebar.refreshRows() }
+        sidebar.project = project
+        check(sidebar.isHidden, "la barra empieza oculta")
+        project.isSidebarVisible = true
+        try project.addRoot(folder.appendingPathComponent("A"))
+        try project.addRoot(folder.appendingPathComponent("B"))
+        check(!sidebar.isHidden && sidebar.table.numberOfRows == 2, "dos raíces contraídas")
+        let a = project.rows[0].id, b = project.rows[1].id
+        sidebar.activate(a)
+        sidebar.activate(b)
+        project.removeRoot(b)
+        try project.addRoot(folder.appendingPathComponent("B"))
+        check(wait { project.rows.count == 4 }, "llega A")
+        check(project.rows.map { $0.name.precomposedStringWithCanonicalMapping } == ["A", "sub", "ñ.txt", "B"],
+              "la lectura retirada no alcanza a la B nueva")
+        check(!project.rows[3].expanded, "B vuelve contraída")
+        sidebar.activate(project.rows[2].id)
+        check(opened == ["ñ.txt"], "el archivo se abre por su identificador")
+        sidebar.activate(a)
+        check(project.rows.count == 2, "contraer oculta los hijos")
+        sidebar.activate(9999)
+        check(opened.count == 1, "un identificador que ya no está no hace nada")
+
+        // Separar una pestaña: el proyecto se queda donde había más, o donde no es clave.
+        let split = ProjectWorkspace.assignWindows([(owners: [1], isKey: true), (owners: [1], isKey: false)],
+                                                   hasRoots: { _ in true })
+        check(split == [nil, 1], "la pestaña separada estrena ventana")
+        let merged = ProjectWorkspace.assignWindows([(owners: [1, 1, 2], isKey: true)], hasRoots: { $0 == 2 })
+        check(merged == [2], "al fusionar se conserva el proyecto con carpetas")
+    }
+
     static func main() throws {
         _ = NSApplication.shared
+        try projectSidebar()
         let engine = try Engine()
         let id = try engine.newDocument("")
         let view = CodeCanvasView(engine: engine, document: id)

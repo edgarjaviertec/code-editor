@@ -1,6 +1,7 @@
 #include "FileActions.h"
 #include "FindBar.h"
 #include "MainWindow.h"
+#include "ProjectSidebar.h"
 
 #include "editor/Document.hpp"
 #include "ui/application.h"
@@ -9,6 +10,7 @@
 #include "ui/event.h"
 #include "ui/keys.h"
 #include "ui/label.h"
+#include "ui/list_view.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/test_input.h"
@@ -446,4 +448,75 @@ TEST_F(CutefishTest, OpenSaveAndClose)
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(100));
     EXPECT_EQ(files.windows().size(), 1u);
     fs::remove_all(folder);
+}
+
+TEST_F(CutefishTest, ProjectSidebarLoadsAndRecyclesRows)
+{
+    std::string pattern = (fs::temp_directory_path() / "cutefish-tree-XXXXXX").string();
+    ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
+    const fs::path folder = fs::canonical(pattern);
+    fs::create_directories(folder / "A");
+    fs::create_directories(folder / "B");
+    for (int i = 0; i < 10000; ++i)
+        std::ofstream(folder / "A" / ("f" + std::to_string(100000 + i))) << i;
+
+    editor::Workspace workspace;
+    ui::Window window;
+    window.resize({220, 320});
+    auto view = std::make_unique<ProjectSidebar>(workspace);
+    ProjectSidebar *sidebar = view.get();
+    window.setContentView(std::move(view));
+    std::vector<std::string> opened;
+    sidebar->onOpenFile = [&](const std::string &path) { opened.push_back(fs::path(path).filename().string()); };
+    window.show();
+    auto driver = drive(window);
+
+    sidebar->addRoot((folder / "A").string());
+    sidebar->addRoot((folder / "B").string());
+    const editor::NodeId a = workspace.rows()[0].id;
+    const editor::NodeId b = workspace.rows()[1].id;
+    // B se retira con la lectura en marcha y vuelve como una raíz nueva.
+    sidebar->activate(a);
+    sidebar->activate(b);
+    sidebar->removeRoot(b);
+    sidebar->addRoot((folder / "B").string());
+    ASSERT_TRUE(Driver::waitFor([&] { return workspace.rows().size() == 10002; }));
+    EXPECT_FALSE(workspace.rows().back().expanded);
+
+    driver->layout();
+    auto *list = driver->find<ui::ListView>("editor:projectList");
+    ASSERT_NE(list, nullptr);
+    list->scrollToRow(5000);
+    driver->layout();
+    // El clic cae en una fila reciclada y abre lo que muestra ahora.
+    ASSERT_TRUE(driver->clickText("    f104999"));
+    EXPECT_EQ(opened, std::vector<std::string>{"f104999"});
+    sidebar->activate(9999999);
+    EXPECT_EQ(opened.size(), 1u);
+
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+}
+
+TEST_F(CutefishTest, SidebarStaysWithItsWindow)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *sidebar = driver->find<ProjectSidebar>("editor:sidebar");
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(sidebar, nullptr);
+    EXPECT_FALSE(sidebar->isVisible());
+    const double full = canvas->geometry().width;
+    window.toggleSidebar();
+    driver->layout();
+    EXPECT_TRUE(sidebar->isVisible());
+    EXPECT_LT(canvas->geometry().width, full);
+    MainWindow &other = files.newWindow();
+    other.show();
+    auto second = drive(other.window());
+    EXPECT_FALSE(second->find<ProjectSidebar>("editor:sidebar")->isVisible());
+    window.toggleSidebar();
+    driver->layout();
+    EXPECT_EQ(canvas->geometry().width, full);
 }

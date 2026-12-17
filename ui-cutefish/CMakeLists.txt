@@ -6,6 +6,7 @@ add_executable(code_editor_linux
     src/FileActions.cpp
     src/FindBar.cpp
     src/MainWindow.cpp
+    src/ProjectSidebar.cpp
     src/CodeCanvas.cpp
     src/CodeLayout.cpp
 )

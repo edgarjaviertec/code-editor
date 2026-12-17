@@ -90,6 +90,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.openFind()
     }
 
+    @objc func addFolder(_ sender: Any?) {
+        mainWindow?.addFolder()
+    }
+
+    @objc func toggleProjectSidebar(_ sender: Any?) {
+        mainWindow?.toggleSidebar()
+    }
+
     @objc func openDocument(_ sender: Any?) {
         mainWindow?.files.choose()
     }
@@ -124,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(file, "Nueva pestaña", #selector(newTab(_:)), "t")
         add(file, "Nueva ventana", #selector(newWindow(_:)), "n")
         add(file, "Abrir…", #selector(openDocument(_:)), "o")
+        add(file, "Agregar carpeta…", #selector(addFolder(_:)), "o", [.command, .shift])
         file.addItem(.separator())
         add(file, "Guardar", #selector(saveDocument(_:)), "s")
         add(file, "Guardar como…", #selector(saveDocumentAs(_:)), "s", [.command, .shift])
@@ -141,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, "Buscar…", #selector(openFind(_:)), "f")
         add(editing, "Seleccionar siguiente coincidencia", #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
         let view = submenu("Visualización")
+        add(view, "Mostrar u ocultar barra lateral", #selector(toggleProjectSidebar(_:)), "b")
         add(view, "Aumentar tamaño del texto", #selector(CodeCanvasView.zoomIn(_:)), "+")
         add(view, "Reducir tamaño del texto", #selector(CodeCanvasView.zoomOut(_:)), "-")
         add(view, "Restablecer tamaño del texto", #selector(CodeCanvasView.resetZoom(_:)), "0")

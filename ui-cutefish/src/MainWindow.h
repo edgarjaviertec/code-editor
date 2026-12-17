@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CodeCanvas.h"
+#include "editor/Workspace.hpp"
 #include "ui/dialog_window.h"
 #include "ui/file_chooser.h"
 #include "ui/window.h"
@@ -13,6 +14,7 @@
 
 class FileActions;
 class FindBar;
+class ProjectSidebar;
 
 /// Una ventana lógica: sus pestañas son las que el motor le asigna.
 class MainWindow {
@@ -25,6 +27,9 @@ public:
 
     void selectDocument(editor::DocumentId id);
     void requestClose(editor::DocumentId id);
+    /// La barra lateral es de la ventana: sus carpetas no viajan con las pestañas.
+    void toggleSidebar();
+    void chooseFolder();
     editor::DocumentId currentDocument() const { return m_current; }
     std::string title(editor::DocumentId id) const;
     /// Pone las pestañas como dice el motor.
@@ -40,6 +45,7 @@ public:
 
 private:
     class Header;
+    class Body;
 
     void chooseFiles();
     void moveTab(int from, int to);
@@ -54,10 +60,14 @@ private:
     std::vector<editor::DocumentId> m_tabs;
     // Lo que destruya una tarea pendiente la anula.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+    // Antes que la ventana: la barra lateral lo lee hasta destruirse.
+    editor::Workspace m_workspace;
     ui::Window m_window;
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
     FindBar *m_findBar = nullptr;
+    Body *m_body = nullptr;
+    ProjectSidebar *m_sidebar = nullptr;
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::DialogWindow> m_dialog;

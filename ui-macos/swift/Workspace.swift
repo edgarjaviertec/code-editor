@@ -1,0 +1,164 @@
+import Foundation
+
+struct ProjectRow {
+    let id: UInt64
+    let path: Data
+    let depth: Int
+    let expanded: Bool
+    let directory: Bool
+    /// Vacío salvo que fallara la última lectura de la carpeta.
+    let error: String
+
+    var url: URL {
+        path.withUnsafeBytes { buffer in
+            var bytes = buffer.bindMemory(to: CChar.self).map { $0 }
+            bytes.append(0)
+            return URL(fileURLWithFileSystemRepresentation: bytes, isDirectory: directory, relativeTo: nil)
+        }
+    }
+    var name: String { url.lastPathComponent }
+}
+
+/// El listado puede sobrevivir a su árbol: se libera aunque nadie lo recoja.
+private final class Listing {
+    let handle: OpaquePointer?
+
+    init(path: Data) {
+        var out: OpaquePointer?
+        path.withUnsafeBytes { buffer in
+            _ = ce_read_children(CEBytes(data: buffer.bindMemory(to: UInt8.self).baseAddress, size: buffer.count), &out)
+        }
+        handle = out
+    }
+
+    deinit {
+        ce_listing_destroy(handle)
+    }
+}
+
+/// Las carpetas de una ventana lógica. Úsese desde el hilo principal.
+final class ProjectWorkspace {
+    private let handle: OpaquePointer
+    private(set) var rows: [ProjectRow] = []
+    /// Las comparten las pestañas de la ventana.
+    var isSidebarVisible = false
+    var scrollOffset: CGFloat = 0
+    var onChange: (() -> Void)?
+
+    init() {
+        guard let handle = ce_workspace_create() else { fatalError("Sin memoria para el proyecto") }
+        self.handle = handle
+    }
+
+    deinit {
+        ce_workspace_destroy(handle)
+    }
+
+    var hasRoots: Bool { !rows.isEmpty }
+
+    func addRoot(_ url: URL) throws {
+        var root: UInt64 = 0
+        let code = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path = path else { return Int32(CE_INVALID_ARGUMENT) }
+            return path.withMemoryRebound(to: UInt8.self, capacity: strlen(path)) { bytes in
+                ce_add_root(handle, CEBytes(data: bytes, size: strlen(path)), &root)
+            }
+        }
+        guard code == Int32(CE_OK) || code == Int32(CE_NO_CHANGE) else {
+            throw EngineError(code: code, message: "No se pudo agregar la carpeta")
+        }
+        // La carpeta recién agregada se muestra contraída.
+        changed()
+    }
+
+    func removeRoot(_ root: UInt64) {
+        if ce_remove_root(handle, root) == Int32(CE_OK) { changed() }
+    }
+
+    /// Abre o cierra una carpeta. Si la fila es un archivo, devuelve su ruta.
+    func activate(_ node: UInt64) -> URL? {
+        guard let row = rows.first(where: { $0.id == node }) else { return nil }
+        guard row.directory else { return row.url }
+        // Activar una carpeta que falló reintenta la lectura.
+        if row.expanded && row.error.isEmpty {
+            ce_collapse(handle, node)
+            changed()
+        } else {
+            expand(row)
+        }
+        return nil
+    }
+
+    func refresh(_ node: UInt64) {
+        guard ce_refresh(handle, node) == Int32(CE_OK) else { return }
+        changed()
+        if let row = rows.first(where: { $0.id == node }), row.expanded { expand(row) }
+    }
+
+    private func expand(_ row: ProjectRow) {
+        var generation: UInt64 = 0
+        let code = ce_expand(handle, row.id, &generation)
+        changed()
+        guard code == Int32(CE_OK) else { return }
+        // A la cola solo viaja una copia de la ruta, nunca el árbol.
+        let node = row.id, path = row.path
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let listing = Listing(path: path)
+            DispatchQueue.main.async {
+                guard let self = self, let result = listing.handle,
+                      ce_accept(self.handle, node, generation, result) == Int32(CE_OK) else { return }
+                self.changed()
+            }
+        }
+    }
+
+    private func changed() {
+        reload()
+        onChange?()
+    }
+
+    private func reload() {
+        var count = 0
+        ce_rows(handle, nil, 0, &count)
+        var raw = [CERow](repeating: CERow(), count: count)
+        raw.withUnsafeMutableBufferPointer { buffer in
+            _ = ce_rows(handle, buffer.baseAddress, buffer.count, &count)
+        }
+        // Los punteros son prestados: se copian antes de volver a tocar el árbol.
+        rows = raw.map { row in
+            ProjectRow(id: row.id, path: Data(bytes: row.path.data, count: row.path.size),
+                       depth: Int(row.depth), expanded: row.expanded != 0, directory: row.directory != 0,
+                       error: row.error.size == 0 ? "" : String(
+                           decoding: UnsafeBufferPointer(start: row.error.data, count: row.error.size), as: UTF8.self))
+        }
+    }
+
+    /// Reparte las ventanas lógicas entre los grupos de pestañas, que AppKit reordena sin
+    /// avisar. Devuelve una por grupo, o nil si el grupo estrena una.
+    static func assignWindows(_ groups: [(owners: [UInt64], isKey: Bool)],
+                              hasRoots: (UInt64) -> Bool) -> [UInt64?] {
+        struct Claim { let group: Int; let owner: UInt64; let count: Int; let roots: Bool; let isKey: Bool }
+        var claims: [Claim] = []
+        for (index, group) in groups.enumerated() {
+            for owner in Set(group.owners) {
+                claims.append(Claim(group: index, owner: owner, count: group.owners.filter { $0 == owner }.count,
+                                    roots: hasRoots(owner), isKey: group.isKey))
+            }
+        }
+        // Gana quien conserva un proyecto, luego quien tiene más pestañas y, en empate,
+        // la que no es clave: la pestaña que se separa pasa a serlo.
+        claims.sort { a, b in
+            if a.roots != b.roots { return a.roots }
+            if a.count != b.count { return a.count > b.count }
+            if a.isKey != b.isKey { return !a.isKey }
+            return (a.owner, a.group) < (b.owner, b.group)
+        }
+        var result = [UInt64?](repeating: nil, count: groups.count)
+        var used: Set<UInt64> = []
+        for claim in claims where result[claim.group] == nil && !used.contains(claim.owner) {
+            result[claim.group] = claim.owner
+            used.insert(claim.owner)
+        }
+        return result
+    }
+}

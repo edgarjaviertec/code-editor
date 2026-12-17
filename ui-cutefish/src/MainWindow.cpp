@@ -2,6 +2,7 @@
 
 #include "FileActions.h"
 #include "FindBar.h"
+#include "ProjectSidebar.h"
 #include "base/event_loop.h"
 #include "base/url.h"
 #include "editor/Document.hpp"
@@ -26,6 +27,24 @@ constexpr const char *tabMimeType = "application/x-code-editor-tab";
 
 }
 
+/// La barra lateral y el editor, uno al lado del otro.
+class MainWindow::Body : public ui::View {
+public:
+    ProjectSidebar *sidebar = nullptr;
+    ui::Column *editor = nullptr;
+
+protected:
+    void layout() override
+    {
+        const double width = geometry().width;
+        const double height = geometry().height;
+        // En ventanas estrechas la barra cede sitio al texto.
+        const double side = sidebar->isVisible() ? std::min(220.0, width * 0.4) : 0;
+        sidebar->setGeometry({0, 0, side, height});
+        editor->setGeometry({side, 0, std::max(0.0, width - side), height});
+    }
+};
+
 /// La barra de pestañas y el «+». También recibe la pestaña de otra ventana.
 class MainWindow::Header : public ui::View {
 public:
@@ -37,6 +56,9 @@ public:
         m_newTab = addChild<ui::Button>("+");
         m_newTab->setName("editor:newTab");
         m_newTab->onClicked = [this] { m_owner.m_files.newTab(m_owner); };
+        m_project = addChild<ui::Button>("Proyecto");
+        m_project->setName("editor:toggleSidebar");
+        m_project->onClicked = [this] { m_owner.toggleSidebar(); };
     }
 
     ui::WindowTabBar *tabBar;
@@ -47,7 +69,9 @@ protected:
         const double width = geometry().width;
         const double height = geometry().height;
         const double bar = tabBar->sizeHint().height;
-        tabBar->setGeometry({0, (height - bar) / 2, std::max(0.0, width - 80), bar});
+        const double project = m_project->sizeHint().width;
+        m_project->setGeometry({0, (height - bar) / 2, project, bar});
+        tabBar->setGeometry({project + 6, (height - bar) / 2, std::max(0.0, width - project - 86), bar});
         m_newTab->setGeometry({std::max(0.0, width - 74), (height - bar) / 2, 32, bar});
     }
 
@@ -103,6 +127,7 @@ protected:
 private:
     MainWindow &m_owner;
     ui::Button *m_newTab;
+    ui::Button *m_project;
     bool m_incoming = false;
 };
 
@@ -129,14 +154,28 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     auto *header = windowHeader->setContent<Header>(*this);
     m_tabBar = header->tabBar;
 
-    auto *scroll = column->addChild<ui::ScrollView>();
+    m_body = column->addChild<Body>();
+    m_body->setLayoutHints({.fillWidth = true, .fillHeight = true});
+    m_sidebar = m_body->addChild<ProjectSidebar>(m_workspace);
+    m_body->sidebar = m_sidebar;
+    m_sidebar->setVisible(false);
+    m_sidebar->onAddFolder = [this] { chooseFolder(); };
+    m_sidebar->onOpenFile = [this](const std::string &path) {
+        // Más tarde: abrir puede cambiar la ventana desde la que se pulsa.
+        post([this, path] { m_files.open({path}, *this); });
+    };
+    m_sidebar->onError = [this](const std::string &message) { report("No se pudo agregar la carpeta", message); };
+    auto *editing = m_body->addChild<ui::Column>();
+    m_body->editor = editing;
+
+    auto *scroll = editing->addChild<ui::ScrollView>();
     scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
     scroll->setScrollDirections(true, true);
     m_canvas = scroll->setContent<CodeCanvas>(m_files.engine(), *scroll, m_files.scrollPositions());
     m_canvas->setLayoutHints({.fillWidth = true, .fillHeight = true});
     // Marca la pestaña como modificada y pone al día el título.
     m_canvas->onChange = [this] { sync(); };
-    m_findBar = column->addChild<FindBar>(m_files.engine(), *m_canvas);
+    m_findBar = editing->addChild<FindBar>(m_files.engine(), *m_canvas);
 
     m_window.setContentView(std::move(root));
 
@@ -170,6 +209,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         // Más tarde: la acción puede destruir esta ventana.
         m_window.addShortcut(modifiers, key, [this, action = std::move(action)] { post(action); });
     };
+    shortcut(ui::ControlModifier, 'b', [this] { toggleSidebar(); });
+    shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
     shortcut(ui::ControlModifier, 'f', [this] { m_findBar->open(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
@@ -324,6 +365,29 @@ void MainWindow::chooseFiles()
     m_chooser.setMode(ui::FileChooser::Mode::OpenFiles);
     m_chooser.onAccepted = [this](const std::vector<std::string> &paths, const std::string &) {
         post([this, paths] { m_files.open(paths, *this); });
+    };
+    m_chooser.onRejected = {};
+    m_chooser.open();
+}
+
+void MainWindow::toggleSidebar()
+{
+    m_sidebar->setVisible(!m_sidebar->isVisible());
+    m_body->requestLayout();
+}
+
+void MainWindow::chooseFolder()
+{
+    if (m_chooser.isOpen())
+        return;
+    m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
+    m_chooser.onAccepted = [this](const std::vector<std::string> &paths, const std::string &) {
+        post([this, paths] {
+            if (!m_sidebar->isVisible())
+                toggleSidebar();
+            for (const std::string &path : paths)
+                m_sidebar->addRoot(path);
+        });
     };
     m_chooser.onRejected = {};
     m_chooser.open();

@@ -10,11 +10,39 @@ final class MainWindow: NSObject, NSWindowDelegate {
     private var closing: Set<UInt64> = []
     /// La última pestaña activa: al arrancar o en segundo plano no hay ventana clave.
     private var lastActive: UInt64?
+    /// Una por ventana lógica.
+    private var projects: [UInt64: ProjectWorkspace] = [:]
+    private var syncedGroups: [[UInt64]] = []
     lazy var files = FileActions(engine: engine, window: self)
 
     init(engine: Engine, appName: String) {
         self.engine = engine
         self.appName = appName
+        super.init()
+        // Separar la pestaña activa no cambia la ventana clave ni avisa al delegado.
+        NotificationCenter.default.addObserver(self, selector: #selector(syncIfRegrouped),
+                                               name: NSApplication.didUpdateNotification, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Los documentos de cada grupo de pestañas, en el orden de la barra.
+    private func tabGroups() -> [[UInt64]] {
+        var visited: Set<ObjectIdentifier> = []
+        var groups: [[UInt64]] = []
+        for (_, window) in windows.sorted(by: { $0.key < $1.key })
+        where !visited.contains(ObjectIdentifier(window)) {
+            let group = window.tabbedWindows ?? [window]
+            group.forEach { visited.insert(ObjectIdentifier($0)) }
+            groups.append(group.compactMap { document(of: $0) })
+        }
+        return groups
+    }
+
+    @objc private func syncIfRegrouped() {
+        if tabGroups() != syncedGroups { syncTabs() }
     }
 
     var documents: [UInt64] { Array(windows.keys) }
@@ -108,28 +136,71 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
     /// Las pestañas nativas se reordenan y separan sin avisar: se vuelcan al motor.
     func syncTabs() {
-        var visited: Set<ObjectIdentifier> = []
+        let groups = tabGroups()
+        syncedGroups = groups
+        let assigned = ProjectWorkspace.assignWindows(
+            groups.map { ids in
+                (owners: ids.compactMap { engine.tabOwner($0) },
+                 isKey: ids.contains { windows[$0]?.isKeyWindow == true })
+            },
+            hasRoots: { projects[$0]?.hasRoots == true })
         var used: Set<UInt64> = []
-        for window in windows.values where !visited.contains(ObjectIdentifier(window)) {
-            let group = window.tabbedWindows ?? [window]
-            let ids = group.compactMap { document(of: $0) }
-            group.forEach { visited.insert(ObjectIdentifier($0)) }
-            var logical = ids.compactMap { engine.tabOwner($0) }.first { !used.contains($0) }
-            if logical == nil {
-                logical = nextLogicalWindow
+        for (ids, owner) in zip(groups, assigned) {
+            let target: UInt64
+            if let owner = owner {
+                target = owner
+            } else {
+                target = nextLogicalWindow
                 nextLogicalWindow += 1
             }
-            guard let target = logical else { continue }
             used.insert(target)
             nextLogicalWindow = max(nextLogicalWindow, target + 1)
             for (index, id) in ids.enumerated() {
                 moveDocument(id, to: target, at: index)
             }
         }
+        // Las raíces se van con la ventana lógica que desaparece.
+        projects = projects.filter { used.contains($0.key) }
+        for id in windows.keys { bindSidebar(id) }
+    }
+
+    private func page(of id: UInt64) -> EditorPage? {
+        windows[id]?.contentView as? EditorPage
+    }
+
+    private func bindSidebar(_ id: UInt64) {
+        guard let logical = engine.tabOwner(id), let page = page(of: id) else { return }
+        let project: ProjectWorkspace
+        if let existing = projects[logical] {
+            project = existing
+        } else {
+            project = ProjectWorkspace()
+            project.onChange = { [weak self, weak project] in
+                guard let self = self else { return }
+                for id in self.windows.keys {
+                    if let sidebar = self.page(of: id)?.sidebar, sidebar.project === project {
+                        sidebar.refreshRows()
+                    }
+                }
+            }
+            projects[logical] = project
+        }
+        page.sidebar.project = project
+    }
+
+    func addFolder() {
+        guard let id = currentDocument else { return }
+        page(of: id)?.sidebar.addFolder()
+    }
+
+    func toggleSidebar() {
+        guard let id = currentDocument, let project = page(of: id)?.sidebar.project else { return }
+        project.isSidebarVisible.toggle()
+        project.onChange?()
     }
 
     func openFind() {
-        guard let id = currentDocument, let page = windows[id]?.contentView as? EditorPage else { return }
+        guard let id = currentDocument, let page = page(of: id) else { return }
         page.find.open()
     }
 
@@ -152,7 +223,10 @@ final class MainWindow: NSObject, NSWindowDelegate {
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
         scroll.documentView = canvas
         let find = FindBar(engine: engine, document: id, canvas: canvas)
-        window.contentView = EditorPage(scroll: scroll, find: find)
+        let sidebar = ProjectSidebar(frame: .zero)
+        sidebar.isHidden = true
+        sidebar.openFile = { [weak self] url in self?.files.open([url]) }
+        window.contentView = EditorPage(scroll: scroll, find: find, sidebar: sidebar)
         window.contentMinSize = NSSize(width: 430, height: 200)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
@@ -187,22 +261,30 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
 private final class EditorPage: NSView {
     let find: FindBar
+    let sidebar: ProjectSidebar
     private let scroll: NSScrollView
 
-    init(scroll: NSScrollView, find: FindBar) {
+    init(scroll: NSScrollView, find: FindBar, sidebar: ProjectSidebar) {
         self.scroll = scroll
         self.find = find
+        self.sidebar = sidebar
         super.init(frame: scroll.frame)
         addSubview(scroll)
         addSubview(find)
+        addSubview(sidebar)
     }
 
     required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
 
     override func layout() {
         super.layout()
+        // En ventanas estrechas la barra cede sitio al texto.
+        let side = sidebar.isHidden ? 0 : min(220, (bounds.width * 0.4).rounded(.down))
+        let width = max(0, bounds.width - side)
         let height = find.isHidden ? 0 : find.fittingSize.height
-        find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
+        sidebar.frame = NSRect(x: 0, y: 0, width: side, height: bounds.height)
+        sidebar.needsLayout = true
+        find.frame = NSRect(x: side, y: 0, width: width, height: height)
+        scroll.frame = NSRect(x: side, y: height, width: width, height: max(0, bounds.height - height))
     }
 }
