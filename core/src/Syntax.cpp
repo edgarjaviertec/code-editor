@@ -343,19 +343,22 @@ Syntax::State Syntax::initialState() const
     return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css  ? Mode::Css
                                                        : m_language == Language::Js ? Mode::Js
                                                        : m_language == Language::Json ? Mode::Json
-                                                       : m_language == Language::Php ? Mode::Php
+                                                       : m_language == Language::Php ? Mode::Markup
                                                                                      : Mode::Code,
             0, 0};
 }
 
 Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
+    // En un .php el texto de fuera de los bloques PHP es HTML: todo pasa por el despachador de plantillas.
+    if (m_language == Language::Php)
+        return highlightPhpTemplate(text, incoming, spans);
     switch (incoming.mode) {
     case Mode::Markup: return highlightMarkup(text, incoming, spans);
     case Mode::Css: return highlightCss(text, incoming, spans);
     case Mode::Js: return highlightJs(text, incoming, spans);
-    case Mode::Json: return highlightJson(text, spans);
-    case Mode::Php: return highlightPhp(text, incoming, spans);
+    case Mode::Json: return highlightJson(text, incoming, spans);
+    case Mode::Php: return highlightPhpTemplate(text, incoming, spans);
     case Mode::Code:
     case Mode::Unknown: break;
     }
@@ -536,7 +539,7 @@ Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::
 /// HTML por líneas: etiquetas, atributos, cadenas de atributo, comentarios, CDATA y entidades.
 /// Adaptado de highlightMarkup de text-editor. Una etiqueta, un comentario o una cadena de atributo
 /// pueden seguir abiertos en la línea siguiente, y eso es lo que devuelve.
-Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued) const
 {
     const bool resumed = incoming.mode == Mode::Markup;
     std::uint8_t state = resumed ? incoming.sub & MarkupStateMask : std::uint8_t{MarkupNormal};
@@ -576,15 +579,15 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
             const auto first = spans ? spans->size() : 0;
             const auto piece = text.substr(i, stop - i);
             if (kind == EmbedJs) {
-                const auto result = highlightJs(piece, {Mode::Js, innerSub, innerData}, spans);
+                const auto result = highlightJs(piece, {Mode::Js, innerSub, innerData}, spans, continued && end == text.npos);
                 innerSub = result.sub;
                 innerData = result.data;
             } else if (kind == EmbedCss) {
-                const auto result = highlightCss(piece, {Mode::Css, innerSub, innerData}, spans);
+                const auto result = highlightCss(piece, {Mode::Css, innerSub, innerData}, spans, continued && end == text.npos);
                 innerSub = result.sub;
                 innerData = result.data;
             } else if (kind == EmbedJson) {
-                highlightJson(piece, spans);
+                innerSub = highlightJson(piece, {Mode::Json, innerSub, 0}, spans, continued && end == text.npos).sub;
             }
             // Los intervalos salen relativos a la pieza: se llevan a la línea entera.
             if (spans) {
@@ -703,7 +706,7 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
 
 /// CSS por líneas. Lo que una línea deja abierto para la siguiente es un comentario, una cadena con «\» al final,
 /// la profundidad de llaves y qué bloques son de declaraciones (propiedades) o de reglas (selectores).
-Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued) const
 {
     std::uint8_t sub = incoming.mode == Mode::Css ? incoming.sub : std::uint8_t{CssNormal};
     std::uint32_t data = incoming.mode == Mode::Css ? incoming.data : 0;
@@ -754,7 +757,8 @@ Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::v
             }
         }
         add(spans, start, i, SyntaxStyle::String);
-        return false;
+        // Si el texto sigue tras un bloque PHP, la cadena sigue abierta en la pieza siguiente.
+        return continued;
     };
 
     // Una línea vacía cierra una cadena que venía con «\» al final.
@@ -903,7 +907,7 @@ Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::v
 /// JavaScript por líneas. Deja abierto para la siguiente un comentario, una plantilla con comillas invertidas
 /// (que abarca líneas), una cadena con «\» al final y las interpolaciones «${ }» pendientes: cuántas hay en el
 /// subestado y, en `data`, un cuarteto por cada una con las llaves que lleva abiertas.
-Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued) const
 {
     std::uint8_t sub = incoming.mode == Mode::Js ? incoming.sub : std::uint8_t{JsNormal};
     std::uint32_t data = incoming.mode == Mode::Js ? incoming.data : 0;
@@ -940,7 +944,8 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
             }
         }
         add(spans, start, i, SyntaxStyle::String);
-        return false;
+        // Si el texto sigue tras un bloque PHP, la cadena sigue abierta en la pieza siguiente.
+        return continued;
     };
     enum class Template { Closed, EndOfLine, Interpolation };
     // El texto de una plantilla desde `i`, que ya está dentro de ella. Se detiene al cerrarla, al abrir «${» o
@@ -1123,17 +1128,54 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
 
 /// JSON por líneas. Nada queda abierto para la siguiente: una cadena sin cerrar termina con la línea, y por eso
 /// el estado es siempre el mismo. Una cadena seguida de «:» es una clave.
-Syntax::State Syntax::highlightJson(std::string_view text, std::vector<SyntaxSpan> *spans) const
+/// JSON por líneas. Nada queda abierto para la siguiente: una cadena sin cerrar termina con la línea. La
+/// excepción es una cadena que atraviesa un bloque PHP (`continued`), que sigue abierta en la pieza siguiente.
+/// Una cadena seguida de «:» es una clave.
+Syntax::State Syntax::highlightJson(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued) const
 {
     const auto size = text.size();
+    bool open = false;
+    // Un valor entre comillas: los escapes (\n, \" y \u00e9) se destacan dentro de la cadena.
+    const auto emitString = [&](std::size_t segment, std::size_t from, std::size_t end) {
+        auto i = from;
+        while (i < end) {
+            if (text[i] != '\\') {
+                i = next(text, i);
+                continue;
+            }
+            add(spans, segment, i, SyntaxStyle::String);
+            const auto escape = i;
+            i = std::min(end, i + 2);
+            if (i < end && text[i - 1] == 'u') {
+                for (int digits = 0; digits < 4 && i < end && hexDigit(text[i]); ++digits)
+                    ++i;
+            }
+            add(spans, escape, i, SyntaxStyle::Escape);
+            segment = i;
+        }
+        add(spans, segment, end, SyntaxStyle::String);
+    };
+    const auto findClose = [&](std::size_t from) {
+        auto close = from;
+        while (close < size && text[close] != '"')
+            close = text[close] == '\\' ? std::min(size, close + 2) : next(text, close);
+        return close;
+    };
+
     std::size_t i = 0;
+    if (incoming.mode == Mode::Json && incoming.sub == 1) {
+        // Sigue la cadena que quedó abierta antes de un bloque PHP.
+        const auto close = findClose(0);
+        const auto end = close < size ? close + 1 : size;
+        emitString(0, 0, end);
+        open = close >= size && continued;
+        i = end;
+    }
     while (i < size) {
         const char c = text[i];
         const auto start = i;
         if (c == '"') {
-            auto close = i + 1;
-            while (close < size && text[close] != '"')
-                close = text[close] == '\\' ? std::min(size, close + 2) : next(text, close);
+            const auto close = findClose(i + 1);
             const bool closed = close < size;
             auto after = closed ? close + 1 : size;
             while (after < size && asciiSpace(text[after]))
@@ -1143,26 +1185,9 @@ Syntax::State Syntax::highlightJson(std::string_view text, std::vector<SyntaxSpa
                 i = close + 1;
                 continue;
             }
-            // Un valor: los escapes (\n, \" y \u00e9) se destacan dentro de la cadena.
             const auto end = closed ? close + 1 : size;
-            auto segment = start;
-            i = start + 1;
-            while (i < end) {
-                if (text[i] != '\\') {
-                    i = next(text, i);
-                    continue;
-                }
-                add(spans, segment, i, SyntaxStyle::String);
-                const auto escape = i;
-                i = std::min(end, i + 2);
-                if (i < end && text[i - 1] == 'u') {
-                    for (int digits = 0; digits < 4 && i < end && hexDigit(text[i]); ++digits)
-                        ++i;
-                }
-                add(spans, escape, i, SyntaxStyle::Escape);
-                segment = i;
-            }
-            add(spans, segment, end, SyntaxStyle::String);
+            emitString(start, start + 1, end);
+            open = !closed && continued;
             i = end;
         } else if (digit(c) || (c == '-' && i + 1 < size && digit(text[i + 1]))) {
             i = numberEnd(text, c == '-' ? i + 1 : i, false);
@@ -1177,19 +1202,83 @@ Syntax::State Syntax::highlightJson(std::string_view text, std::vector<SyntaxSpa
             i = next(text, i);
         }
     }
-    return {Mode::Json, 0, 0};
+    return {Mode::Json, static_cast<std::uint8_t>(open ? 1 : 0), 0};
 }
 
-/// PHP por líneas. Fuera de <?php … ?> el texto no se resalta (16.7 lo leerá como HTML). Dentro, deja abierto
-/// para la siguiente línea un comentario de bloque, una cadena o un heredoc; de este último se guarda un hash de
-/// su etiqueta para reconocer la línea que lo cierra. Un «?>» cierra el bloque PHP incluso dentro de un
-/// comentario de línea, pero no dentro de una cadena.
-Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+std::uint64_t Syntax::packState(State state)
 {
-    std::uint8_t sub = incoming.mode == Mode::Php ? incoming.sub : std::uint8_t{PhpOutside};
-    std::uint32_t data = incoming.mode == Mode::Php ? incoming.data : 0;
+    return static_cast<std::uint64_t>(state.mode) | static_cast<std::uint64_t>(state.sub) << 8
+        | static_cast<std::uint64_t>(state.inner) << 16 | static_cast<std::uint64_t>(state.data) << 24;
+}
+
+Syntax::State Syntax::unpackState(std::uint64_t packed)
+{
+    return {static_cast<Mode>(packed & 0xFF), static_cast<std::uint8_t>(packed >> 8 & 0xFF),
+            static_cast<std::uint32_t>(packed >> 24), static_cast<std::uint8_t>(packed >> 16 & 0xFF), 0};
+}
+
+/// Un archivo .php: HTML (con sus bloques <script> y <style>) y, en cualquier punto, bloques <?php … ?> y <?= … ?>.
+/// El estado es el del HTML mientras se está fuera de un bloque PHP; al abrirse uno, el del HTML se guarda en
+/// `host` y el estado pasa a ser el del código PHP, hasta que el «?>» lo devuelve. Un bloque puede abrirse a
+/// mitad de una etiqueta, un atributo o una cadena de JavaScript, y el texto siguiente continúa donde iba.
+Syntax::State Syntax::highlightPhpTemplate(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    State state = incoming.mode == Mode::Php || incoming.mode == Mode::Markup ? incoming : State{Mode::Markup, 0, 0, 0, 0};
     const auto size = text.size();
-    const auto result = [&] { return State{Mode::Php, sub, data}; };
+    std::size_t i = 0;
+    while (i < size) {
+        if (state.mode == Mode::Php) {
+            auto sub = state.sub;
+            auto data = state.data;
+            const bool closed = scanPhp(text, i, sub, data, spans);
+            state.sub = sub;
+            state.data = data;
+            if (!closed)
+                return state;
+            state = unpackState(state.host);
+            continue;
+        }
+        // La apertura: <?php seguido de espacio o fin de línea, o <?=. <?xml y similares son texto.
+        std::size_t found = text.npos, length = 0;
+        for (auto at = text.find("<?", i); at != text.npos; at = text.find("<?", at + 2)) {
+            if (text.substr(at, 3) == "<?=") {
+                found = at;
+                length = 3;
+                break;
+            }
+            if (at + 5 <= size && equalsNoCase(text.substr(at + 2, 3), "php") && (at + 5 == size || asciiSpace(text[at + 5]))) {
+                found = at;
+                length = 5;
+                break;
+            }
+        }
+        const auto stop = found == text.npos ? size : found;
+        if (stop > i) {
+            const auto first = spans ? spans->size() : 0;
+            state = highlightMarkup(text.substr(i, stop - i), state, spans, found != text.npos);
+            // Los intervalos de la pieza son relativos a ella: se llevan a la línea entera.
+            if (spans) {
+                for (auto at = first; at < spans->size(); ++at)
+                    (*spans)[at].start += static_cast<int>(i);
+            }
+        }
+        if (found == text.npos)
+            return state;
+        add(spans, found, found + length, SyntaxStyle::Preprocessor);
+        State block{Mode::Php, PhpCode, 0, 0, packState(state)};
+        state = block;
+        i = found + length;
+    }
+    return state;
+}
+
+/// El código PHP de un bloque <?php … ?>. Deja abierto para la siguiente línea un comentario de bloque, una
+/// cadena o un heredoc; de este último se guarda un hash de su etiqueta para reconocer la línea que lo cierra.
+/// Un «?>» cierra el bloque incluso dentro de un comentario de línea, pero no dentro de una cadena.
+bool Syntax::scanPhp(std::string_view text, std::size_t &i, std::uint8_t &sub, std::uint32_t &data,
+                     std::vector<SyntaxSpan> *spans) const
+{
+    const auto size = text.size();
     const auto skipSpace = [&](std::size_t i) {
         while (i < size && asciiSpace(text[i]))
             ++i;
@@ -1245,36 +1334,13 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
         return false;
     };
 
-    std::size_t i = 0;
     while (i < size) {
         const auto kind = static_cast<std::uint8_t>(sub);
-        if (kind == PhpOutside) {
-            // La apertura: <?php seguido de espacio o fin de línea, o <?=.
-            std::size_t found = text.npos, length = 0;
-            for (auto at = text.find("<?", i); at != text.npos; at = text.find("<?", at + 2)) {
-                if (text.substr(at, 3) == "<?=") {
-                    found = at;
-                    length = 3;
-                    break;
-                }
-                if (at + 5 <= size && equalsNoCase(text.substr(at + 2, 3), "php") && (at + 5 == size || asciiSpace(text[at + 5]))) {
-                    found = at;
-                    length = 5;
-                    break;
-                }
-            }
-            if (found == text.npos)
-                return result();
-            add(spans, found, found + length, SyntaxStyle::Preprocessor);
-            i = found + length;
-            sub = PhpCode;
-            continue;
-        }
         if (kind == PhpBlockComment) {
             const auto close = text.find("*/", i);
             if (close == text.npos) {
                 add(spans, i, size, SyntaxStyle::Comment);
-                return result();
+                return false;
             }
             add(spans, i, close + 2, SyntaxStyle::Comment);
             i = close + 2;
@@ -1283,13 +1349,13 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
         }
         if (kind == PhpSingleQuote) {
             if (!scanSingle(i, i))
-                return result();
+                return false;
             sub = PhpCode;
             continue;
         }
         if (kind == PhpDoubleQuote) {
             if (!scanInterpolated(i, i, '"'))
-                return result();
+                return false;
             sub = PhpCode;
             continue;
         }
@@ -1312,7 +1378,7 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
                 add(spans, 0, size, SyntaxStyle::String);
             else
                 scanInterpolated(0, i, '\0');
-            return result();
+            return false;
         }
 
         const char c = text[i];
@@ -1322,7 +1388,7 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
         } else if (c == '?' && i + 1 < size && text[i + 1] == '>') {
             add(spans, i, i + 2, SyntaxStyle::Preprocessor);
             i += 2;
-            sub = PhpOutside;
+            return true;
         } else if (text.substr(i, 2) == "//" || (c == '#' && text.substr(i, 2) != "#[")) {
             // Un comentario de línea acaba en el salto de línea o en un ?>, lo primero que llegue.
             const auto close = text.find("?>", i);
@@ -1334,7 +1400,7 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
             if (close == text.npos) {
                 add(spans, i, size, SyntaxStyle::Comment);
                 sub = PhpBlockComment;
-                return result();
+                return false;
             }
             add(spans, i, close + 2, SyntaxStyle::Comment);
             i = close + 2;
@@ -1342,13 +1408,13 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
             ++i;
             if (!scanSingle(start, i)) {
                 sub = PhpSingleQuote;
-                return result();
+                return false;
             }
         } else if (c == '"') {
             ++i;
             if (!scanInterpolated(start, i, '"')) {
                 sub = PhpDoubleQuote;
-                return result();
+                return false;
             }
         } else if (text.substr(i, 3) == "<<<") {
             // <<<ETIQUETA, <<<"ETIQUETA" (heredoc) o <<<'ETIQUETA' (nowdoc), y nada más en la línea.
@@ -1366,7 +1432,7 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
                 add(spans, i, at, SyntaxStyle::Preprocessor);
                 data = labelHash(text.substr(label, labelEnd - label));
                 sub = quote == '\'' ? PhpNowdoc : PhpHeredoc;
-                return result();
+                return false;
             }
             ++i;
         } else if (digit(c) || (c == '.' && i + 1 < size && digit(text[i + 1]))) {
@@ -1430,7 +1496,7 @@ Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::v
             i = next(text, i);
         }
     }
-    return result();
+    return false;
 }
 
 void Syntax::updateStates(const TextBuffer &buffer, int line)

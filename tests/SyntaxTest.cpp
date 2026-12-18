@@ -588,8 +588,10 @@ TEST(SyntaxTest, PhpTagsAndTokens)
 <?php # nota ?> x)PHP");
     document.setFile({"index.php"});
     ASSERT_EQ(document.language(), "php");
-    // Fuera de <?php … ?> no hay resaltado.
-    EXPECT_TRUE(spans(document, 0).empty());
+    // Fuera de <?php … ?> el texto es HTML.
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(0, 3, SyntaxStyle::Tag), span(3, 1, SyntaxStyle::Tag), span(8, 4, SyntaxStyle::Tag), span(12, 1, SyntaxStyle::Tag),
+    }));
     // El ?> cierra también un comentario de línea; lo de después vuelve a ser texto.
     EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
         span(0, 5, SyntaxStyle::Preprocessor), span(6, 4, SyntaxStyle::Keyword), span(11, 7, SyntaxStyle::Variable),
@@ -731,6 +733,134 @@ TEST(SyntaxTest, PhpExtension)
     // Fuera de la fase: .phtml e .inc.
     EXPECT_EQ(Syntax::languageForExtension(".phtml"), "");
     EXPECT_EQ(Syntax::languageForExtension(".inc"), "");
+}
+
+TEST(SyntaxTest, PhpMixedWithHtmlCssAndJs)
+{
+    Document document(R"PHP(<!DOCTYPE html>
+<html <?php language_attributes(); ?>>
+<head>
+<style>
+  .a { color: <?php echo $color; ?>; }
+</style>
+<script>
+  var url = "<?php echo esc_url($u); ?>"; // js
+</script>
+</head>
+<body class="<?php echo esc_attr($c); ?> home">
+<?php if ($x): ?>
+  <p><?= $titulo ?></p>
+<?php endif; ?>
+</body>)PHP");
+    document.setFile({"header.php"});
+    // PHP dentro de una etiqueta: el HTML sigue donde iba al cerrar el bloque.
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Tag), span(6, 5, SyntaxStyle::Preprocessor), span(12, 19, SyntaxStyle::Function),
+        span(35, 2, SyntaxStyle::Preprocessor), span(37, 1, SyntaxStyle::Tag),
+    }));
+    // PHP en un valor de CSS: el CSS sigue en la declaración al volver.
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{
+        span(2, 2, SyntaxStyle::Attribute), span(7, 5, SyntaxStyle::Property), span(14, 5, SyntaxStyle::Preprocessor),
+        span(20, 4, SyntaxStyle::Keyword), span(25, 6, SyntaxStyle::Variable), span(33, 2, SyntaxStyle::Preprocessor),
+    }));
+    // PHP dentro de una cadena de JavaScript: la cadena se cierra tras el bloque y lo que sigue es código.
+    EXPECT_EQ(spans(document, 7), (std::vector<SyntaxSpan>{
+        span(2, 3, SyntaxStyle::Keyword), span(12, 1, SyntaxStyle::String), span(13, 5, SyntaxStyle::Preprocessor),
+        span(19, 4, SyntaxStyle::Keyword), span(24, 7, SyntaxStyle::Function), span(32, 2, SyntaxStyle::Variable),
+        span(37, 2, SyntaxStyle::Preprocessor), span(39, 1, SyntaxStyle::String), span(42, 5, SyntaxStyle::Comment),
+    }));
+    // PHP dentro de un atributo.
+    EXPECT_EQ(spans(document, 10), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Tag), span(6, 5, SyntaxStyle::Attribute), span(12, 1, SyntaxStyle::String),
+        span(13, 5, SyntaxStyle::Preprocessor), span(19, 4, SyntaxStyle::Keyword), span(24, 8, SyntaxStyle::Function),
+        span(33, 2, SyntaxStyle::Variable), span(38, 2, SyntaxStyle::Preprocessor), span(40, 6, SyntaxStyle::String),
+        span(46, 1, SyntaxStyle::Tag),
+    }));
+    // Sintaxis alternativa: if (...): ?> … <?php endif; ?>
+    EXPECT_EQ(spans(document, 11), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Preprocessor), span(6, 2, SyntaxStyle::Keyword), span(10, 2, SyntaxStyle::Variable),
+        span(15, 2, SyntaxStyle::Preprocessor),
+    }));
+    EXPECT_EQ(spans(document, 12), (std::vector<SyntaxSpan>{
+        span(2, 2, SyntaxStyle::Tag), span(4, 1, SyntaxStyle::Tag), span(5, 3, SyntaxStyle::Preprocessor),
+        span(9, 7, SyntaxStyle::Variable), span(17, 2, SyntaxStyle::Preprocessor), span(19, 3, SyntaxStyle::Tag),
+        span(22, 1, SyntaxStyle::Tag),
+    }));
+    EXPECT_EQ(spans(document, 13), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Preprocessor), span(6, 5, SyntaxStyle::Keyword), span(13, 2, SyntaxStyle::Preprocessor),
+    }));
+    EXPECT_EQ(spans(document, 14), (std::vector<SyntaxSpan>{span(0, 6, SyntaxStyle::Tag), span(6, 1, SyntaxStyle::Tag)}));
+}
+
+TEST(SyntaxTest, PhpBlocksSpanLinesInsideHtml)
+{
+    // Un bloque PHP abierto en medio de un comentario HTML, de un bloque <script> o de un heredoc sigue en
+    // la línea siguiente, y al cerrarse el HTML vuelve exactamente a su estado.
+    Document document(R"PHP(<div <?php
+/* nota */ $a = <<<EOT
+dentro ?>
+EOT;
+?> class="x">
+<script type="application/json">
+{"a": "<?php echo $v; ?>", "b": 1}
+</script>
+<!-- <?php echo 1; ?> -->
+<p>fin</p>)PHP");
+    document.setLanguage("php");
+    // El heredoc contiene un «?>» que no cierra el bloque.
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{span(0, 9, SyntaxStyle::String)}));
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{span(0, 3, SyntaxStyle::Preprocessor)}));
+    // Tras el ?> la etiqueta <div sigue abierta: class es un atributo.
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{
+        span(0, 2, SyntaxStyle::Preprocessor), span(3, 5, SyntaxStyle::Attribute), span(9, 1, SyntaxStyle::String),
+        span(10, 2, SyntaxStyle::String), span(12, 1, SyntaxStyle::Tag),
+    }));
+    // En un bloque de JSON, la cadena que atraviesa el PHP se cierra después de él.
+    EXPECT_EQ(spans(document, 6), (std::vector<SyntaxSpan>{
+        span(1, 3, SyntaxStyle::Key), span(6, 1, SyntaxStyle::String), span(7, 5, SyntaxStyle::Preprocessor),
+        span(13, 4, SyntaxStyle::Keyword), span(18, 2, SyntaxStyle::Variable), span(22, 2, SyntaxStyle::Preprocessor),
+        span(24, 1, SyntaxStyle::String), span(27, 3, SyntaxStyle::Key), span(32, 1, SyntaxStyle::Number),
+    }));
+    // El texto tras un comentario HTML que contiene PHP sigue siendo HTML.
+    EXPECT_EQ(spans(document, 9).front(), span(0, 2, SyntaxStyle::Tag));
+}
+
+TEST(SyntaxTest, PhpMixedRecovery)
+{
+    Document document(R"PHP(<?php get_header(); ?>
+<div class="<?php echo $c; ?>" data-x='<?= $d ?>'>
+  <style>.a { color: <?= $e ?>; }</style>
+  <script>
+    var u = "<?php echo $u; ?>"; /* n */
+  </script>
+  <?php foreach ($l as $i): ?>
+    <li><?= $i ?></li>
+  <?php endforeach; ?>
+  <?php
+  $t = <<<TXT
+    hola
+  TXT;
+  ?>
+</div>)PHP");
+    document.setFile({"plantilla.php"});
+    compareWithFresh(document, 0, document.buffer().lineCount(), "php");
+
+    std::mt19937 random(2032);
+    constexpr std::string_view edits[] = {
+        "", "<?php", "?>", "<?=", "\"", "'", "/*", "*/", "//", "\n", "$x", "<<<EOT\n", "EOT", "<script>", "</script>",
+        "<style>", "</style>", "<!--", "-->", "`", ">", "<", "{", "}", "\\",
+    };
+    for (int attempt = 0; attempt < 600; ++attempt) {
+        SCOPED_TRACE(attempt);
+        const auto &buffer = document.buffer();
+        const int first = static_cast<int>(random() % buffer.lineCount());
+        const int last = std::min(buffer.lineCount() - 1, first + static_cast<int>(random() % 3));
+        select(document, {first, static_cast<int>(random() % (buffer.line(first).size() + 1))},
+                         {last, static_cast<int>(random() % (buffer.line(last).size() + 1))});
+        document.insertText(edits[random() % std::size(edits)]);
+        if (attempt % 3 == 0)
+            compareWithFresh(document, 0, buffer.lineCount(), "php");
+    }
 }
 
 TEST(SyntaxTest, StyleCountCoversEveryStyle)

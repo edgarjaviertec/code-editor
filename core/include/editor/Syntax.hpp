@@ -59,9 +59,11 @@ private:
         std::uint32_t data = 0;
         /// Subestado del lenguaje incrustado, cuando el modo contiene a otro (JavaScript o CSS dentro de HTML).
         std::uint8_t inner = 0;
+        /// El estado del texto que rodea a un bloque PHP, empaquetado, para volver a él en el «?>».
+        std::uint64_t host = 0;
         friend bool operator==(const State &, const State &) = default;
     };
-    static constexpr State unknownState{Mode::Unknown, 0, 0, 0};
+    static constexpr State unknownState{Mode::Unknown, 0, 0, 0, 0};
 
     /// Subestados del modo Code (C y C++).
     enum CodeSub : std::uint8_t { CodeNormal, BlockComment, DoubleQuote, SingleQuote, LineComment };
@@ -78,10 +80,11 @@ private:
     };
     /// El lenguaje de un bloque incrustado, en los bits `MarkupKindMask`.
     enum EmbeddedKind : std::uint8_t { EmbedNone, EmbedJs, EmbedCss, EmbedJson, EmbedRaw };
-    /// Subestado del modo Php: dónde está el texto. Fuera de <?php … ?> es texto sin más; dentro, código, y
-    /// los comentarios de bloque, las cadenas y los heredoc siguen en la línea siguiente.
+    /// Subestado del modo Php, que es el interior de un bloque <?php … ?>: código, y los comentarios de bloque,
+    /// las cadenas y los heredoc siguen en la línea siguiente. El texto de fuera es de otro modo (HTML), que
+    /// se guarda empaquetado en `State::host` mientras dura el bloque.
     enum PhpSub : std::uint8_t {
-        PhpOutside, PhpCode, PhpBlockComment, PhpSingleQuote, PhpDoubleQuote, PhpHeredoc, PhpNowdoc,
+        PhpCode, PhpBlockComment, PhpSingleQuote, PhpDoubleQuote, PhpHeredoc, PhpNowdoc,
     };
     /// Subestado del modo Js: los tres primeros bits son lo que queda abierto y los tres siguientes, cuántas
     /// interpolaciones ${ } hay abiertas dentro de plantillas (hasta 7).
@@ -113,11 +116,19 @@ private:
     State initialState() const;
     State highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightCode(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
-    State highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
-    State highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
-    State highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
-    State highlightJson(std::string_view text, std::vector<SyntaxSpan> *spans) const;
-    State highlightPhp(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    /// `continued` dice que el texto no acaba la línea sino que sigue tras un bloque PHP: una cadena sin cerrar
+    /// continúa en la pieza siguiente en lugar de terminar.
+    State highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued = false) const;
+    State highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued = false) const;
+    State highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued = false) const;
+    State highlightJson(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans, bool continued = false) const;
+    /// Un archivo .php: HTML con bloques PHP, que pueden abrirse en cualquier punto de la línea.
+    State highlightPhpTemplate(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    /// El código PHP desde `i` hasta el «?>» o el fin de la línea; true si encontró el «?>».
+    bool scanPhp(std::string_view text, std::size_t &i, std::uint8_t &sub, std::uint32_t &data,
+                 std::vector<SyntaxSpan> *spans) const;
+    static std::uint64_t packState(State state);
+    static State unpackState(std::uint64_t packed);
     void updateStates(const TextBuffer &buffer, int line);
 
     Language m_language = Language::Plain;
