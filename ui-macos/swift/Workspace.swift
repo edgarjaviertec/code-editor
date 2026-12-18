@@ -56,6 +56,18 @@ final class ProjectWorkspace {
     }
 
     var hasRoots: Bool { !rows.isEmpty }
+    private var indexer: FileIndexer?
+
+    /// Cambia cuando se agregan o quitan raíces o se refresca una rama.
+    var revision: UInt64 { ce_workspace_revision(handle) }
+
+    /// El índice de nombres de la ventana: se reutiliza mientras las raíces sigan vigentes.
+    func fileIndexer() -> FileIndexer? {
+        if let current = indexer, current.revision == revision { return current }
+        indexer?.pause()
+        indexer = FileIndexer(workspace: handle, revision: revision)
+        return indexer
+    }
 
     func addRoot(_ url: URL) throws {
         var root: UInt64 = 0

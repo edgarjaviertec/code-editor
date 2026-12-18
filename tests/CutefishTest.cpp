@@ -1,4 +1,5 @@
 #include "FileActions.h"
+#include "FilePalette.h"
 #include "FindBar.h"
 #include "MainWindow.h"
 #include "ProjectSidebar.h"
@@ -523,4 +524,107 @@ TEST_F(CutefishTest, SidebarStaysWithItsWindow)
     window.toggleSidebar();
     driver->layout();
     EXPECT_EQ(canvas->geometry().width, full);
+}
+
+TEST_F(CutefishTest, FilePaletteFindsInCollapsedRoots)
+{
+    std::string pattern = (fs::temp_directory_path() / "cutefish-palette-XXXXXX").string();
+    ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
+    const fs::path folder = fs::canonical(pattern);
+    fs::create_directories(folder / "a/b/c/d/e/f");
+    fs::create_directories(folder / "one");
+    fs::create_directories(folder / "two");
+    for (const char *name : {"a/b/c/d/e/f/profundo.txt", "one/main.cpp", "two/main.cpp", "two/gone.txt",
+                             "zz1.txt", "zz2.txt"})
+        std::ofstream(folder / name) << "x";
+
+    editor::Workspace workspace;
+    ui::Window window;
+    window.resize({640, 400});
+    auto view = std::make_unique<FilePalette>(workspace);
+    FilePalette *palette = view.get();
+    window.setContentView(std::move(view));
+    std::vector<std::string> opened;
+    int addFolder = 0, focus = 0;
+    palette->onOpenFile = [&](const std::string &path) { opened.push_back(path); };
+    palette->onAddFolder = [&] { ++addFolder; };
+    palette->onRestoreFocus = [&] { ++focus; };
+    window.show();
+    auto driver = drive(window);
+
+    // Sin carpetas ofrece agregar una.
+    palette->open();
+    EXPECT_TRUE(palette->isOpen());
+    EXPECT_TRUE(palette->hits().empty());
+    palette->accept();
+    EXPECT_EQ(addFolder, 1);
+    EXPECT_FALSE(palette->isOpen());
+
+    std::error_code ec;
+    workspace.addRoot(folder, ec);
+    ASSERT_EQ(workspace.rows().size(), 1u);
+    palette->open();
+    palette->updateQuery("profundo");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->hits().size() == 1; }));
+    EXPECT_EQ(palette->hits()[0].relative, "a/b/c/d/e/f/profundo.txt");
+    EXPECT_EQ(workspace.rows().size(), 1u) << "indexar no toca el árbol";
+
+    // Con muchos resultados el alto se adapta: entre 3 y 5 filas.
+    palette->updateQuery("");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->hits().size() == 6; }));
+    const double five = palette->preferredHeight(1000);
+    const double four = palette->preferredHeight(five - 1);
+    const double three = palette->preferredHeight(four - 1);
+    EXPECT_GT(five, four);
+    EXPECT_GT(four, three);
+    EXPECT_DOUBLE_EQ(five - four, four - three);
+    EXPECT_DOUBLE_EQ(palette->preferredHeight(0), three) << "nunca menos de 3 filas";
+    EXPECT_DOUBLE_EQ(palette->preferredHeight(five), five);
+
+    palette->updateQuery("main.cpp");
+    ASSERT_TRUE(Driver::waitFor([&] {
+        return palette->hits().size() == 2 && palette->hits()[0].relative == "one/main.cpp";
+    }));
+    EXPECT_EQ(palette->hits()[1].relative, "two/main.cpp");
+    palette->moveSelection(1);
+    EXPECT_EQ(palette->selected(), 1);
+    palette->moveSelection(9);
+    EXPECT_EQ(palette->selected(), 1);
+    EXPECT_TRUE(opened.empty()) << "navegar no abre nada";
+    palette->accept();
+    ASSERT_EQ(opened.size(), 1u);
+    EXPECT_EQ(opened[0], (folder / "two/main.cpp").string());
+    EXPECT_FALSE(palette->isOpen());
+    // Una vez al ofrecer la carpeta y otra al aceptar el archivo.
+    EXPECT_EQ(focus, 2);
+
+    // Un archivo borrado después de indexarlo no se abre.
+    palette->open();
+    palette->updateQuery("gone");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->hits().size() == 1; }));
+    fs::remove(folder / "two/gone.txt");
+    palette->accept();
+    EXPECT_EQ(opened.size(), 1u);
+    EXPECT_TRUE(palette->isOpen());
+
+    // Cerrar con un tramo en vuelo y reabrir reutiliza el índice sin romperlo.
+    palette->close();
+    palette->open();
+    palette->updateQuery("profundo");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->hits().size() == 1; }));
+
+    // Otra raíz invalida el índice mientras la paleta está abierta.
+    fs::create_directories(folder.parent_path() / (folder.filename().string() + "-extra"));
+    const fs::path extra = folder.parent_path() / (folder.filename().string() + "-extra");
+    std::ofstream(extra / "nuevo.txt") << "x";
+    workspace.addRoot(extra, ec);
+    palette->updateQuery("nuevo");
+    ASSERT_TRUE(Driver::waitFor([&] {
+        return palette->hits().size() == 1 && palette->hits()[0].relative == "nuevo.txt";
+    }));
+
+    palette->close();
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    fs::remove_all(extra, ignored);
 }

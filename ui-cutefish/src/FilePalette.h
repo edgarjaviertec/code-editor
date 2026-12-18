@@ -1,0 +1,91 @@
+#pragma once
+
+#include "base/thread_pool.h"
+#include "editor/FileIndex.hpp"
+#include "editor/Workspace.hpp"
+#include "ui/view.h"
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace cutefish::ui {
+class Label;
+class ListView;
+}
+
+/// Goto Anything: un campo y la lista de archivos de las carpetas de la ventana. El índice
+/// se recorre en segundo plano, de un tramo en un tramo, y se reutiliza mientras las raíces
+/// sigan vigentes.
+class FilePalette final : public cutefish::ui::View {
+public:
+    explicit FilePalette(editor::Workspace &workspace);
+    ~FilePalette() override;
+
+    void open();
+    void close(bool restoreFocus = true);
+    void moveSelection(int delta);
+    /// Abre el archivo seleccionado; sin carpetas, ofrece agregar una.
+    void accept();
+    /// Agrupa las pulsaciones unos 40 ms antes de consultar.
+    void updateQuery(const std::string &query);
+
+    bool isOpen() const { return isVisible(); }
+    /// Lo que muestra la lista, de mejor a peor.
+    const std::vector<editor::FileHit> &hits() const { return m_hits; }
+    int selected() const { return m_selected; }
+    const std::string &status() const;
+    /// Alto que pide el contenido, sin pasar de `available`: se muestran menos filas, hasta 3.
+    double preferredHeight(double available) const;
+    /// Del borde del panel al campo y a la selección: 8 a la vista, más el grosor del borde.
+    double edge() const;
+
+    std::function<void(const std::string &path)> onOpenFile;
+    std::function<void()> onAddFolder;
+    std::function<void()> onRestoreFocus;
+
+protected:
+    void layout() override;
+    void paint(cutefish::ui::Painter &painter) override;
+
+private:
+    class Field;
+    class Row;
+    struct Step {
+        std::shared_ptr<editor::FileIndex> index;
+        std::string query;
+        std::vector<editor::FileHit> hits;
+        bool complete = false;
+    };
+
+    std::size_t rowCount() const;
+    /// Franja del contador: aire arriba, su texto y aire abajo.
+    double statusStrip() const;
+    void select(int row);
+    /// Crea el índice si no hay uno vigente. Siempre en el hilo de la interfaz.
+    void ensureIndex();
+    void startStep();
+    void finishStep(Step step);
+    void showHits(std::vector<editor::FileHit> hits);
+    void cancelTimer();
+
+    editor::Workspace &m_workspace;
+    std::shared_ptr<editor::FileIndex> m_index;
+    std::uint64_t m_indexRevision = 0;
+    bool m_indexComplete = false;
+    /// Hay un tramo en vuelo sobre m_index: nadie más toca el índice hasta que vuelva.
+    bool m_busy = false;
+    cutefish::base::Job m_job;
+    std::shared_ptr<std::atomic_bool> m_cancel;
+    std::string m_query;
+    int m_timer = -1;
+    bool m_offersFolder = false;
+    std::vector<editor::FileHit> m_hits;
+    int m_selected = -1;
+    std::string m_status;
+    Field *m_field = nullptr;
+    cutefish::ui::Label *m_statusLabel = nullptr;
+    cutefish::ui::ListView *m_list = nullptr;
+};

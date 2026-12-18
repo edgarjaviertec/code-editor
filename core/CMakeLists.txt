@@ -2,6 +2,7 @@ add_library(editor_core STATIC
     src/Document.cpp
     src/EditBatch.cpp
     src/EditorEngine.cpp
+    src/FileIndex.cpp
     src/FileIO.cpp
     src/RegExp.cpp
     src/Searcher.cpp

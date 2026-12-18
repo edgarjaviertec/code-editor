@@ -90,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.openFind()
     }
 
+    @objc func openPalette(_ sender: Any?) {
+        mainWindow?.openPalette()
+    }
+
     @objc func addFolder(_ sender: Any?) {
         mainWindow?.addFolder()
     }
@@ -148,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, "Pegar", #selector(NSText.paste(_:)), "v")
         add(editing, "Seleccionar todo", #selector(NSText.selectAll(_:)), "a")
         add(editing, "Buscar…", #selector(openFind(_:)), "f")
+        add(editing, "Ir a archivo…", #selector(openPalette(_:)), "p")
         add(editing, "Seleccionar siguiente coincidencia", #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
         let view = submenu("Visualización")
         add(view, "Mostrar u ocultar barra lateral", #selector(toggleProjectSidebar(_:)), "b")

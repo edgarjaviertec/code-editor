@@ -137,6 +137,21 @@ int ce_accept(CEWorkspace *workspace, uint64_t node, uint64_t generation, const 
 void ce_listing_destroy(CEListing *listing);
 /* Da siempre el total en count y copia hasta capacity, que puede ser 0. */
 int ce_rows(const CEWorkspace *workspace, CERow *out, size_t capacity, size_t *count);
+/* Goto Anything: índice de nombres de archivo de las raíces de una ventana. */
+typedef struct CEIndex CEIndex;
+/* path y relative son prestadas: vencen al llamar otra vez a ce_index_top o a ce_index_destroy. */
+typedef struct { CEBytes path; CEBytes relative; int score; } CEHit;
+/* Cambia al agregar o quitar una raíz y al refrescar; sirve para saber si un índice quedó viejo. */
+uint64_t ce_workspace_revision(const CEWorkspace *workspace);
+/* Copia las raíces actuales; el índice no depende del espacio de trabajo después.
+   Llamar desde el hilo que usa el espacio de trabajo. NULL si no hay memoria. */
+CEIndex *ce_index_create(const CEWorkspace *workspace);
+/* Recorre hasta «directories» carpetas; complete queda en 1 al terminar. No es seguro
+   entre hilos: el cliente serializa advance, top y destroy en una misma cola. */
+int ce_index_advance(CEIndex *index, size_t directories, int *complete);
+/* Copia los mejores resultados, hasta capacity; count dice cuántos hay. */
+int ce_index_top(CEIndex *index, CEBytes query, CEHit *out, size_t capacity, size_t *count);
+void ce_index_destroy(CEIndex *index);
 const char *ce_version(void);
 
 #ifdef __cplusplus

@@ -13,6 +13,7 @@
 #include <vector>
 
 class FileActions;
+class FilePalette;
 class FindBar;
 class ProjectSidebar;
 
@@ -35,6 +36,8 @@ public:
     /// La barra lateral es de la ventana: sus carpetas no viajan con las pestañas.
     void toggleSidebar();
     void chooseFolder();
+    void openFind();
+    void openPalette();
     /// Agrega la carpeta a la barra y la muestra.
     void addFolder(const std::string &path);
     editor::DocumentId currentDocument() const { return m_current; }
@@ -77,6 +80,7 @@ private:
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
     FindBar *m_findBar = nullptr;
+    FilePalette *m_palette = nullptr;
     Frame *m_frame = nullptr;
     Header *m_header = nullptr;
     ProjectSidebar *m_sidebar = nullptr;

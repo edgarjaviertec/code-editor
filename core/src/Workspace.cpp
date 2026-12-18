@@ -23,6 +23,7 @@ NodeId Workspace::addRoot(const fs::path &path, std::error_code &ec)
     const NodeId id = ++m_lastNode;
     m_nodes.emplace(id, Node{.root = id, .path = canonical, .depth = 0, .directory = true});
     m_roots.push_back(id);
+    ++m_revision;
     rebuildRows();
     return id;
 }
@@ -35,6 +36,7 @@ bool Workspace::removeRoot(NodeId root)
     discardChildren(m_nodes.at(root));
     m_nodes.erase(root);
     m_roots.erase(position);
+    ++m_revision;
     rebuildRows();
     return true;
 }
@@ -42,6 +44,14 @@ bool Workspace::removeRoot(NodeId root)
 bool Workspace::contains(NodeId node) const
 {
     return m_nodes.contains(node);
+}
+
+std::vector<fs::path> Workspace::roots() const
+{
+    std::vector<fs::path> paths;
+    for (const NodeId root : m_roots)
+        paths.push_back(m_nodes.at(root).path);
+    return paths;
 }
 
 std::uint64_t Workspace::expand(NodeId id)
@@ -82,6 +92,7 @@ void Workspace::refresh(NodeId id)
     discardChildren(node);
     node.state = State::Unloaded;
     node.error.clear();
+    ++m_revision;
     rebuildRows();
 }
 

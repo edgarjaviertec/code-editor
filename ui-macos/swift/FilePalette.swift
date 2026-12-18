@@ -1,0 +1,445 @@
+import AppKit
+
+struct FileMatch {
+    let url: URL
+    let relative: String
+    var name: String { url.lastPathComponent }
+}
+
+/// Rutas de bytes del motor a URL, sin pasar por texto: un nombre no tiene por qué ser UTF-8 válido.
+private func fileURL(_ path: Data) -> URL {
+    path.withUnsafeBytes { buffer in
+        var bytes = buffer.bindMemory(to: CChar.self).map { $0 }
+        bytes.append(0)
+        return URL(fileURLWithFileSystemRepresentation: bytes, isDirectory: false, relativeTo: nil)
+    }
+}
+
+/// Índice de nombres de archivo de las raíces de una ventana. El motor solo se toca desde su
+/// cola serial; los resultados vuelven al hilo principal ya copiados.
+final class FileIndexer {
+    /// Revisión de las raíces con que se creó: si cambia, el índice está viejo.
+    let revision: UInt64
+    private(set) var isComplete = false
+    var onResults: (([FileMatch], Bool) -> Void)?
+    private let queue = DispatchQueue(label: "code-editor.file-index", qos: .userInitiated)
+    // Solo se tocan en la cola.
+    private var handle: OpaquePointer?
+    private var finished = false
+    // Los lee la cola y los escribe el hilo principal.
+    private let lock = NSLock()
+    private var query = ""
+    private var token = 0
+    private var active = false
+
+    static let limit = 100
+    /// Carpetas por tramo: lo bastante pequeño para atender pronto la última consulta.
+    static let directoriesPerStep = 32
+
+    /// Captura las raíces en el hilo principal, que es el que usa el espacio de trabajo.
+    init?(workspace: OpaquePointer, revision: UInt64) {
+        guard let created = ce_index_create(workspace) else { return nil }
+        handle = created
+        self.revision = revision
+    }
+
+    deinit {
+        // Puede quedar un tramo en vuelo: se libera detrás de él, en su misma cola.
+        let doomed = handle
+        queue.async { ce_index_destroy(doomed) }
+    }
+
+    /// Empieza o continúa el recorrido y publica resultados de `query` en cada tramo.
+    func resume(query: String) {
+        lock.lock()
+        self.query = query
+        token += 1
+        active = true
+        lock.unlock()
+        step()
+    }
+
+    /// Detiene los tramos futuros y descarta lo que aún no se entregó. Conserva el índice.
+    func pause() {
+        lock.lock()
+        active = false
+        token += 1
+        lock.unlock()
+    }
+
+    func search(_ text: String) {
+        lock.lock()
+        query = text
+        token += 1
+        let mine = token
+        lock.unlock()
+        queue.async { [self] in
+            let found = topMatches(text)
+            DispatchQueue.main.async { [self] in deliver(found, token: mine) }
+        }
+    }
+
+    private func step() {
+        queue.async { [self] in
+            if !finished {
+                var complete: Int32 = 0
+                _ = ce_index_advance(handle, FileIndexer.directoriesPerStep, &complete)
+                finished = complete != 0
+            }
+            lock.lock()
+            let (text, mine) = (query, token)
+            lock.unlock()
+            let found = topMatches(text)
+            let done = finished
+            DispatchQueue.main.async { [self] in
+                isComplete = done
+                deliver(found, token: mine)
+                lock.lock()
+                let again = active
+                lock.unlock()
+                if again && !done { step() }
+            }
+        }
+    }
+
+    private func deliver(_ found: [FileMatch], token mine: Int) {
+        lock.lock()
+        let current = token == mine && active
+        lock.unlock()
+        if current { onResults?(found, isComplete) }
+    }
+
+    /// Solo en la cola. Copia los resultados antes de que el motor pueda cambiarlos.
+    private func topMatches(_ text: String) -> [FileMatch] {
+        var hits = [CEHit](repeating: CEHit(), count: FileIndexer.limit)
+        var count = 0
+        let code = Array(text.utf8).withUnsafeBufferPointer { bytes in
+            hits.withUnsafeMutableBufferPointer { out in
+                ce_index_top(handle, CEBytes(data: bytes.baseAddress, size: bytes.count),
+                             out.baseAddress, out.count, &count)
+            }
+        }
+        guard code == Int32(CE_OK) else { return [] }
+        return hits.prefix(count).map { hit in
+            FileMatch(url: fileURL(Data(bytes: hit.path.data, count: hit.path.size)),
+                      relative: String(decoding: UnsafeBufferPointer(start: hit.relative.data, count: hit.relative.size),
+                                       as: UTF8.self))
+        }
+    }
+}
+
+/// La selección como la de Spotlight: color de selección del sistema, esquinas redondeadas y separada de los bordes.
+private final class PaletteRowView: NSTableRowView {
+    /// 9 y no 8: el borde de 1 px del panel ocupa uno, y a la vista quedan 8.
+    static let sideInset: CGFloat = 9
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard isSelected else { return }
+        NSColor.selectedContentBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: PaletteRowView.sideInset, dy: 1), xRadius: 5, yRadius: 5).fill()
+    }
+}
+
+/// Una etiqueta centrada en vertical: la de una celda se dibuja pegada arriba.
+private final class PaletteCellView: NSView {
+    let label = NSTextField(labelWithString: "")
+    /// Selección (9) más aire hasta el texto (10).
+    static let inset: CGFloat = 19
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        label.lineBreakMode = .byTruncatingMiddle
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("La celda se crea solo desde código") }
+
+    override func layout() {
+        super.layout()
+        let height = label.intrinsicContentSize.height
+        let width = max(0, bounds.width - 2 * PaletteCellView.inset)
+        label.frame = NSRect(x: PaletteCellView.inset, y: ((bounds.height - height) / 2).rounded(),
+                             width: width, height: height)
+    }
+}
+
+/// Goto Anything: un campo y una lista de archivos de las carpetas de la ventana.
+final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    var project: ProjectWorkspace?
+    var openFile: ((URL) -> Void)?
+    var addFolder: (() -> Void)?
+    private weak var canvas: CodeCanvasView?
+    private let field = NSSearchField()
+    private let status = NSTextField(labelWithString: "")
+    private let scroll = NSScrollView()
+    private let table = NSTableView()
+    /// Lo que muestra la lista, de mejor a peor.
+    private(set) var matches: [FileMatch] = []
+    private var offersFolder = false
+    private var shownSelection: [Int] = []
+    private var indexer: FileIndexer?
+    private var pendingQuery: DispatchWorkItem?
+
+    /// Del borde del panel al campo, medidos a la vista: el borde del campo queda alineado con la selección.
+    private static let marginX: CGFloat = 8
+    private static let marginY: CGFloat = 8
+    private static let fieldHeight: CGFloat = 28
+    private static let statusHeight: CGFloat = 24
+    private static let rowHeight: CGFloat = 26
+    /// Del campo a la lista, y aire dentro de la lista arriba de la primera fila y debajo de la última.
+    /// Del campo a la selección hay 8: 0 de separación, 6 de aire en la lista, 1 de la fila y 1 del borde del campo.
+    private static let listGap: CGFloat = 0
+    private static let listTopPadding: CGFloat = 6
+    /// Sin aire abajo: la fila ya deja 1 pt y el contador ~7 más, que suman 8 hasta su texto.
+    private static let listBottomPadding: CGFloat = 0
+    /// Del campo al contador cuando no hay filas.
+    private static let emptyGap: CGFloat = 10
+    /// Filas visibles: hasta 5, y nunca menos de 3 mientras haya resultados que mostrar.
+    private static let visibleRows = 5
+    private static let minimumRows = 2
+    /// Cuánto espera el campo antes de consultar: agrupa varias pulsaciones.
+    private static let debounce: TimeInterval = 0.04
+
+    init(canvas: CodeCanvasView) {
+        self.canvas = canvas
+        super.init(frame: .zero)
+        material = .menu
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.separatorColor.cgColor
+        layer?.masksToBounds = true
+        setAccessibilityIdentifier("editor:palette")
+
+        // Grande (28 pt): el alto que ya reserva el marco.
+        field.controlSize = .large
+        // Sin anillo de foco: el campo es el único control y nace con el foco (decisión del usuario).
+        field.focusRingType = .none
+        field.placeholderString = "Ir a archivo"
+        field.setAccessibilityLabel("Ir a archivo")
+        field.setAccessibilityIdentifier("editor:paletteQuery")
+        field.delegate = self
+        addSubview(field)
+
+        status.textColor = .secondaryLabelColor
+        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        addSubview(status)
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file"))
+        table.addTableColumn(column)
+        table.headerView = nil
+        // El estilo inset de macOS 11 añade unos 10 pt arriba y abajo.
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.rowHeight = FilePalette.rowHeight
+        table.intercellSpacing = NSSize(width: 0, height: 0)
+        table.allowsEmptySelection = true
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.action = #selector(rowClicked)
+        table.setAccessibilityLabel("Archivos")
+        // Sin ajuste automático (bajo la barra de título añadiría margen) y con aire propio arriba y abajo.
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: FilePalette.listTopPadding, left: 0,
+                                            bottom: FilePalette.listBottomPadding, right: 0)
+        scroll.documentView = table
+        // Sin barra: la clásica del sistema reserva ~16 pt a la derecha y la selección
+        // quedaría más lejos del borde derecho que del izquierdo. Se desplaza con rueda y flechas.
+        scroll.hasVerticalScroller = false
+        scroll.drawsBackground = false
+        addSubview(scroll)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("La paleta se crea solo desde código") }
+
+    var isOpen: Bool { !isHidden }
+    var selectedRow: Int { table.selectedRow }
+
+    /// Alto que pide el contenido, sin pasar de `available`: si no caben 5 filas se muestran
+    /// menos, hasta 3. La lista se desplaza por dentro.
+    func preferredHeight(available: CGFloat) -> CGFloat {
+        let fixed = FilePalette.marginY + FilePalette.fieldHeight + FilePalette.listGap
+            + FilePalette.listTopPadding + FilePalette.listBottomPadding + FilePalette.statusHeight
+        let fitting = Int(max(0, available - fixed) / FilePalette.rowHeight)
+        let limit = min(max(fitting, FilePalette.minimumRows), FilePalette.visibleRows)
+        let rows = min(rowCount, limit)
+        let list = rows == 0 ? FilePalette.emptyGap
+            : FilePalette.listGap + FilePalette.listTopPadding + FilePalette.listBottomPadding
+                + CGFloat(rows) * FilePalette.rowHeight
+        return FilePalette.marginY + FilePalette.fieldHeight + list + FilePalette.statusHeight
+    }
+
+    override func layout() {
+        super.layout()
+        field.frame = NSRect(x: FilePalette.marginX, y: bounds.height - FilePalette.marginY - FilePalette.fieldHeight,
+                             width: bounds.width - 2 * FilePalette.marginX, height: FilePalette.fieldHeight)
+        // En la misma columna que los nombres de archivo.
+        let height: CGFloat = 16
+        status.frame = NSRect(x: PaletteCellView.inset, y: ((FilePalette.statusHeight - height) / 2).rounded(),
+                              width: max(0, bounds.width - 2 * PaletteCellView.inset), height: height)
+        scroll.isHidden = rowCount == 0
+        let top = field.frame.minY - FilePalette.listGap
+        scroll.frame = NSRect(x: 0, y: FilePalette.statusHeight, width: bounds.width,
+                              height: max(0, top - FilePalette.statusHeight))
+        table.tableColumns[0].width = scroll.contentSize.width
+    }
+
+    func open() {
+        guard let project = project else { return }
+        // Buscar en el documento y esta paleta no capturan texto a la vez.
+        canvas?.unmarkText()
+        pendingQuery?.cancel()
+        field.stringValue = ""
+        matches = []
+        offersFolder = !project.hasRoots
+        isHidden = false
+        attachIndexer(query: "")
+        reloadList()
+        window?.makeFirstResponder(field)
+    }
+
+    func close(restoreFocus: Bool) {
+        pendingQuery?.cancel()
+        indexer?.pause()
+        indexer?.onResults = nil
+        indexer = nil
+        isHidden = true
+        superview?.needsLayout = true
+        if restoreFocus, let canvas = canvas { window?.makeFirstResponder(canvas) }
+    }
+
+    func updateQuery(_ query: String) {
+        pendingQuery?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.indexer?.search(query) }
+        pendingQuery = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + FilePalette.debounce, execute: work)
+    }
+
+    func moveSelection(_ delta: Int) {
+        guard rowCount > 0 else { return }
+        let next = min(max(table.selectedRow + delta, 0), rowCount - 1)
+        table.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
+        table.scrollRowToVisible(next)
+    }
+
+    func accept() {
+        if offersFolder {
+            close(restoreFocus: true)
+            addFolder?()
+            return
+        }
+        let row = table.selectedRow
+        guard matches.indices.contains(row) else { return }
+        let url = matches[row].url
+        var isDirectory: ObjCBool = false
+        // El índice puede conservar un archivo que ya no existe.
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            NSSound.beep()
+            status.stringValue = "«\(url.lastPathComponent)» ya no existe"
+            return
+        }
+        close(restoreFocus: true)
+        openFile?(url)
+    }
+
+    private var rowCount: Int { offersFolder ? 1 : matches.count }
+
+    private func attachIndexer(query: String) {
+        indexer?.onResults = nil
+        indexer?.pause()
+        guard let project = project, !offersFolder else { indexer = nil; return }
+        indexer = project.fileIndexer()
+        indexer?.onResults = { [weak self] found, complete in self?.receive(found, complete: complete) }
+        indexer?.resume(query: query)
+    }
+
+    private func receive(_ found: [FileMatch], complete: Bool) {
+        // Las carpetas cambiaron mientras estaba abierta: se indexa de nuevo.
+        if let project = project, let current = indexer, project.revision != current.revision {
+            attachIndexer(query: field.stringValue)
+            return
+        }
+        matches = found
+        status.stringValue = !complete ? "Indexando carpetas…" : found.isEmpty ? "Sin resultados" : "\(found.count) archivos"
+        reloadList()
+    }
+
+    private func reloadList() {
+        table.reloadData()
+        if rowCount > 0 { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        if offersFolder { status.stringValue = "No hay carpetas abiertas" }
+        superview?.needsLayout = true
+        needsLayout = true
+    }
+
+    @objc private func rowClicked() {
+        if table.clickedRow >= 0 {
+            table.selectRowIndexes(IndexSet(integer: table.clickedRow), byExtendingSelection: false)
+            accept()
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rowCount }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let id = NSUserInterfaceItemIdentifier("cell")
+        let cell = (tableView.makeView(withIdentifier: id, owner: self) as? PaletteCellView) ?? {
+            let created = PaletteCellView(frame: .zero)
+            created.identifier = id
+            return created
+        }()
+        let selected = tableView.selectedRow == row
+        // Sobre la selección, el texto va en blanco; la ruta, atenuada.
+        let primary = selected ? NSColor.white : NSColor.labelColor
+        let secondary = selected ? NSColor.white.withAlphaComponent(0.75) : NSColor.secondaryLabelColor
+        func attributes(size: CGFloat, color: NSColor) -> [NSAttributedString.Key: Any] {
+            [.font: NSFont.systemFont(ofSize: size), .foregroundColor: color]
+        }
+        if offersFolder {
+            cell.label.attributedStringValue = NSAttributedString(string: "Agregar carpeta…",
+                                                                  attributes: attributes(size: 13, color: primary))
+            cell.needsLayout = true
+            return cell
+        }
+        let match = matches[row]
+        let text = NSMutableAttributedString(string: match.name, attributes: attributes(size: 13, color: primary))
+        let folder = (match.relative as NSString).deletingLastPathComponent
+        if !folder.isEmpty {
+            text.append(NSAttributedString(string: "  " + folder, attributes: attributes(size: 11, color: secondary)))
+        }
+        cell.label.attributedStringValue = text
+        cell.needsLayout = true
+        return cell
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        PaletteRowView()
+    }
+
+    // El color del texto depende de la selección: se vuelven a enlazar las filas que cambian.
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        var changed = IndexSet(shownSelection)
+        shownSelection = table.selectedRow >= 0 ? [table.selectedRow] : []
+        changed.formUnion(IndexSet(shownSelection))
+        changed.remove(integersIn: rowCount..<Int.max)
+        table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0))
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        updateQuery(field.stringValue)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch NSStringFromSelector(selector) {
+        case "moveDown:": moveSelection(1)
+        case "moveUp:": moveSelection(-1)
+        case "insertNewline:": accept()
+        case "cancelOperation:": close(restoreFocus: true)
+        default: return false
+        }
+        return true
+    }
+}

@@ -43,6 +43,10 @@ public:
     NodeId addRoot(const fs::path &path, std::error_code &ec);
     bool removeRoot(NodeId root);
     bool contains(NodeId node) const;
+    /// Rutas canónicas de las raíces, en el orden en que se agregaron.
+    std::vector<fs::path> roots() const;
+    /// Cambia al agregar o quitar una raíz y al refrescar una rama: invalida lo indexado.
+    std::uint64_t revision() const { return m_revision; }
     /// Generación de la lectura que hay que hacer; 0 si no hace falta ninguna.
     std::uint64_t expand(NodeId node);
     void collapse(NodeId node);
@@ -78,6 +82,7 @@ private:
     std::vector<TreeRow> m_rows;
     NodeId m_lastNode = 0;
     std::uint64_t m_lastGeneration = 0;
+    std::uint64_t m_revision = 0;
 };
 
 }

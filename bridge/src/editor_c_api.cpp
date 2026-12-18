@@ -2,6 +2,7 @@
 
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
+#include "editor/FileIndex.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
@@ -39,6 +40,12 @@ struct CEWorkspace {
 
 struct CEListing {
     editor::Listing listing;
+};
+
+struct CEIndex {
+    editor::FileIndex index;
+    // Resultados prestados por ce_index_top.
+    std::vector<editor::FileHit> hits;
 };
 
 struct CEFileJob {
@@ -851,4 +858,60 @@ int ce_rows(const CEWorkspace *workspace, CERow *out, size_t capacity, size_t *c
     } catch (...) {
         return CE_FAILURE;
     }
+}
+
+uint64_t ce_workspace_revision(const CEWorkspace *workspace)
+{
+    return workspace ? workspace->workspace.revision() : 0;
+}
+
+CEIndex *ce_index_create(const CEWorkspace *workspace)
+{
+    if (!workspace)
+        return nullptr;
+    try {
+        auto *created = new CEIndex;
+        created->index.start(workspace->workspace.roots());
+        return created;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+int ce_index_advance(CEIndex *index, size_t directories, int *complete)
+{
+    if (!index || !complete)
+        return CE_INVALID_ARGUMENT;
+    try {
+        // La cancelación la decide el cliente al no pedir más tramos.
+        const std::atomic_bool cancel{false};
+        *complete = index->index.advance(directories, cancel);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_index_top(CEIndex *index, CEBytes query, CEHit *out, size_t capacity, size_t *count)
+{
+    if (!index || !count || (!out && capacity > 0) || (!query.data && query.size > 0))
+        return CE_INVALID_ARGUMENT;
+    try {
+        index->hits = index->index.top({reinterpret_cast<const char *>(query.data), query.size}, capacity);
+        *count = index->hits.size();
+        for (std::size_t i = 0; i < index->hits.size(); ++i) {
+            const editor::FileHit &hit = index->hits[i];
+            out[i] = {{reinterpret_cast<const uint8_t *>(hit.path.native().data()), hit.path.native().size()},
+                      {reinterpret_cast<const uint8_t *>(hit.relative.data()), hit.relative.size()},
+                      hit.score};
+        }
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_index_destroy(CEIndex *index)
+{
+    delete index;
 }

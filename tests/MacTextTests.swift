@@ -75,9 +75,90 @@ struct MacTextTests {
         check(merged == [2], "al fusionar se conserva el proyecto con carpetas")
     }
 
+    static func filePalette() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("mac-palette-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: folder) }
+        let deep = folder.appendingPathComponent("a/b/c/d/e/f")
+        try files.createDirectory(at: deep, withIntermediateDirectories: true)
+        try files.createDirectory(at: folder.appendingPathComponent("one"), withIntermediateDirectories: true)
+        try files.createDirectory(at: folder.appendingPathComponent("two"), withIntermediateDirectories: true)
+        try Data().write(to: deep.appendingPathComponent("profundo.txt"))
+        try Data().write(to: folder.appendingPathComponent("one/main.cpp"))
+        try Data().write(to: folder.appendingPathComponent("two/main.cpp"))
+        try Data().write(to: folder.appendingPathComponent("two/ñandú.txt"))
+        try Data().write(to: folder.appendingPathComponent("zz1.txt"))
+        try Data().write(to: folder.appendingPathComponent("zz2.txt"))
+
+        let engine = try Engine()
+        let canvas = CodeCanvasView(engine: engine, document: try engine.newDocument(""))
+        let palette = FilePalette(canvas: canvas)
+        let project = ProjectWorkspace()
+        var opened: [URL] = []
+        var askedForFolder = 0
+        palette.openFile = { opened.append($0) }
+        palette.addFolder = { askedForFolder += 1 }
+        palette.project = project
+
+        palette.open()
+        check(palette.isOpen && palette.matches.isEmpty, "sin carpetas no hay resultados")
+        palette.accept()
+        check(askedForFolder == 1 && !palette.isOpen, "sin carpetas ofrece agregar una")
+
+        try project.addRoot(folder)
+        check(project.rows.count == 1, "la raíz sigue contraída")
+        palette.open()
+        palette.updateQuery("profundo")
+        check(wait { palette.matches.map(\.relative) == ["a/b/c/d/e/f/profundo.txt"] },
+              "encuentra un archivo a seis niveles de una raíz nunca expandida")
+        check(project.rows.count == 1, "indexar no toca el árbol")
+        // Con muchos resultados el alto se adapta: entre 2 y 5 filas.
+        palette.updateQuery("")
+        check(wait { palette.matches.count == 6 }, "todos los archivos con la consulta vacía")
+        let h5 = palette.preferredHeight(available: 1000)
+        let h4 = palette.preferredHeight(available: h5 - 1)
+        let h3 = palette.preferredHeight(available: h4 - 1)
+        let h2 = palette.preferredHeight(available: h3 - 1)
+        check(h5 > h4 && h4 > h3 && h3 > h2, "5, 4, 3 y 2 filas")
+        check(h5 - h4 == h4 - h3 && h4 - h3 == h3 - h2, "una fila de diferencia cada vez")
+        check(palette.preferredHeight(available: 0) == h2, "nunca menos de 2 filas")
+        check(palette.preferredHeight(available: h5) == h5, "con sitio justo caben las 5")
+        palette.updateQuery("main.cpp")
+        check(wait { palette.matches.map(\.relative) == ["one/main.cpp", "two/main.cpp"] }, "distingue dos main.cpp")
+        // Con dos resultados la paleta pide solo dos filas, aunque sobre sitio.
+        let two = palette.preferredHeight(available: 1000)
+        check(palette.preferredHeight(available: 0) == two, "con pocos resultados no se rellenan filas")
+        palette.moveSelection(1)
+        check(palette.selectedRow == 1 && opened.isEmpty, "navegar por los resultados no abre nada")
+        palette.moveSelection(5)
+        check(palette.selectedRow == 1, "la selección no se sale de la lista")
+        palette.accept()
+        check(opened.map { $0.path } == [folder.appendingPathComponent("two/main.cpp").path]
+              || opened.map { $0.resolvingSymlinksInPath().path }
+                  == [folder.appendingPathComponent("two/main.cpp").resolvingSymlinksInPath().path],
+              "Enter abre la fila seleccionada")
+        check(!palette.isOpen, "aceptar cierra la paleta")
+
+        // Un archivo borrado después de indexarlo no se abre.
+        palette.open()
+        palette.updateQuery("and")
+        check(wait { palette.matches.first?.name.contains("and") == true }, "nombre con eñe y acento primero")
+        try files.removeItem(at: folder.appendingPathComponent("two/ñandú.txt"))
+        palette.accept()
+        check(opened.count == 1 && palette.isOpen, "un archivo desaparecido no se abre")
+        palette.close(restoreFocus: false)
+
+        // Al reabrir se reutiliza el índice mientras las raíces no cambien.
+        let first = project.fileIndexer()
+        check(first === project.fileIndexer(), "el índice se reutiliza")
+        try project.addRoot(folder.appendingPathComponent("one"))
+        check(first !== project.fileIndexer(), "otra raíz invalida el índice")
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         try projectSidebar()
+        try filePalette()
         let engine = try Engine()
         let id = try engine.newDocument("")
         let view = CodeCanvasView(engine: engine, document: id)

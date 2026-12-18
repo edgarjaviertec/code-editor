@@ -351,6 +351,32 @@ int main(void)
         CHECK(rows[1].root == root && rows[1].depth == 1 && !rows[1].directory && rows[1].error.size == 0);
         CHECK(ce_collapse(workspace, root) == CE_OK);
         CHECK(ce_expand(workspace, root, &generation) == CE_NO_CHANGE && generation == 0);
+        {
+            CEIndex *index = NULL;
+            CEHit hit;
+            const char query[] = "FIL";
+            const uint64_t revision = ce_workspace_revision(workspace);
+            int complete = 0;
+            CHECK(revision != 0 && ce_index_create(NULL) == NULL);
+            index = ce_index_create(workspace);
+            CHECK(index != NULL);
+            CHECK(ce_index_advance(index, 0, &complete) == CE_OK && !complete);
+            CHECK(ce_index_advance(index, 8, &complete) == CE_OK && complete);
+            CHECK(ce_index_top(index, bytes(query, sizeof query - 1), NULL, 1, &count) == CE_INVALID_ARGUMENT);
+            CHECK(ce_index_top(index, bytes(query, sizeof query - 1), &hit, 1, &count) == CE_OK && count == 1);
+            CHECK(hit.score > 0 && hit.relative.size == 4 && memcmp(hit.relative.data, "file", 4) == 0);
+            CHECK(hit.path.size > hit.relative.size);
+            CHECK(ce_index_top(index, bytes(query, 0), &hit, 1, &count) == CE_OK && count == 1);
+            CHECK(ce_index_top(index, bytes("zz", 2), &hit, 1, &count) == CE_OK && count == 0);
+            /* El índice sigue vivo aunque cambie el árbol, y la revisión avisa de que quedó viejo. */
+            CHECK(ce_refresh(workspace, root) == CE_OK && ce_workspace_revision(workspace) != revision);
+            CHECK(ce_expand(workspace, root, &generation) == CE_OK);
+            CHECK(ce_read_children(bytes(folder, sizeof folder - 1), &listing) == CE_OK);
+            CHECK(ce_accept(workspace, root, generation, listing) == CE_OK);
+            ce_listing_destroy(listing);
+            ce_index_destroy(index);
+            ce_index_destroy(NULL);
+        }
         CHECK(remove(file) == 0 && remove(folder) == 0);
         CHECK(ce_refresh(workspace, root) == CE_OK);
         CHECK(ce_expand(workspace, root, &generation) == CE_OK);

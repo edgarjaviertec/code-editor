@@ -221,7 +221,15 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
     func openFind() {
         guard let id = currentDocument, let page = split(of: id)?.page else { return }
+        page.palette.close(restoreFocus: false)
         page.find.open()
+    }
+
+    func openPalette() {
+        guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
+        split.page.find.close(restoreFocus: false)
+        split.page.palette.project = project
+        split.page.palette.open()
     }
 
     private func makeWindow(for id: UInt64) -> NSWindow {
@@ -244,13 +252,17 @@ final class MainWindow: NSObject, NSWindowDelegate {
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
         scroll.documentView = canvas
         let find = FindBar(engine: engine, document: id, canvas: canvas)
-        let split = EditorSplit(page: EditorPage(scroll: scroll, find: find))
+        let palette = FilePalette(canvas: canvas)
+        palette.openFile = { [weak self] url in self?.files.open([url]) }
+        palette.addFolder = { [weak self] in self?.addFolder() }
+        let split = EditorSplit(page: EditorPage(scroll: scroll, find: find, palette: palette))
         split.sidebar.openFile = { [weak self] url in self?.files.open([url]) }
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
+        // 200: sin barra de pestañas la paleta muestra 3 filas; con ella, 2.
         window.contentMinSize = NSSize(width: 490, height: 200)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
@@ -333,9 +345,11 @@ private final class EditorSplit: NSSplitViewController {
 
 private final class EditorPage: NSView {
     let find: FindBar
+    let palette: FilePalette
 
-    init(scroll: NSScrollView, find: FindBar) {
+    init(scroll: NSScrollView, find: FindBar, palette: FilePalette) {
         self.find = find
+        self.palette = palette
         super.init(frame: scroll.frame)
         let body = EditorBody(scroll: scroll, find: find)
         body.translatesAutoresizingMaskIntoConstraints = false
@@ -347,9 +361,20 @@ private final class EditorPage: NSView {
             body.leadingAnchor.constraint(equalTo: leadingAnchor),
             body.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
+        addSubview(palette)
     }
 
     required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
+
+    // Flota sobre el editor, centrada y bajo la barra de título.
+    override func layout() {
+        super.layout()
+        let width = min(600, max(0, bounds.width - 40))
+        // 8 pt de aire arriba y abajo: la paleta se acorta antes de salirse de la ventana.
+        let height = palette.preferredHeight(available: safeAreaRect.maxY - 16)
+        palette.frame = NSRect(x: (bounds.width - width) / 2,
+                               y: safeAreaRect.maxY - 8 - height, width: width, height: height)
+    }
 }
 
 private final class EditorBody: NSView {

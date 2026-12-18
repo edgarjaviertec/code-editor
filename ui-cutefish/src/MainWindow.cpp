@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "FileActions.h"
+#include "FilePalette.h"
 #include "FindBar.h"
 #include "ProjectSidebar.h"
 #include "base/event_loop.h"
@@ -46,6 +47,7 @@ public:
     ui::WindowHeader *header = nullptr;
     ui::View *headerContent = nullptr;
     ui::SidebarDivider *divider = nullptr;
+    FilePalette *palette = nullptr;
     double sidebarWidth = 220;
     /// El ancho con que se dibuja: cero si la barra está oculta.
     double side = 0;
@@ -65,6 +67,15 @@ protected:
         divider->setVisible(sidebar->isVisible());
         divider->setSidebarWidth(side);
         divider->setGeometry({side - ui::SidebarDivider::kWidth / 2, 0, ui::SidebarDivider::kWidth, height});
+        // Flota sobre el editor, centrada y bajo la cabecera.
+        if (palette) {
+            const double editorWidth = std::max(0.0, width - side);
+            const double paletteWidth = std::min(600.0, std::max(0.0, editorWidth - 40));
+            // 8 de aire arriba y abajo: se acorta antes de salirse de la ventana.
+            const double available = std::max(0.0, height - kHeader - 16);
+            palette->setGeometry({side + (editorWidth - paletteWidth) / 2, kHeader + 8, paletteWidth,
+                                  palette->preferredHeight(available)});
+        }
         if (onSideChanged)
             onSideChanged();
         requestPaint();
@@ -224,7 +235,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     , m_id(id)
 {
     // Con la barra lateral al mínimo (140) el editor aún conserva su mínimo.
-    m_window.setMinimumSize({500, 200});
+    // 224: con la cabecera y 8 de aire, la paleta de archivos muestra al menos 3 filas.
+    m_window.setMinimumSize({500, 224});
     m_window.resize({640, 428});
 
     auto root = std::make_unique<ui::FileDropArea>();
@@ -279,6 +291,16 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_canvas->onChange = [this] { sync(); };
     m_findBar = editing->addChild<FindBar>(m_files.engine(), *m_canvas);
 
+    // Último hijo del marco: queda por encima de lo demás.
+    m_palette = m_frame->addChild<FilePalette>(m_workspace);
+    m_frame->palette = m_palette;
+    m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
+    m_palette->onAddFolder = [this] { post([this] { chooseFolder(); }); };
+    m_palette->onOpenFile = [this](const std::string &path) {
+        // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
+        post([this, path] { m_files.open({path}, *this); });
+    };
+
     m_window.setContentView(std::move(root));
 
     // Una pestaña sola no se arrastra por la barra: mueve la ventana.
@@ -313,7 +335,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     };
     shortcut(ui::ControlModifier, 'b', [this] { toggleSidebar(); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
-    shortcut(ui::ControlModifier, 'f', [this] { m_findBar->open(); });
+    shortcut(ui::ControlModifier, 'f', [this] { openFind(); });
+    shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
@@ -384,7 +407,8 @@ void MainWindow::buildMenu()
     edit(editing, "Pegar", 'v', control);
     edit(editing, "Seleccionar todo", 'a', control);
     editing->addSeparator();
-    add(editing, "Buscar…", [this] { m_findBar->open(); }, "f", control);
+    add(editing, "Buscar…", [this] { openFind(); }, "f", control);
+    add(editing, "Ir a archivo…", [this] { openPalette(); }, "p", control);
     edit(editing, "Seleccionar siguiente coincidencia", 'd', control);
 
     ui::Menu *view = m_menu->addSubmenu("Visualización");
@@ -411,6 +435,19 @@ void MainWindow::buildMenu()
     windows->onAboutToShow = [this, windows] { windows->setItemEnabled(3, m_tabs.size() > 1); };
 
     m_window.setMainMenu(m_menu.get());
+}
+
+// Buscar y Goto Anything no capturan texto a la vez: abrir uno cierra el otro.
+void MainWindow::openFind()
+{
+    m_palette->close(false);
+    m_findBar->open();
+}
+
+void MainWindow::openPalette()
+{
+    m_findBar->close();
+    m_palette->open();
 }
 
 void MainWindow::moveCurrentTabToNewWindow()
