@@ -338,14 +338,30 @@ std::string_view Syntax::language() const
     return "";
 }
 
+Syntax::State Syntax::makeState(Mode mode, std::uint8_t sub, std::uint32_t data, std::uint8_t inner, std::uint64_t host)
+{
+    State state;
+    state.mode = mode;
+    state.sub = sub;
+    state.inner = inner;
+    state.data = data;
+    state.host = host;
+    return state;
+}
+
 Syntax::State Syntax::initialState() const
 {
-    return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css  ? Mode::Css
-                                                       : m_language == Language::Js ? Mode::Js
-                                                       : m_language == Language::Json ? Mode::Json
-                                                       : m_language == Language::Php ? Mode::Markup
-                                                                                     : Mode::Code,
-            0, 0};
+    switch (m_language) {
+    case Language::Html:
+    case Language::Php: return makeState(Mode::Markup, 0);
+    case Language::Css: return makeState(Mode::Css, 0);
+    case Language::Js: return makeState(Mode::Js, 0);
+    case Language::Json: return makeState(Mode::Json, 0);
+    case Language::C:
+    case Language::Cpp:
+    case Language::Plain: break;
+    }
+    return makeState(Mode::Code, 0);
 }
 
 Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
@@ -424,7 +440,7 @@ Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::
 {
     // El subestado del modo Code; un estado de otro modo empieza como texto normal.
     std::uint8_t state = incoming.mode == Mode::Code ? incoming.sub : std::uint8_t{CodeNormal};
-    const auto code = [](std::uint8_t sub) { return State{Mode::Code, sub, 0}; };
+    const auto code = [](std::uint8_t sub) { return makeState(Mode::Code, sub); };
     const auto size = text.size();
     const bool cpp = m_language == Language::Cpp;
     const bool continued = !text.empty() && text.back() == '\\';
@@ -546,7 +562,9 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
     std::uint8_t flags = resumed ? incoming.sub & ~MarkupStateMask : 0;
     std::uint8_t innerSub = resumed ? incoming.inner : 0;
     std::uint32_t innerData = resumed ? incoming.data : 0;
-    const auto markup = [&](std::uint8_t sub) { return State{Mode::Markup, static_cast<std::uint8_t>(sub | flags), innerData, innerSub}; };
+    const auto markup = [&](std::uint8_t sub) {
+        return makeState(Mode::Markup, static_cast<std::uint8_t>(sub | flags), innerData, innerSub);
+    };
     const auto kindOf = [&] { return static_cast<std::uint8_t>((flags & MarkupKindMask) >> MarkupKindShift); };
     const auto setKind = [&](std::uint8_t kind) {
         flags = static_cast<std::uint8_t>((flags & ~MarkupKindMask) | (kind << MarkupKindShift));
@@ -579,15 +597,15 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
             const auto first = spans ? spans->size() : 0;
             const auto piece = text.substr(i, stop - i);
             if (kind == EmbedJs) {
-                const auto result = highlightJs(piece, {Mode::Js, innerSub, innerData}, spans, continued && end == text.npos);
+                const auto result = highlightJs(piece, makeState(Mode::Js, innerSub, innerData), spans, continued && end == text.npos);
                 innerSub = result.sub;
                 innerData = result.data;
             } else if (kind == EmbedCss) {
-                const auto result = highlightCss(piece, {Mode::Css, innerSub, innerData}, spans, continued && end == text.npos);
+                const auto result = highlightCss(piece, makeState(Mode::Css, innerSub, innerData), spans, continued && end == text.npos);
                 innerSub = result.sub;
                 innerData = result.data;
             } else if (kind == EmbedJson) {
-                innerSub = highlightJson(piece, {Mode::Json, innerSub, 0}, spans, continued && end == text.npos).sub;
+                innerSub = highlightJson(piece, makeState(Mode::Json, innerSub), spans, continued && end == text.npos).sub;
             }
             // Los intervalos salen relativos a la pieza: se llevan a la línea entera.
             if (spans) {
@@ -689,8 +707,10 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
             i = end;
             state = MarkupTag;
         } else if (c == '&') {
-            const auto end = text.find(';', i);
-            // Una entidad cabe en doce unidades UTF-16, como en text-editor.
+            // Una entidad cabe en doce unidades UTF-16, como en text-editor: el «;» se busca solo en las
+            // primeras 48 bytes, para que una línea con miles de «&» no se recorra entera por cada uno.
+            const auto window = text.substr(i, 48).find(';');
+            const auto end = window == text.npos ? text.npos : i + window;
             if (end != text.npos && end > i && Unicode::utf16Length(text.substr(i, end - i)) < 12) {
                 add(spans, i, end + 1, SyntaxStyle::Escape);
                 i = end + 1;
@@ -711,7 +731,7 @@ Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::v
     std::uint8_t sub = incoming.mode == Mode::Css ? incoming.sub : std::uint8_t{CssNormal};
     std::uint32_t data = incoming.mode == Mode::Css ? incoming.data : 0;
     const auto size = text.size();
-    const auto result = [&] { return State{Mode::Css, sub, data}; };
+    const auto result = [&] { return makeState(Mode::Css, sub, data); };
     const auto setKind = [&](std::uint8_t kind) { sub = static_cast<std::uint8_t>((sub & ~CssKindMask) | kind); };
     const auto clearStatement = [&] { sub &= static_cast<std::uint8_t>(~(CssInValue | CssAtPrelude | CssContainer)); };
     // data: bits 0-4 son la profundidad; el bit 5+n dice si el bloque de nivel n+1 es de declaraciones.
@@ -912,7 +932,7 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
     std::uint8_t sub = incoming.mode == Mode::Js ? incoming.sub : std::uint8_t{JsNormal};
     std::uint32_t data = incoming.mode == Mode::Js ? incoming.data : 0;
     const auto size = text.size();
-    const auto result = [&] { return State{Mode::Js, sub, data}; };
+    const auto result = [&] { return makeState(Mode::Js, sub, data); };
     const auto kindOf = [&] { return static_cast<std::uint8_t>(sub & JsKindMask); };
     const auto setKind = [&](std::uint8_t kind) { sub = static_cast<std::uint8_t>((sub & ~JsKindMask) | kind); };
     const auto levels = [&] { return static_cast<unsigned>(sub >> JsLevelShift); };
@@ -1045,9 +1065,13 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
             setKind(JsBlockComment);
         } else if (c == '/' && regexAllowedAt(i)) {
             // Una expresión regular cabe en la línea: /.../ con banderas. Los corchetes pueden llevar un «/».
+            // La búsqueda del cierre se acota: sin límite, una línea larga con muchos «/» sin cierre la
+            // recorrería entera desde cada uno y el costo sería cuadrático.
+            constexpr std::size_t maxRegexBytes = 512;
+            const auto limit = std::min(size, i + 1 + maxRegexBytes);
             auto end = i + 1;
             bool inClass = false;
-            while (end < size && (inClass || text[end] != '/')) {
+            while (end < limit && (inClass || text[end] != '/')) {
                 if (text[end] == '\\' && end + 1 < size)
                     ++end;
                 else if (text[end] == '[')
@@ -1056,7 +1080,7 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
                     inClass = false;
                 ++end;
             }
-            if (end < size && end > i + 1) {
+            if (end < limit && end > i + 1) {
                 ++end;
                 while (end < size && letter(text[end]))
                     ++end;
@@ -1202,7 +1226,7 @@ Syntax::State Syntax::highlightJson(std::string_view text, State incoming, std::
             i = next(text, i);
         }
     }
-    return {Mode::Json, static_cast<std::uint8_t>(open ? 1 : 0), 0};
+    return makeState(Mode::Json, static_cast<std::uint8_t>(open ? 1 : 0));
 }
 
 std::uint64_t Syntax::packState(State state)
@@ -1213,8 +1237,8 @@ std::uint64_t Syntax::packState(State state)
 
 Syntax::State Syntax::unpackState(std::uint64_t packed)
 {
-    return {static_cast<Mode>(packed & 0xFF), static_cast<std::uint8_t>(packed >> 8 & 0xFF),
-            static_cast<std::uint32_t>(packed >> 24), static_cast<std::uint8_t>(packed >> 16 & 0xFF), 0};
+    return makeState(static_cast<Mode>(packed & 0xFF), static_cast<std::uint8_t>(packed >> 8 & 0xFF),
+                     static_cast<std::uint32_t>(packed >> 24), static_cast<std::uint8_t>(packed >> 16 & 0xFF));
 }
 
 /// Un archivo .php: HTML (con sus bloques <script> y <style>) y, en cualquier punto, bloques <?php … ?> y <?= … ?>.
@@ -1223,7 +1247,7 @@ Syntax::State Syntax::unpackState(std::uint64_t packed)
 /// mitad de una etiqueta, un atributo o una cadena de JavaScript, y el texto siguiente continúa donde iba.
 Syntax::State Syntax::highlightPhpTemplate(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
-    State state = incoming.mode == Mode::Php || incoming.mode == Mode::Markup ? incoming : State{Mode::Markup, 0, 0, 0, 0};
+    State state = incoming.mode == Mode::Php || incoming.mode == Mode::Markup ? incoming : makeState(Mode::Markup, 0);
     const auto size = text.size();
     std::size_t i = 0;
     while (i < size) {
@@ -1265,8 +1289,7 @@ Syntax::State Syntax::highlightPhpTemplate(std::string_view text, State incoming
         if (found == text.npos)
             return state;
         add(spans, found, found + length, SyntaxStyle::Preprocessor);
-        State block{Mode::Php, PhpCode, 0, 0, packState(state)};
-        state = block;
+        state = makeState(Mode::Php, PhpCode, 0, 0, packState(state));
         i = found + length;
     }
     return state;
@@ -1524,7 +1547,7 @@ std::span<const SyntaxSpan> Syntax::spanView(const TextBuffer &buffer, int line)
 {
     if (m_language == Language::Plain || line < 0 || line >= buffer.lineCount())
         return {};
-    if (buffer.byteSize() > maxBytes) {
+    if (buffer.byteSize() > maxBytes || buffer.lineCount() > maxLines) {
         clear();
         return {};
     }

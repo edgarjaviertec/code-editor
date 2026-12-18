@@ -863,6 +863,118 @@ TEST(SyntaxTest, PhpMixedRecovery)
     }
 }
 
+TEST(SyntaxTest, PhpMarkersInsertedAndRemovedInTheMiddle)
+{
+    Document document(R"PHP(<?php get_header(); ?>
+<script>
+  var a = 1;
+  var b = "<?php echo $x; ?>";
+</script>
+<div>
+<?php
+$a = 1;
+$b = 2;
+?>
+</div>)PHP");
+    document.setFile({"medio.php"});
+    const auto lines = [&] { return document.buffer().lineCount(); };
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 2).front(), span(2, 3, SyntaxStyle::Keyword));
+    EXPECT_EQ(spans(document, 8).front(), span(0, 2, SyntaxStyle::Variable));
+
+    // </script> en medio del bloque: lo que sigue deja de ser JavaScript y vuelve a ser HTML.
+    select(document, {2, 0}, {2, 0});
+    ASSERT_TRUE(document.insertText("</script>"));
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 2).front(), span(0, 8, SyntaxStyle::Tag));
+    EXPECT_EQ(spans(document, 3).front(), span(11, 5, SyntaxStyle::Preprocessor));
+    ASSERT_TRUE(document.undo());
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 2).front(), span(2, 3, SyntaxStyle::Keyword));
+    ASSERT_TRUE(document.redo());
+    compareWithFresh(document, 0, lines(), "php");
+    ASSERT_TRUE(document.undo());
+
+    // ?> en medio de un bloque PHP: el resto del bloque pasa a ser texto HTML.
+    select(document, {7, 0}, {7, 0});
+    ASSERT_TRUE(document.insertText("?>"));
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 7), (std::vector<SyntaxSpan>{span(0, 2, SyntaxStyle::Preprocessor)}));
+    EXPECT_TRUE(spans(document, 8).empty());
+    ASSERT_TRUE(document.undo());
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 8).front(), span(0, 2, SyntaxStyle::Variable));
+
+    // <?php en medio del HTML abre un bloque que se traga lo que sigue hasta el siguiente ?>.
+    select(document, {5, 0}, {5, 0});
+    ASSERT_TRUE(document.insertText("<?php "));
+    compareWithFresh(document, 0, lines(), "php");
+    ASSERT_TRUE(document.undo());
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 5).front(), span(0, 4, SyntaxStyle::Tag));
+
+    // Quitar el <?php que abre el bloque de abajo: todo hasta el ?> es HTML.
+    select(document, {6, 0}, {6, 5});
+    ASSERT_TRUE(document.insertText(""));
+    compareWithFresh(document, 0, lines(), "php");
+    ASSERT_TRUE(document.undo());
+    compareWithFresh(document, 0, lines(), "php");
+    EXPECT_EQ(spans(document, 7).front(), span(0, 2, SyntaxStyle::Variable));
+}
+
+TEST(SyntaxTest, LongLinesKeepTheStateOfTheNextOnes)
+{
+    // Una línea de más de maxLineUnits no se colorea, pero su estado sigue contando para las siguientes.
+    const std::string long_(Syntax::maxLineUnits + 100, 'x');
+    Document javascript("`" + long_ + "\ny` + z;");
+    javascript.setLanguage("js");
+    EXPECT_TRUE(spans(javascript, 0).empty());
+    EXPECT_EQ(spans(javascript, 1).front(), span(0, 2, SyntaxStyle::String));
+
+    Document php("<?php $a = <<<EOT\n" + long_ + "\nEOT;\n$b = 1;");
+    php.setLanguage("php");
+    EXPECT_TRUE(spans(php, 1).empty());
+    EXPECT_EQ(spans(php, 2).front(), span(0, 3, SyntaxStyle::Preprocessor));
+    EXPECT_EQ(spans(php, 3).front(), span(0, 2, SyntaxStyle::Variable));
+
+    Document html("<style>\n/* " + long_ + "\n*/ a { top: 0 }\n</style><p>");
+    html.setLanguage("html");
+    EXPECT_TRUE(spans(html, 1).empty());
+    EXPECT_EQ(spans(html, 2).front(), span(0, 2, SyntaxStyle::Comment));
+}
+
+TEST(SyntaxTest, RegexLiteralsAndEntitiesHaveABoundedLookahead)
+{
+    // Una expresión regular de más de 512 bytes no se reconoce: sin tope, cada «/» sin cierre recorrería la
+    // línea entera y una línea larga costaría tiempo cuadrático.
+    Document javascript("x = /" + std::string(600, 'a') + "/g;\ny = /" + std::string(100, 'a') + "/g;");
+    javascript.setLanguage("js");
+    for (const auto &s : spans(javascript, 0))
+        EXPECT_NE(s.style, static_cast<std::uint32_t>(SyntaxStyle::Escape));
+    EXPECT_EQ(spans(javascript, 1).front(), span(4, 103, SyntaxStyle::Escape));
+
+    // «&» sin «;» a la vista no es una entidad; una entidad normal sí.
+    Document html("&" + std::string(100, 'a') + ";&amp;");
+    html.setLanguage("html");
+    EXPECT_EQ(spans(html, 0), (std::vector<SyntaxSpan>{span(102, 5, SyntaxStyle::Escape)}));
+}
+
+TEST(SyntaxTest, TooManyLinesAreNotHighlighted)
+{
+    // Cada línea guarda su estado: un archivo con más de maxLines líneas (casi todo saltos de línea) no se resalta.
+    Document few("// a\n" + std::string(1000, '\n'));
+    few.setLanguage("js");
+    EXPECT_EQ(spans(few, 0), (std::vector<SyntaxSpan>{span(0, 4, SyntaxStyle::Comment)}));
+    Document many("// a\n" + std::string(Syntax::maxLines + 1, '\n'));
+    many.setLanguage("js");
+    EXPECT_TRUE(spans(many, 0).empty());
+    EXPECT_TRUE(spans(many, Syntax::maxLines).empty());
+    // Al borrar las líneas sobrantes vuelve el resaltado.
+    many.setSelections({{{{2, 0}, {many.buffer().lineCount() - 1, 0}}}, 0});
+    ASSERT_TRUE(many.insertText(""));
+    EXPECT_EQ(spans(many, 0), (std::vector<SyntaxSpan>{span(0, 4, SyntaxStyle::Comment)}));
+}
+
 TEST(SyntaxTest, StyleCountCoversEveryStyle)
 {
     // Las vistas dimensionan su paleta con Count: cada estilo nuevo necesita su color.

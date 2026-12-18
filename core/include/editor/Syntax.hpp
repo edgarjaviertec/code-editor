@@ -32,6 +32,8 @@ class Syntax {
 public:
     static constexpr std::size_t maxBytes = 4 * 1024 * 1024;
     static constexpr std::size_t maxLineUnits = 20000;
+    /// Más líneas que esto no se resaltan: el estado de cada línea ocupa memoria y un archivo así es de datos.
+    static constexpr int maxLines = 1000000;
 
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
@@ -52,17 +54,20 @@ private:
     /// abierto para la siguiente (un comentario, una cadena o una etiqueta). El modo viaja en el
     /// estado para que un lenguaje pueda incrustar a otro sin cambiar el resto del motor.
     enum class Mode : std::uint8_t { Code, Markup, Css, Js, Json, Php, Unknown };
+    /// Los campos van ordenados para que ocupe 16 bytes: se guardan dos por cada línea del archivo.
     struct State {
         Mode mode = Mode::Code;
         std::uint8_t sub = 0;
-        /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos; en JavaScript, la de llaves de cada ${ } abierto; en PHP, el hash de la etiqueta de un heredoc.
-        std::uint32_t data = 0;
         /// Subestado del lenguaje incrustado, cuando el modo contiene a otro (JavaScript o CSS dentro de HTML).
         std::uint8_t inner = 0;
+        /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos; en JavaScript, la de llaves de cada ${ } abierto; en PHP, el hash de la etiqueta de un heredoc.
+        std::uint32_t data = 0;
         /// El estado del texto que rodea a un bloque PHP, empaquetado, para volver a él en el «?>».
         std::uint64_t host = 0;
         friend bool operator==(const State &, const State &) = default;
     };
+    /// Construye un estado por nombre de campo, sin depender del orden en que están declarados.
+    static State makeState(Mode mode, std::uint8_t sub, std::uint32_t data = 0, std::uint8_t inner = 0, std::uint64_t host = 0);
     static constexpr State unknownState{Mode::Unknown, 0, 0, 0, 0};
 
     /// Subestados del modo Code (C y C++).
