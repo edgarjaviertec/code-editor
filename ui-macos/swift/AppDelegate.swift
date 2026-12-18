@@ -162,21 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(view, "Reducir tamaño del texto", #selector(CodeCanvasView.zoomOut(_:)), "-")
         add(view, "Restablecer tamaño del texto", #selector(CodeCanvasView.resetZoom(_:)), "0")
         view.addItem(.separator())
-        // Como el menú Ver › Indentación de Sublime Text.
-        let indentation = NSMenu(title: "Sangría")
-        add(indentation, "Indentar con espacios", #selector(CodeCanvasView.toggleIndentWithSpaces(_:)), "")
-        indentation.addItem(.separator())
-        for width in 1...8 {
-            add(indentation, "Ancho de tabulación: \(width)", #selector(CodeCanvasView.setTabSize(_:)), "")
-            indentation.items.last?.tag = width
-        }
-        indentation.addItem(.separator())
-        add(indentation, "Adivinar ajustes del documento", #selector(CodeCanvasView.guessIndentation(_:)), "")
-        indentation.addItem(.separator())
-        add(indentation, "Convertir sangría a espacios", #selector(CodeCanvasView.convertIndentationToSpaces(_:)), "")
-        add(indentation, "Convertir sangría a tabulaciones", #selector(CodeCanvasView.convertIndentationToTabs(_:)), "")
         let indentationItem = NSMenuItem(title: "Sangría", action: nil, keyEquivalent: "")
-        indentationItem.submenu = indentation
+        indentationItem.submenu = makeIndentationMenu()
         view.addItem(indentationItem)
         let windows = submenu("Ventana")
         add(windows, "Mover pestaña a una ventana nueva", #selector(NSWindow.moveTabToNewWindow(_:)), "")

@@ -7,12 +7,17 @@ struct TextLayout {
     struct Style {
         let font: NSFont
         let lineHeight: CGFloat
+        /// Cuánto baja el texto para quedar centrado en su fila.
+        let textInset: CGFloat
         let paragraph: NSParagraphStyle
 
         /// `tabSize` es el ancho, en espacios, de una tabulación.
         init(size: CGFloat, tabSize: Int = 4) {
             font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-            lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
+            // 1,4 veces la altura de la fuente, como text-editor.
+            let natural = ceil(font.ascender - font.descender + font.leading)
+            lineHeight = ceil(natural * 1.4)
+            textInset = floor((lineHeight - natural) / 2)
             let style = NSMutableParagraphStyle()
             style.tabStops = []
             style.defaultTabInterval = CGFloat(tabSize) * ("0" as NSString).size(withAttributes: [.font: font]).width
@@ -27,30 +32,15 @@ struct TextLayout {
     let attributed: NSAttributedString
     private let line: CTLine
 
-    private static func syntaxPalette(_ colors: [UInt32]) -> [NSColor] {
-        colors.map { color in
-            NSColor(srgbRed: CGFloat((color >> 16) & 255) / 255,
-                    green: CGFloat((color >> 8) & 255) / 255,
-                    blue: CGFloat(color & 255) / 255, alpha: 1)
-        }
-    }
-
-    // El índice es el estilo semántico del motor. El estilo cero usa el texto del tema.
-    private static let lightSyntax = syntaxPalette([
-        0, 0x8B246F, 0x005A68, 0x734408, 0x3E671E, 0x925017, 0x83531D, 0x54665C, 0x755588, 0x255B9F
-    ])
-    private static let darkSyntax = syntaxPalette([
-        0, 0xE8A4D3, 0x86D7D6, 0xF2C17F, 0xA8CE85, 0xF8BB88, 0xEDBD7E, 0x9AAEA0, 0xC7A8DA, 0x9FBFFF
-    ])
-
-    init(_ text: String, color: NSColor = .textColor, style: Style = TextLayout.standard,
+    init(_ text: String, color: NSColor? = nil, style: Style = TextLayout.standard,
          spans: [CESpan] = [], darkAppearance: Bool = false) {
         self.text = text
         let string = NSMutableAttributedString(string: text, attributes: [
-            .font: style.font, .foregroundColor: color, .paragraphStyle: style.paragraph,
+            .font: style.font, .foregroundColor: color ?? EditorTheme.current(dark: darkAppearance).text,
+            .paragraphStyle: style.paragraph,
         ])
         if !spans.isEmpty {
-            let palette = darkAppearance ? TextLayout.darkSyntax : TextLayout.lightSyntax
+            let palette = EditorTheme.current(dark: darkAppearance).styles
             let utf8 = text.utf8
             var cursor = utf8.startIndex
             var bytes = 0

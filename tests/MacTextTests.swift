@@ -353,6 +353,37 @@ struct MacTextTests {
         indentedView.convertIndentationToTabs(nil)
         check(try engine.lines(0, count: 1, in: indented) == ["\tx"], "convertir la sangría a tabulaciones")
 
+        // Barra de estado: posición con tabulaciones, selección, zoom y sangría.
+        let state = try engine.newDocument("\tañ\nuno dos")
+        let stateView = CodeCanvasView(engine: engine, document: state)
+        scroll.documentView = stateView
+        stateView.select(TextSelection(TextPosition(line: 0, column: 4)))
+        var shown = stateView.statusState()
+        check(shown.line == 1 && shown.column == 7, "columna visual: tabulación de 4 más «a» y «ñ»")
+        check(shown.indentation == "Ancho de tabulación: 4" && shown.language == "Texto sin formato"
+              && shown.lineEnding == "LF" && shown.encoding == "UTF-8" && shown.zoomPercent == 100,
+              "datos del documento en la barra")
+        stateView.select(TextSelection(anchor: TextPosition(line: 1, column: 0), cursor: TextPosition(line: 1, column: 3)))
+        shown = stateView.statusState()
+        check(shown.line == 2 && shown.column == 4 && shown.selected == 3, "selección de 3 unidades")
+        var notified = 0
+        stateView.onStateChanged = { notified += 1 }
+        stateView.zoomIn(nil)
+        check(notified > 0 && stateView.statusState().zoomPercent == 114, "el zoom avisa y se muestra en %")
+        stateView.resetZoom(nil)
+        let bar = StatusBar(frame: NSRect(x: 0, y: 0, width: 600, height: StatusBar.height))
+        bar.apply(shown)
+        bar.layoutSubtreeIfNeeded()
+        check(bar.items.position.text == "Lín. 2, col. 4  (3 seleccionados)", "texto de la posición")
+        check(bar.items.zoom.isHidden, "al 100 % el zoom no se muestra")
+        check(bar.items.encoding.frame.maxX <= 600 && bar.items.indentation.frame.maxX <= bar.items.language.frame.minX,
+              "las piezas de la derecha no se solapan")
+        var asked = false
+        bar.onIndentationClicked = { _ in asked = true }
+        bar.items.indentation.onClick?(bar.items.indentation)
+        check(asked, "pulsar la sangría pide su menú")
+        check(makeIndentationMenu().items.count == 15, "el menú de sangría tiene todas sus órdenes")
+
         // Archivo grande: desplazarse no copia todo el documento.
         let big = try engine.newDocument(String(repeating: "línea\n", count: 100_000))
         let tall = CodeCanvasView(engine: engine, document: big)

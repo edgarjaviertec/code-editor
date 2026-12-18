@@ -339,6 +339,20 @@ int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out)
     return CE_OK;
 }
 
+int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    const auto &file = document->file();
+    const std::string_view language = editor::Syntax::languageForExtension(file.path.extension().string());
+    *out = {file.bom ? 1 : 0, file.crlf ? 1 : 0,
+            {reinterpret_cast<const uint8_t *>(language.data()), language.size()}};
+    return CE_OK;
+}
+
 int ce_error_message(const CEEngine *engine, CEBytes *out)
 {
     if (!engine || !out)

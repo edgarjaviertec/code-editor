@@ -3,13 +3,17 @@ import AppKit
 /// El texto de un documento. Es el documentView de un NSScrollView: solo pide al
 /// motor las líneas que dibuja.
 final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
-    private static let inset = NSPoint(x: 16, y: 8)
+    /// Los márgenes de text-editor: 14 a los lados y 6 arriba y 12 abajo.
+    private static let inset = NSPoint(x: 14, y: 6)
+    private static let bottomInset: CGFloat = 12
 
     private let engine: Engine
     private let document: UInt64
     /// Se llama tras cada cambio del texto.
     var onChange: () -> Void = {}
     var openDropped: ([URL]) -> Void = { _ in }
+    /// Se llama cuando cambia lo que muestra la barra de estado: cursor, selección, zoom o sangría.
+    var onStateChanged: () -> Void = {}
     var pasteboard = NSPasteboard.general
 
     private var selections = [TextSelection(TextPosition(line: 0, column: 0))]
@@ -137,6 +141,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             ? LineGutter.width(lineCount: lineCount, font: style.font) : CodeCanvasView.inset.x
         updateSize()
         needsDisplay = true
+        onStateChanged()
     }
 
     @objc private func updateSize() {
@@ -144,7 +149,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let size = NSSize(
             width: max(visible.width, widest + textLeft + CodeCanvasView.inset.x),
             height: max(visible.height,
-                        CGFloat(displayLineCount) * style.lineHeight + 2 * CodeCanvasView.inset.y))
+                        CGFloat(displayLineCount) * style.lineHeight + CodeCanvasView.inset.y + CodeCanvasView.bottomInset))
         if size != frame.size { setFrameSize(size) }
     }
 
@@ -183,14 +188,16 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let content = text ?? displayLines(index..<index + 1).first ?? ""
         // El texto provisional del IME aún no tiene coordenadas en el motor.
         if composing && index == selection.start.line {
-            return TextLayout(content, style: style)
+            return TextLayout(content, style: style, darkAppearance: isDark)
         }
         let line = composing && index > selection.start.line
             ? index + selection.end.line - selection.start.line : index
         let spans = (try? engine.syntaxSpans(on: line, in: document)) ?? []
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return TextLayout(content, style: style, spans: spans, darkAppearance: dark)
+        return TextLayout(content, style: style, spans: spans, darkAppearance: isDark)
     }
+
+    private var isDark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+    private var theme: EditorTheme { EditorTheme.current(dark: isDark) }
 
     /// Dónde se dibuja el cursor: dentro de la composición si la hay.
     private var caret: TextPosition {
@@ -231,7 +238,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.textBackgroundColor.setFill()
+        let theme = self.theme
+        theme.background.setFill()
         dirtyRect.fill()
 
         let height = style.lineHeight
@@ -252,8 +260,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             let top = CodeCanvasView.inset.y + CGFloat(index) * height
             let left = textLeft
             if LineGutter.isShown {
-                LineGutter.draw(number: index + 1, top: top, textLeft: textLeft, font: style.font,
-                                current: index == caret.line)
+                LineGutter.draw(number: index + 1, top: top + style.textInset, textLeft: textLeft, font: style.font,
+                                current: index == caret.line, theme: theme)
             }
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
             var scanned = low
@@ -270,15 +278,15 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 }
                 scanned += 1
             }
-            line.draw(at: NSPoint(x: left, y: top))
+            line.draw(at: NSPoint(x: left, y: top + style.textInset))
             if composing && index == selection.start.line {
                 let from = line.x(column: selection.start.column)
                 let to = line.x(column: selection.start.column + marked.utf8.count)
-                NSColor.textColor.setFill()
+                theme.text.setFill()
                 NSRect(x: left + from, y: top + height - 2, width: to - from, height: 1).fill()
             }
             if focused && (caretVisible || composing) {
-                NSColor.textColor.setFill()
+                theme.text.setFill()
                 for caretIndex in low..<scanned {
                     let cursor = displayedSelection(at: caretIndex).cursor
                     if cursor.line == index {
@@ -319,7 +327,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: - Selección y edición
 
-    private func select(_ next: TextSelection, keepingX: Bool = false) {
+    func select(_ next: TextSelection, keepingX: Bool = false) {
         try? engine.select(next, in: document)
         selectionChanged(keepingX: keepingX)
     }
@@ -331,6 +339,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         needsDisplay = true
         revealCaret()
         inputContext?.invalidateCharacterCoordinates()
+        onStateChanged()
     }
 
     private func move(to position: TextPosition, extending: Bool, keepingX: Bool = false) {
@@ -523,6 +532,34 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     @objc func toggleLineNumbers(_ sender: Any?) { LineGutter.isShown.toggle() }
 
+    /// Lo que muestra la barra de estado. La columna cuenta las tabulaciones hasta su siguiente parada.
+    func statusState() -> StatusBar.State {
+        let cursor = selection.cursor
+        var column = 0
+        for byte in documentLine(cursor.line).utf8.prefix(cursor.column) {
+            if byte == 0x09 { column += indentation.tabSize - column % indentation.tabSize }
+            else if byte & 0xC0 != 0x80 { column += 1 }
+        }
+        var state = StatusBar.State(line: cursor.line + 1, column: column + 1)
+        if !selection.isEmpty,
+           let start = try? engine.utf16(selection.start, in: document),
+           let end = try? engine.utf16(selection.end, in: document) {
+            state.selected = end - start
+        }
+        state.zoomPercent = Int((style.font.pointSize / TextLayout.standard.font.pointSize * 100).rounded())
+        let width = String(indentation.tabSize)
+        state.indentation = indentation.insertSpaces ? "Espacios: \(width)" : "Ancho de tabulación: \(width)"
+        let info = try? engine.info(of: document)
+        switch info?.language {
+        case "cpp": state.language = "C++"
+        case "c": state.language = "C"
+        default: state.language = "Texto sin formato"
+        }
+        state.lineEnding = info?.crlf == true ? "CRLF" : "LF"
+        state.encoding = info?.bom == true ? "UTF-8 BOM" : "UTF-8"
+        return state
+    }
+
     // MARK: - Menú Visualización › Sangría
 
     private func changeIndentation(_ change: (inout Engine.Indentation) -> Void) {
@@ -714,7 +751,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let text = lines.joined(separator: "\n")
         actualRange?.pointee = NSRange(location: composing ? range.location : offset(start),
                                        length: text.utf16.count)
-        return TextLayout(text, style: style).attributed
+        return TextLayout(text, style: style, darkAppearance: isDark).attributed
     }
 
     func validAttributesForMarkedText() -> [NSAttributedString.Key] {

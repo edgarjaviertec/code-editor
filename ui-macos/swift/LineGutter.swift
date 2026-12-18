@@ -6,8 +6,8 @@ enum LineGutter {
     static let didChange = Notification.Name("LineGutterDidChange")
     private static let key = "ShowLineNumbers"
     /// Espacio a la izquierda del número y entre el número y el texto.
-    private static let leading: CGFloat = 12
-    static let trailing: CGFloat = 16
+    private static let leading: CGFloat = 14
+    static let trailing: CGFloat = 14
 
     /// Activo por defecto.
     static var isShown: Bool {
@@ -21,8 +21,8 @@ enum LineGutter {
     /// Dos cifras como mínimo, para que el texto no se mueva al pasar de 9 a 10 líneas.
     private static func digits(_ lineCount: Int) -> Int { max(2, String(lineCount).count) }
 
-    private static func attributes(_ font: NSFont, current: Bool) -> [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: current ? NSColor.textColor : NSColor.secondaryLabelColor]
+    private static func attributes(_ font: NSFont, current: Bool, theme: EditorTheme) -> [NSAttributedString.Key: Any] {
+        [.font: font, .foregroundColor: current ? theme.text : theme.gutterText]
     }
 
     /// Dónde empieza el texto, contando el canal.
@@ -32,8 +32,8 @@ enum LineGutter {
     }
 
     /// Dibuja el número pegado al borde derecho del canal.
-    static func draw(number: Int, top: CGFloat, textLeft: CGFloat, font: NSFont, current: Bool) {
-        let label = NSAttributedString(string: String(number), attributes: attributes(font, current: current))
+    static func draw(number: Int, top: CGFloat, textLeft: CGFloat, font: NSFont, current: Bool, theme: EditorTheme) {
+        let label = NSAttributedString(string: String(number), attributes: attributes(font, current: current, theme: theme))
         label.draw(at: NSPoint(x: textLeft - trailing - label.size().width, y: top))
     }
 }

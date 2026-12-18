@@ -156,6 +156,19 @@ final class Engine {
         return string(bytes)
     }
 
+    /// Cómo se guarda el documento y su lenguaje de resaltado: "", "c" o "cpp".
+    struct DocumentInfo: Equatable {
+        var bom: Bool
+        var crlf: Bool
+        var language: String
+    }
+
+    func info(of document: UInt64) throws -> DocumentInfo {
+        var value = CEDocumentInfo()
+        try check(ce_document_info(handle, document, &value))
+        return DocumentInfo(bom: value.bom != 0, crlf: value.crlf != 0, language: string(value.language))
+    }
+
     private func check(_ code: Int32) throws {
         guard code != Int32(CE_OK) else { return }
         var bytes = CEBytes(data: nil, size: 0)

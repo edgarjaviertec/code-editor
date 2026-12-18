@@ -275,6 +275,13 @@ int main(void)
         CHECK(ce_convert_indentation(engine, doc, 0) == CE_OK);
         CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 2 && line.data[0] == '\t');
         CHECK(ce_indentation(engine, doc, NULL) == CE_INVALID_ARGUMENT);
+        {
+            CEDocumentInfo info = {0};
+            CHECK(ce_document_info(engine, doc, &info) == CE_OK);
+            CHECK(info.bom == 0 && info.crlf == 0 && info.language.size == 0);
+            CHECK(ce_document_info(engine, doc, NULL) == CE_INVALID_ARGUMENT);
+            CHECK(ce_document_info(engine, 12345, &info) == CE_NOT_FOUND);
+        }
         CHECK(ce_set_indentation(engine, 12345, indentation) == CE_NOT_FOUND);
         CHECK(ce_close(engine, doc, 1) == CE_OK);
     }

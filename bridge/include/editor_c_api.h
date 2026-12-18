@@ -106,6 +106,10 @@ int ce_close(CEEngine *engine, CEDocument id, int discard);
 int ce_modified(const CEEngine *engine, CEDocument id, int *out);
 /* Prestada; vacía si el documento no tiene archivo. */
 int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
+/* Cómo se guarda el documento y su lenguaje de resaltado, por la extensión de su ruta:
+   "" (texto plano), "c" o "cpp". «language» es una vista estática, válida siempre. */
+typedef struct { int bom; int crlf; CEBytes language; } CEDocumentInfo;
+int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out);
 /* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
 int ce_error_message(const CEEngine *engine, CEBytes *out);
 /* E/S en tres pasos: preparar y terminar en el hilo del motor; ejecutar en

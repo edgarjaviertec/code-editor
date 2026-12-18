@@ -132,6 +132,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.title = url?.lastPathComponent ?? "Sin título"
         window.isDocumentEdited = (try? engine.isModified(id)) ?? false
         (window.initialFirstResponder as? CodeCanvasView)?.needsDisplay = true
+        // Guardar con otro nombre puede cambiar el lenguaje.
+        (window.initialFirstResponder as? CodeCanvasView)?.onStateChanged()
         updateDocumentLists()
     }
 
@@ -255,7 +257,21 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let palette = FilePalette(canvas: canvas)
         palette.openFile = { [weak self] url in self?.files.open([url]) }
         palette.addFolder = { [weak self] in self?.addFolder() }
-        let split = EditorSplit(page: EditorPage(scroll: scroll, find: find, palette: palette))
+        let status = StatusBar()
+        status.onZoomClicked = { [weak canvas] in canvas?.resetZoom(nil) }
+        status.onIndentationClicked = { [weak canvas] item in
+            // Las acciones del menú van al lienzo, que ha de tener el foco.
+            canvas?.window?.makeFirstResponder(canvas)
+            // La pieza queda al borde inferior: el menú sale hacia arriba, pegado a la barra y a su derecha.
+            let menu = makeIndentationMenu()
+            let left = max(-item.convert(item.bounds.origin, to: nil).x, item.bounds.width - menu.size.width)
+            menu.popUp(positioning: nil, at: NSPoint(x: left, y: item.bounds.height + menu.size.height), in: item)
+        }
+        canvas.onStateChanged = { [weak canvas, weak status] in
+            if let canvas = canvas { status?.apply(canvas.statusState()) }
+        }
+        status.apply(canvas.statusState())
+        let split = EditorSplit(page: EditorPage(scroll: scroll, find: find, palette: palette, status: status))
         split.sidebar.openFile = { [weak self] url in self?.files.open([url]) }
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
@@ -347,17 +363,23 @@ private final class EditorPage: NSView {
     let find: FindBar
     let palette: FilePalette
 
-    init(scroll: NSScrollView, find: FindBar, palette: FilePalette) {
+    init(scroll: NSScrollView, find: FindBar, palette: FilePalette, status: StatusBar) {
         self.find = find
         self.palette = palette
         super.init(frame: scroll.frame)
         let body = EditorBody(scroll: scroll, find: find)
         body.translatesAutoresizingMaskIntoConstraints = false
         addSubview(body)
+        status.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(status)
         // Con restricciones, AppKit reacomoda el texto cuando aparece o se va la barra de pestañas.
         NSLayoutConstraint.activate([
             body.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
-            body.bottomAnchor.constraint(equalTo: bottomAnchor),
+            body.bottomAnchor.constraint(equalTo: status.topAnchor),
+            status.bottomAnchor.constraint(equalTo: bottomAnchor),
+            status.leadingAnchor.constraint(equalTo: leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: trailingAnchor),
+            status.heightAnchor.constraint(equalToConstant: StatusBar.height),
             body.leadingAnchor.constraint(equalTo: leadingAnchor),
             body.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])

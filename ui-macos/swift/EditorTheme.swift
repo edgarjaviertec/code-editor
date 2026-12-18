@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Reion Wong <reionwong@gmail.com>
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Adaptado de syntaxtheme.cpp y colors.cpp de text-editor de Cutefish.
+
+import AppKit
+
+/// Los colores del texto: One Light y One Dark, como los define su autor.
+/// Los mismos valores y el mismo reparto de estilos que el cliente de Cutefish.
+struct EditorTheme {
+    let background: NSColor
+    let text: NSColor
+    /// Los números de línea que no son el de la línea actual.
+    let gutterText: NSColor
+    /// Un color por estilo semántico del motor; el cero es el texto.
+    let styles: [NSColor]
+
+    private static func color(_ rgb: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    private init(background: UInt32, text: UInt32, comment: UInt32, keyword: UInt32, type: UInt32,
+                 constant: UInt32, string: UInt32, function: UInt32, preprocessor: UInt32, gutterAlpha: CGFloat) {
+        self.background = EditorTheme.color(background)
+        self.text = EditorTheme.color(text)
+        gutterText = self.text.withAlphaComponent(gutterAlpha)
+        let colors = [text, keyword, type, constant, string, type, constant, comment, preprocessor, function]
+        // Escape usa el tipo y Number la constante, como en text-editor.
+        styles = colors.map { EditorTheme.color($0) }
+    }
+
+    static let light = EditorTheme(background: 0xFFFFFF, text: 0x323238, comment: 0xA0A1A7, keyword: 0xA626A4,
+                                   type: 0x0184BC, constant: 0x986801, string: 0x50A14F, function: 0x4078F2,
+                                   preprocessor: 0xC18401, gutterAlpha: 0.4)
+    static let dark = EditorTheme(background: 0x232325, text: 0xE6E6E6, comment: 0x7F848E, keyword: 0xC678DD,
+                                  type: 0x56B6C2, constant: 0xD19A66, string: 0x98C379, function: 0x61AFEF,
+                                  preprocessor: 0xE5C07B, gutterAlpha: 0.35)
+
+    static func current(dark: Bool) -> EditorTheme { dark ? .dark : .light }
+}
