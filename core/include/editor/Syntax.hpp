@@ -36,7 +36,7 @@ public:
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
     void setLanguage(std::string_view id);
-    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp", "html", "css", "js" o "json".
+    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp", "html", "css", "js", "json" o "php".
     std::string_view language() const;
     /// Número de líneas completas sustituidas desde firstLine, incluida la línea donde se edita.
     void invalidate(int firstLine, int removed, int added);
@@ -46,16 +46,16 @@ public:
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
 
 private:
-    enum class Language { Plain, C, Cpp, Html, Css, Js, Json };
+    enum class Language { Plain, C, Cpp, Html, Css, Js, Json, Php };
 
     /// Cómo se lee el texto: cada modo interpreta su propio subestado, que es lo que una línea deja
     /// abierto para la siguiente (un comentario, una cadena o una etiqueta). El modo viaja en el
     /// estado para que un lenguaje pueda incrustar a otro sin cambiar el resto del motor.
-    enum class Mode : std::uint8_t { Code, Markup, Css, Js, Json, Unknown };
+    enum class Mode : std::uint8_t { Code, Markup, Css, Js, Json, Php, Unknown };
     struct State {
         Mode mode = Mode::Code;
         std::uint8_t sub = 0;
-        /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos; en JavaScript, la de llaves de cada ${ } abierto.
+        /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos; en JavaScript, la de llaves de cada ${ } abierto; en PHP, el hash de la etiqueta de un heredoc.
         std::uint32_t data = 0;
         /// Subestado del lenguaje incrustado, cuando el modo contiene a otro (JavaScript o CSS dentro de HTML).
         std::uint8_t inner = 0;
@@ -78,6 +78,11 @@ private:
     };
     /// El lenguaje de un bloque incrustado, en los bits `MarkupKindMask`.
     enum EmbeddedKind : std::uint8_t { EmbedNone, EmbedJs, EmbedCss, EmbedJson, EmbedRaw };
+    /// Subestado del modo Php: dónde está el texto. Fuera de <?php … ?> es texto sin más; dentro, código, y
+    /// los comentarios de bloque, las cadenas y los heredoc siguen en la línea siguiente.
+    enum PhpSub : std::uint8_t {
+        PhpOutside, PhpCode, PhpBlockComment, PhpSingleQuote, PhpDoubleQuote, PhpHeredoc, PhpNowdoc,
+    };
     /// Subestado del modo Js: los tres primeros bits son lo que queda abierto y los tres siguientes, cuántas
     /// interpolaciones ${ } hay abiertas dentro de plantillas (hasta 7).
     enum JsSub : std::uint8_t {
@@ -112,6 +117,7 @@ private:
     State highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightJson(std::string_view text, std::vector<SyntaxSpan> *spans) const;
+    State highlightPhp(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     void updateStates(const TextBuffer &buffer, int line);
 
     Language m_language = Language::Plain;

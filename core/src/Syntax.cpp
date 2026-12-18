@@ -165,6 +165,73 @@ std::uint8_t scriptKindOf(std::string_view type)
     return 4;
 }
 
+/// PHP no distingue mayúsculas en sus palabras clave: «IF» y «if» son lo mismo.
+const Words &phpKeywords()
+{
+    static const auto set = words(
+        "abstract and array as break callable case catch class clone const continue declare default die do echo else "
+        "elseif empty enddeclare endfor endforeach endif endswitch endwhile enum eval exit extends final finally fn for "
+        "foreach function global goto if implements include include_once instanceof insteadof interface isset list match "
+        "namespace new or print private protected public readonly require require_once return static switch throw trait "
+        "try unset use var while xor yield");
+    return set;
+}
+
+const Words &phpTypes()
+{
+    static const auto set = words("int float string bool mixed void never object iterable self parent");
+    return set;
+}
+
+/// Tras estas palabras sigue el nombre de una clase.
+const Words &phpClassKeywords()
+{
+    static const auto set = words("new extends implements instanceof class interface trait enum");
+    return set;
+}
+
+bool phpIdentStart(char c)
+{
+    return letter(c) || static_cast<unsigned char>(c) >= 0x80;
+}
+
+bool phpIdentChar(char c)
+{
+    return phpIdentStart(c) || digit(c);
+}
+
+std::string lowerCase(std::string_view word)
+{
+    std::string result(word);
+    for (auto &c : result) {
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c + 'a' - 'A');
+    }
+    return result;
+}
+
+/// Un nombre en mayúsculas, como ABSPATH, WP_DEBUG o __LINE__, es una constante.
+bool phpConstantName(std::string_view word)
+{
+    int letters = 0;
+    for (const char c : word) {
+        if (c >= 'A' && c <= 'Z')
+            ++letters;
+        else if (c != '_' && !digit(c))
+            return false;
+    }
+    return letters > 0 && word.size() >= 2 && !digit(word.front());
+}
+
+/// La etiqueta de un heredoc viaja en el estado como un hash, porque el estado cabe en pocos bytes.
+std::uint32_t labelHash(std::string_view label)
+{
+    std::uint32_t hash = 2166136261u;
+    for (const char c : label)
+        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    return hash;
+}
+
 bool cssIdentStart(char c)
 {
     return letter(c) || c == '-' || static_cast<unsigned char>(c) >= 0x80;
@@ -235,7 +302,9 @@ std::string_view Syntax::languageForExtension(std::string_view extension)
         return "css";
     if (extension == ".js" || extension == ".mjs" || extension == ".cjs" || extension == ".jsx")
         return "js";
-    return extension == ".json" ? "json" : "";
+    if (extension == ".json")
+        return "json";
+    return extension == ".php" ? "php" : "";
 }
 
 void Syntax::setLanguage(std::string_view id)
@@ -246,6 +315,7 @@ void Syntax::setLanguage(std::string_view id)
                               : id == "css"  ? Language::Css
                               : id == "js"   ? Language::Js
                               : id == "json" ? Language::Json
+                              : id == "php"  ? Language::Php
                                              : Language::Plain;
     if (language == m_language)
         return;
@@ -262,6 +332,7 @@ std::string_view Syntax::language() const
     case Language::Css: return "css";
     case Language::Js: return "js";
     case Language::Json: return "json";
+    case Language::Php: return "php";
     case Language::Plain: break;
     }
     return "";
@@ -272,7 +343,8 @@ Syntax::State Syntax::initialState() const
     return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css  ? Mode::Css
                                                        : m_language == Language::Js ? Mode::Js
                                                        : m_language == Language::Json ? Mode::Json
-                                                                                      : Mode::Code,
+                                                       : m_language == Language::Php ? Mode::Php
+                                                                                     : Mode::Code,
             0, 0};
 }
 
@@ -283,6 +355,7 @@ Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vect
     case Mode::Css: return highlightCss(text, incoming, spans);
     case Mode::Js: return highlightJs(text, incoming, spans);
     case Mode::Json: return highlightJson(text, spans);
+    case Mode::Php: return highlightPhp(text, incoming, spans);
     case Mode::Code:
     case Mode::Unknown: break;
     }
@@ -1105,6 +1178,259 @@ Syntax::State Syntax::highlightJson(std::string_view text, std::vector<SyntaxSpa
         }
     }
     return {Mode::Json, 0, 0};
+}
+
+/// PHP por líneas. Fuera de <?php … ?> el texto no se resalta (16.7 lo leerá como HTML). Dentro, deja abierto
+/// para la siguiente línea un comentario de bloque, una cadena o un heredoc; de este último se guarda un hash de
+/// su etiqueta para reconocer la línea que lo cierra. Un «?>» cierra el bloque PHP incluso dentro de un
+/// comentario de línea, pero no dentro de una cadena.
+Syntax::State Syntax::highlightPhp(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    std::uint8_t sub = incoming.mode == Mode::Php ? incoming.sub : std::uint8_t{PhpOutside};
+    std::uint32_t data = incoming.mode == Mode::Php ? incoming.data : 0;
+    const auto size = text.size();
+    const auto result = [&] { return State{Mode::Php, sub, data}; };
+    const auto skipSpace = [&](std::size_t i) {
+        while (i < size && asciiSpace(text[i]))
+            ++i;
+        return i;
+    };
+    // Entre comillas simples solo \' y \\ son escapes. Devuelve false si la cadena sigue en la línea siguiente.
+    const auto scanSingle = [&](std::size_t start, std::size_t &i) {
+        while (i < size) {
+            if (text[i] == '\'') {
+                add(spans, start, ++i, SyntaxStyle::String);
+                return true;
+            }
+            if (text[i] == '\\' && i + 1 < size && (text[i + 1] == '\'' || text[i + 1] == '\\')) {
+                add(spans, start, i, SyntaxStyle::String);
+                add(spans, i, i + 2, SyntaxStyle::Escape);
+                i += 2;
+                start = i;
+            } else {
+                i = next(text, i);
+            }
+        }
+        add(spans, start, i, SyntaxStyle::String);
+        return false;
+    };
+    // Entre comillas dobles y en un heredoc hay escapes y variables. `closer` es la comilla que la cierra;
+    // un heredoc no tiene (0) y llega siempre al final de la línea.
+    const auto scanInterpolated = [&](std::size_t start, std::size_t &i, char closer) {
+        while (i < size) {
+            const char c = text[i];
+            if (closer != '\0' && c == closer) {
+                add(spans, start, ++i, SyntaxStyle::String);
+                return true;
+            }
+            if (c == '\\') {
+                add(spans, start, i, SyntaxStyle::String);
+                const auto escape = i++;
+                if (i < size)
+                    i = next(text, i);
+                add(spans, escape, i, SyntaxStyle::Escape);
+                start = i;
+            } else if (c == '$' && i + 1 < size && phpIdentStart(text[i + 1])) {
+                add(spans, start, i, SyntaxStyle::String);
+                const auto variable = i++;
+                while (i < size && phpIdentChar(text[i]))
+                    ++i;
+                add(spans, variable, i, SyntaxStyle::Variable);
+                start = i;
+            } else {
+                i = next(text, i);
+            }
+        }
+        add(spans, start, i, SyntaxStyle::String);
+        return false;
+    };
+
+    std::size_t i = 0;
+    while (i < size) {
+        const auto kind = static_cast<std::uint8_t>(sub);
+        if (kind == PhpOutside) {
+            // La apertura: <?php seguido de espacio o fin de línea, o <?=.
+            std::size_t found = text.npos, length = 0;
+            for (auto at = text.find("<?", i); at != text.npos; at = text.find("<?", at + 2)) {
+                if (text.substr(at, 3) == "<?=") {
+                    found = at;
+                    length = 3;
+                    break;
+                }
+                if (at + 5 <= size && equalsNoCase(text.substr(at + 2, 3), "php") && (at + 5 == size || asciiSpace(text[at + 5]))) {
+                    found = at;
+                    length = 5;
+                    break;
+                }
+            }
+            if (found == text.npos)
+                return result();
+            add(spans, found, found + length, SyntaxStyle::Preprocessor);
+            i = found + length;
+            sub = PhpCode;
+            continue;
+        }
+        if (kind == PhpBlockComment) {
+            const auto close = text.find("*/", i);
+            if (close == text.npos) {
+                add(spans, i, size, SyntaxStyle::Comment);
+                return result();
+            }
+            add(spans, i, close + 2, SyntaxStyle::Comment);
+            i = close + 2;
+            sub = PhpCode;
+            continue;
+        }
+        if (kind == PhpSingleQuote) {
+            if (!scanSingle(i, i))
+                return result();
+            sub = PhpCode;
+            continue;
+        }
+        if (kind == PhpDoubleQuote) {
+            if (!scanInterpolated(i, i, '"'))
+                return result();
+            sub = PhpCode;
+            continue;
+        }
+        if (kind == PhpHeredoc || kind == PhpNowdoc) {
+            if (i == 0) {
+                // La línea que cierra: sangría opcional y la etiqueta, y lo que siga ya es código.
+                const auto begin = skipSpace(0);
+                auto end = begin;
+                while (end < size && phpIdentChar(text[end]))
+                    ++end;
+                if (end > begin && labelHash(text.substr(begin, end - begin)) == data) {
+                    add(spans, begin, end, SyntaxStyle::Preprocessor);
+                    i = end;
+                    sub = PhpCode;
+                    data = 0;
+                    continue;
+                }
+            }
+            if (kind == PhpNowdoc)
+                add(spans, 0, size, SyntaxStyle::String);
+            else
+                scanInterpolated(0, i, '\0');
+            return result();
+        }
+
+        const char c = text[i];
+        const auto start = i;
+        if (asciiSpace(c)) {
+            ++i;
+        } else if (c == '?' && i + 1 < size && text[i + 1] == '>') {
+            add(spans, i, i + 2, SyntaxStyle::Preprocessor);
+            i += 2;
+            sub = PhpOutside;
+        } else if (text.substr(i, 2) == "//" || (c == '#' && text.substr(i, 2) != "#[")) {
+            // Un comentario de línea acaba en el salto de línea o en un ?>, lo primero que llegue.
+            const auto close = text.find("?>", i);
+            const auto stop = close == text.npos ? size : close;
+            add(spans, i, stop, SyntaxStyle::Comment);
+            i = stop;
+        } else if (text.substr(i, 2) == "/*") {
+            const auto close = text.find("*/", i + 2);
+            if (close == text.npos) {
+                add(spans, i, size, SyntaxStyle::Comment);
+                sub = PhpBlockComment;
+                return result();
+            }
+            add(spans, i, close + 2, SyntaxStyle::Comment);
+            i = close + 2;
+        } else if (c == '\'') {
+            ++i;
+            if (!scanSingle(start, i)) {
+                sub = PhpSingleQuote;
+                return result();
+            }
+        } else if (c == '"') {
+            ++i;
+            if (!scanInterpolated(start, i, '"')) {
+                sub = PhpDoubleQuote;
+                return result();
+            }
+        } else if (text.substr(i, 3) == "<<<") {
+            // <<<ETIQUETA, <<<"ETIQUETA" (heredoc) o <<<'ETIQUETA' (nowdoc), y nada más en la línea.
+            auto at = skipSpace(i + 3);
+            const char quote = at < size && (text[at] == '"' || text[at] == '\'') ? text[at++] : '\0';
+            const auto label = at;
+            while (at < size && phpIdentChar(text[at]))
+                ++at;
+            const auto labelEnd = at;
+            if (quote != '\0' && at < size && text[at] == quote)
+                ++at;
+            else if (quote != '\0')
+                at = size + 1;
+            if (labelEnd > label && at <= size && skipSpace(at) == size) {
+                add(spans, i, at, SyntaxStyle::Preprocessor);
+                data = labelHash(text.substr(label, labelEnd - label));
+                sub = quote == '\'' ? PhpNowdoc : PhpHeredoc;
+                return result();
+            }
+            ++i;
+        } else if (digit(c) || (c == '.' && i + 1 < size && digit(text[i + 1]))) {
+            i = numberEnd(text, i, false);
+            add(spans, start, i, SyntaxStyle::Number);
+        } else if (c == '$') {
+            auto at = i + 1;
+            while (at < size && text[at] == '$')
+                ++at;
+            if (at < size && phpIdentStart(text[at])) {
+                while (at < size && phpIdentChar(text[at]))
+                    ++at;
+                add(spans, start, at, SyntaxStyle::Variable);
+                i = at;
+            } else {
+                ++i;
+            }
+        } else if (phpIdentStart(c)) {
+            while (i < size && phpIdentChar(text[i]))
+                ++i;
+            if (!spans)
+                continue;
+            const auto word = text.substr(start, i - start);
+            const auto after = skipSpace(i);
+            const char following = after < size ? text[after] : '\0';
+            auto before = start;
+            while (before > 0 && asciiSpace(text[before - 1]))
+                --before;
+            // Tras -> o :: es un miembro de un objeto o una clase: «$a->list()» no es la palabra list.
+            const bool member = before >= 2
+                && ((text[before - 1] == '>' && text[before - 2] == '-') || (text[before - 1] == ':' && text[before - 2] == ':'));
+            if (member) {
+                if (following == '(')
+                    add(spans, start, i, SyntaxStyle::Function);
+                else if (phpConstantName(word))
+                    add(spans, start, i, SyntaxStyle::Constant);
+                continue;
+            }
+            const auto lower = lowerCase(word);
+            if (phpKeywords().contains(lower)) {
+                add(spans, start, i, SyntaxStyle::Keyword);
+            } else if (phpTypes().contains(lower)) {
+                add(spans, start, i, SyntaxStyle::Type);
+            } else if (lower == "true" || lower == "false" || lower == "null") {
+                add(spans, start, i, SyntaxStyle::Constant);
+            } else {
+                // La palabra anterior, para saber si esto es el nombre de una clase (new Foo, extends Bar).
+                auto previousEnd = before;
+                auto previousBegin = previousEnd;
+                while (previousBegin > 0 && phpIdentChar(text[previousBegin - 1]))
+                    --previousBegin;
+                const bool className = phpClassKeywords().contains(lowerCase(text.substr(previousBegin, previousEnd - previousBegin)));
+                if (className || text.substr(after, 2) == "::")
+                    add(spans, start, i, SyntaxStyle::Type);
+                else if (following == '(')
+                    add(spans, start, i, SyntaxStyle::Function);
+                else if (phpConstantName(word))
+                    add(spans, start, i, SyntaxStyle::Constant);
+            }
+        } else {
+            i = next(text, i);
+        }
+    }
+    return result();
 }
 
 void Syntax::updateStates(const TextBuffer &buffer, int line)

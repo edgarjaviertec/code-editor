@@ -748,7 +748,8 @@ void MainWindow::popUpLanguageMenu(ui::PointF position)
         return;
     m_indentationMenu = std::make_unique<ui::Menu>();
     const std::pair<const char *, const char *> languages[] = {{"", "Texto sin formato"}, {"c", "C"}, {"cpp", "C++"}, {"html", "HTML"}, {"css", "CSS"},
-                                                                           {"js", "JavaScript"}, {"json", "JSON"}};
+                                                                           {"js", "JavaScript"}, {"json", "JSON"},
+                                                                           {"php", "PHP"}};
     for (const auto &[id, name] : languages) {
         const std::string language = id;
         const std::size_t item = m_indentationMenu->addItem(
@@ -853,6 +854,7 @@ void MainWindow::updateStatus()
                      : language == "css"  ? "CSS"
                      : language == "js"   ? "JavaScript"
                      : language == "json" ? "JSON"
+                     : language == "php"  ? "PHP"
                                           : "Texto sin formato";
     switch (document->file().lineEnding) {
     case editor::LineEnding::Lf: state.lineEnding = "LF"; break;
