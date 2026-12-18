@@ -25,14 +25,26 @@ final class FileActions {
     func choose() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = true
         panel.begin { [weak self] response in
             if response == .OK { self?.open(panel.urls) }
         }
     }
 
+    /// Los archivos se abren en pestañas; las carpetas pasan a la barra lateral.
     func open(_ urls: [URL]) {
+        var folders: [URL] = []
+        var documents: [URL] = []
         for url in urls {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                folders.append(url)
+            } else {
+                documents.append(url)
+            }
+        }
+        window.addFolders(folders)
+        for url in documents {
             let blank = window.blankDocument()
             do {
                 let job = try engine.prepareOpen(url)

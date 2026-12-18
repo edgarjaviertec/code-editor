@@ -43,6 +43,7 @@ final class ProjectWorkspace {
     /// Las comparten las pestañas de la ventana.
     var isSidebarVisible = false
     var scrollOffset: CGFloat = 0
+    var sidebarWidth: CGFloat = 220
     var onChange: (() -> Void)?
 
     init() {

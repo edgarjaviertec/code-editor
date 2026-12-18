@@ -1,50 +1,61 @@
 import AppKit
 
+/// NSOutlineView identifica sus filas por referencia: hay un objeto por nodo.
+private final class Item {
+    var row: ProjectRow
+    var children: [Item] = []
+
+    init(_ row: ProjectRow) {
+        self.row = row
+    }
+}
+
 /// Árbol de carpetas de la ventana. Cada pestaña tiene su vista del mismo proyecto.
-final class ProjectSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     var openFile: ((URL) -> Void)?
+    /// El divisor que la contiene la pliega o la despliega.
+    var onVisibility: ((Bool) -> Void)?
     var project: ProjectWorkspace? {
         didSet { refreshRows() }
     }
-    let table = NSTableView()
+    let outline = NSOutlineView()
     private let scroll = NSScrollView()
-    private let add = NSButton(title: "Agregar carpeta…", target: nil, action: nil)
+    private var items: [UInt64: Item] = [:]
+    private var roots: [Item] = []
     private var restoring = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityIdentifier("editor:sidebar")
-        add.target = self
-        add.action = #selector(addAction)
-        add.bezelStyle = .rounded
-        add.refusesFirstResponder = true
+        // Las carpetas se pueden soltar también sobre la barra.
+        registerForDraggedTypes([.fileURL])
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
         column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        table.headerView = nil
-        table.rowHeight = 22
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        outline.headerView = nil
+        outline.style = .sourceList
+        outline.indentationPerLevel = 12
         // El foco se queda en el texto al usar el árbol.
-        table.refusesFirstResponder = true
-        table.backgroundColor = .clear
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.action = #selector(clickAction)
+        outline.refusesFirstResponder = true
+        outline.dataSource = self
+        outline.delegate = self
+        outline.target = self
+        outline.action = #selector(clickAction)
         let menu = NSMenu()
         menu.delegate = self
-        table.menu = menu
+        outline.menu = menu
 
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
+        scroll.documentView = outline
         scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
-        addSubview(add)
     }
 
     required init?(coder: NSCoder) { fatalError("La barra se crea solo desde código") }
@@ -53,24 +64,12 @@ final class ProjectSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         NotificationCenter.default.removeObserver(self)
     }
 
-    // Fondo y borde propios para que no se confunda con el editor.
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        bounds.fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill(using: .sourceOver)
-    }
-
     override func layout() {
         super.layout()
-        let button = add.fittingSize.height
-        add.frame = NSRect(x: 6, y: bounds.height - button - 6, width: max(0, bounds.width - 12), height: button)
-        scroll.frame = NSRect(x: 0, y: 0, width: max(0, bounds.width - 1), height: max(0, bounds.height - button - 12))
-        table.sizeLastColumnToFit()
-    }
-
-    @objc private func addAction() {
-        addFolder()
+        // La barra llega hasta arriba: el árbol empieza bajo los botones de la ventana.
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width,
+                              height: max(0, bounds.height - safeAreaInsets.top))
+        outline.sizeLastColumnToFit()
     }
 
     func addFolder() {
@@ -80,17 +79,35 @@ final class ProjectSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
-        panel.begin { response in
-            guard response == .OK else { return }
-            project.isSidebarVisible = true
-            for url in panel.urls {
-                do {
-                    try project.addRoot(url)
-                } catch {
-                    NSAlert(error: error).runModal()
-                }
+        panel.begin { [weak self] response in
+            if response == .OK { self?.add(panel.urls, to: project) }
+        }
+    }
+
+    func add(_ folders: [URL], to project: ProjectWorkspace) {
+        project.isSidebarVisible = true
+        for url in folders {
+            do {
+                try project.addRoot(url)
+            } catch {
+                NSAlert(error: error).runModal()
             }
         }
+    }
+
+    private func dropped(_ info: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropped(sender).isEmpty ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = dropped(sender)
+        urls.forEach { openFile?($0) }
+        return !urls.isEmpty
     }
 
     func activate(_ node: UInt64) {
@@ -98,49 +115,128 @@ final class ProjectSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     }
 
     func refreshRows() {
-        let visible = project?.isSidebarVisible == true
-        if isHidden == visible {
-            isHidden = !visible
-            superview?.needsLayout = true
-        }
+        onVisibility?(project?.isSidebarVisible == true)
         restoring = true
-        table.reloadData()
+        rebuild()
+        outline.reloadData()
+        expand(roots)
         if let project = project {
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: project.scrollOffset))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: project.scrollOffset - scroll.contentInsets.top))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         restoring = false
     }
 
-    @objc private func scrolled() {
-        if !restoring { project?.scrollOffset = scroll.contentView.bounds.origin.y }
+    /// El modelo da las filas visibles en orden, con su profundidad.
+    private func rebuild() {
+        var kept: [UInt64: Item] = [:]
+        var parents: [Item] = []
+        roots = []
+        for row in project?.rows ?? [] {
+            let item = items[row.id] ?? Item(row)
+            item.row = row
+            item.children = []
+            kept[row.id] = item
+            parents.removeLast(max(0, parents.count - row.depth))
+            if let parent = parents.last { parent.children.append(item) } else { roots.append(item) }
+            parents.append(item)
+        }
+        items = kept
     }
 
-    private func row(_ index: Int) -> ProjectRow? {
-        guard let rows = project?.rows, rows.indices.contains(index) else { return nil }
-        return rows[index]
+    private func expand(_ list: [Item]) {
+        for item in list where item.row.directory {
+            if item.row.expanded {
+                outline.expandItem(item)
+                expand(item.children)
+            } else {
+                outline.collapseItem(item)
+            }
+        }
+    }
+
+    @objc private func scrolled() {
+        if !restoring {
+            project?.scrollOffset = scroll.contentView.bounds.origin.y + scroll.contentInsets.top
+        }
+    }
+
+    private var clicked: ProjectRow? {
+        (outline.item(atRow: outline.clickedRow) as? Item)?.row
     }
 
     @objc private func clickAction() {
-        if let row = row(table.clickedRow) { activate(row.id) }
+        if let row = clicked { activate(row.id) }
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        project?.rows.count ?? 0
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        (item as? Item)?.children.count ?? roots.count
     }
 
-    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row index: Int) -> NSView? {
-        guard let row = row(index) else { return nil }
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        (item as? Item)?.children[index] ?? roots[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? Item)?.row.directory == true
+    }
+
+    // El triángulo pide el cambio al modelo, que es quien expande después de leer.
+    func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        forward(item)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
+        forward(item)
+    }
+
+    private func forward(_ item: Any) -> Bool {
+        if restoring { return true }
+        // Más tarde: recargar el árbol desde su propio delegado no es seguro.
+        if let id = (item as? Item)?.row.id {
+            DispatchQueue.main.async { [weak self] in self?.activate(id) }
+        }
+        return false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
+        guard let row = (item as? Item)?.row else { return nil }
         let identifier = NSUserInterfaceItemIdentifier("row")
-        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? ProjectCell ?? ProjectCell()
+        let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+            ?? makeCell(identifier)
+        cell.textField?.stringValue = row.name + (row.error.isEmpty ? "" : "  ⚠︎")
+        cell.imageView?.image = NSImage(systemSymbolName: row.directory ? "folder" : "doc.text",
+                                        accessibilityDescription: row.directory ? "Carpeta" : "Archivo")
+        cell.toolTip = row.error.isEmpty ? row.url.path : row.error
+        return cell
+    }
+
+    private func makeCell(_ identifier: NSUserInterfaceItemIdentifier) -> NSTableCellView {
+        let cell = NSTableCellView()
         cell.identifier = identifier
-        cell.show(row)
+        let image = NSImageView()
+        let text = NSTextField(labelWithString: "")
+        text.lineBreakMode = .byTruncatingMiddle
+        for view in [image, text] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(view)
+        }
+        cell.imageView = image
+        cell.textField = text
+        NSLayoutConstraint.activate([
+            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: 18),
+            text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
+            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
         return cell
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let row = row(table.clickedRow), row.directory else { return }
+        guard let row = clicked, row.directory else { return }
         func add(_ title: String, _ action: Selector) {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
@@ -156,33 +252,5 @@ final class ProjectSidebar: NSView, NSTableViewDataSource, NSTableViewDelegate, 
 
     @objc private func removeAction(_ sender: NSMenuItem) {
         if let node = sender.representedObject as? UInt64 { project?.removeRoot(node) }
-    }
-}
-
-private final class ProjectCell: NSView {
-    private let label = NSTextField(labelWithString: "")
-    private var indent: CGFloat = 0
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        label.lineBreakMode = .byTruncatingMiddle
-        addSubview(label)
-    }
-
-    required init?(coder: NSCoder) { fatalError("La fila se crea solo desde código") }
-
-    func show(_ row: ProjectRow) {
-        indent = CGFloat(row.depth) * 14
-        let marker = !row.directory ? "   " : row.expanded ? "▾ " : "▸ "
-        label.stringValue = marker + row.name + (row.error.isEmpty ? "" : "  ⚠︎")
-        toolTip = row.error.isEmpty ? row.url.path : row.error
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let height = label.fittingSize.height
-        label.frame = NSRect(x: 4 + indent, y: (bounds.height - height) / 2,
-                             width: max(0, bounds.width - 8 - indent), height: height)
     }
 }

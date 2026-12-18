@@ -164,12 +164,12 @@ final class MainWindow: NSObject, NSWindowDelegate {
         for id in windows.keys { bindSidebar(id) }
     }
 
-    private func page(of id: UInt64) -> EditorPage? {
-        windows[id]?.contentView as? EditorPage
+    private func split(of id: UInt64) -> EditorSplit? {
+        windows[id]?.contentViewController as? EditorSplit
     }
 
     private func bindSidebar(_ id: UInt64) {
-        guard let logical = engine.tabOwner(id), let page = page(of: id) else { return }
+        guard let logical = engine.tabOwner(id), let split = split(of: id) else { return }
         let project: ProjectWorkspace
         if let existing = projects[logical] {
             project = existing
@@ -178,36 +178,44 @@ final class MainWindow: NSObject, NSWindowDelegate {
             project.onChange = { [weak self, weak project] in
                 guard let self = self else { return }
                 for id in self.windows.keys {
-                    if let sidebar = self.page(of: id)?.sidebar, sidebar.project === project {
+                    if let sidebar = self.split(of: id)?.sidebar, sidebar.project === project {
                         sidebar.refreshRows()
                     }
                 }
             }
             projects[logical] = project
         }
-        page.sidebar.project = project
+        split.sidebar.project = project
+    }
+
+    /// Las carpetas abiertas o soltadas van al proyecto de la ventana actual.
+    func addFolders(_ urls: [URL]) {
+        guard !urls.isEmpty, let id = currentDocument, let sidebar = split(of: id)?.sidebar,
+              let project = sidebar.project else { return }
+        sidebar.add(urls, to: project)
     }
 
     func addFolder() {
         guard let id = currentDocument else { return }
-        page(of: id)?.sidebar.addFolder()
+        split(of: id)?.sidebar.addFolder()
     }
 
     func toggleSidebar() {
-        guard let id = currentDocument, let project = page(of: id)?.sidebar.project else { return }
+        guard let id = currentDocument, let project = split(of: id)?.sidebar.project else { return }
         project.isSidebarVisible.toggle()
         project.onChange?()
     }
 
     func openFind() {
-        guard let id = currentDocument, let page = page(of: id) else { return }
+        guard let id = currentDocument, let page = split(of: id)?.page else { return }
         page.find.open()
     }
 
     private func makeWindow(for id: UInt64) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            // El contenido llega bajo la barra de título para que la lateral ocupe toda la altura.
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false)
         // La propiedad es de esta clase, no de AppKit al cerrar.
@@ -223,10 +231,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
         scroll.documentView = canvas
         let find = FindBar(engine: engine, document: id, canvas: canvas)
-        let sidebar = ProjectSidebar(frame: .zero)
-        sidebar.isHidden = true
-        sidebar.openFile = { [weak self] url in self?.files.open([url]) }
-        window.contentView = EditorPage(scroll: scroll, find: find, sidebar: sidebar)
+        let split = EditorSplit(page: EditorPage(scroll: scroll, find: find))
+        split.sidebar.openFile = { [weak self] url in self?.files.open([url]) }
+        window.contentViewController = split
+        // Asignar el controlador ajusta la ventana a su vista.
+        window.setContentSize(NSSize(width: 640, height: 400))
         window.contentMinSize = NSSize(width: 430, height: 200)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
@@ -259,32 +268,92 @@ final class MainWindow: NSObject, NSWindowDelegate {
     }
 }
 
+/// La barra lateral del sistema junto al editor: material, divisor y plegado son de AppKit.
+private final class EditorSplit: NSSplitViewController {
+    let page: EditorPage
+    let sidebar = ProjectSidebar(frame: NSRect(x: 0, y: 0, width: 220, height: 400))
+    private var side: NSSplitViewItem!
+    private var applying = false
+
+    init(page: EditorPage) {
+        self.page = page
+        super.init(nibName: nil, bundle: nil)
+        let sidebarController = NSViewController()
+        sidebarController.view = sidebar
+        let pageController = NSViewController()
+        pageController.view = page
+        side = NSSplitViewItem(sidebarWithViewController: sidebarController)
+        side.minimumThickness = 150
+        side.maximumThickness = 400
+        side.canCollapse = true
+        side.isCollapsed = true
+        let content = NSSplitViewItem(viewController: pageController)
+        content.minimumThickness = 220
+        addSplitViewItem(side)
+        addSplitViewItem(content)
+        sidebar.onVisibility = { [weak self] visible in self?.show(visible) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("El divisor se crea solo desde código") }
+
+    private func show(_ visible: Bool) {
+        applying = true
+        side.isCollapsed = !visible
+        // El ancho es del proyecto: igual en todas las pestañas de la ventana.
+        if visible, let width = sidebar.project?.sidebarWidth, splitView.bounds.width > 0 {
+            splitView.setPosition(width, ofDividerAt: 0)
+        }
+        applying = false
+    }
+
+    // Arrastrar el divisor también cambia el ancho y puede plegar la barra.
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        guard !applying, let project = sidebar.project, view.window?.isKeyWindow == true else { return }
+        project.isSidebarVisible = !side.isCollapsed
+        if !side.isCollapsed { project.sidebarWidth = sidebar.frame.width }
+    }
+}
+
 private final class EditorPage: NSView {
     let find: FindBar
-    let sidebar: ProjectSidebar
-    private let scroll: NSScrollView
 
-    init(scroll: NSScrollView, find: FindBar, sidebar: ProjectSidebar) {
+    init(scroll: NSScrollView, find: FindBar) {
+        self.find = find
+        super.init(frame: scroll.frame)
+        let body = EditorBody(scroll: scroll, find: find)
+        body.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(body)
+        // Con restricciones, AppKit reacomoda el texto cuando aparece o se va la barra de pestañas.
+        NSLayoutConstraint.activate([
+            body.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            body.bottomAnchor.constraint(equalTo: bottomAnchor),
+            body.leadingAnchor.constraint(equalTo: leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
+}
+
+private final class EditorBody: NSView {
+    private let scroll: NSScrollView
+    private let find: FindBar
+
+    init(scroll: NSScrollView, find: FindBar) {
         self.scroll = scroll
         self.find = find
-        self.sidebar = sidebar
         super.init(frame: scroll.frame)
         addSubview(scroll)
         addSubview(find)
-        addSubview(sidebar)
     }
 
     required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
 
     override func layout() {
         super.layout()
-        // En ventanas estrechas la barra cede sitio al texto.
-        let side = sidebar.isHidden ? 0 : min(220, (bounds.width * 0.4).rounded(.down))
-        let width = max(0, bounds.width - side)
         let height = find.isHidden ? 0 : find.fittingSize.height
-        sidebar.frame = NSRect(x: 0, y: 0, width: side, height: bounds.height)
-        sidebar.needsLayout = true
-        find.frame = NSRect(x: side, y: 0, width: width, height: height)
-        scroll.frame = NSRect(x: side, y: height, width: width, height: max(0, bounds.height - height))
+        find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+        scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
     }
 }

@@ -33,27 +33,31 @@ struct MacTextTests {
         let project = ProjectWorkspace()
         let sidebar = ProjectSidebar(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
         var opened: [String] = []
+        var visible = false
+        sidebar.onVisibility = { visible = $0 }
         sidebar.openFile = { opened.append($0.lastPathComponent.precomposedStringWithCanonicalMapping) }
         project.onChange = { sidebar.refreshRows() }
         sidebar.project = project
-        check(sidebar.isHidden, "la barra empieza oculta")
+        check(!visible, "la barra empieza oculta")
         project.isSidebarVisible = true
         try project.addRoot(folder.appendingPathComponent("A"))
         try project.addRoot(folder.appendingPathComponent("B"))
-        check(!sidebar.isHidden && sidebar.table.numberOfRows == 2, "dos raíces contraídas")
+        check(visible && sidebar.outline.numberOfRows == 2, "dos raíces contraídas")
         let a = project.rows[0].id, b = project.rows[1].id
         sidebar.activate(a)
         sidebar.activate(b)
         project.removeRoot(b)
         try project.addRoot(folder.appendingPathComponent("B"))
         check(wait { project.rows.count == 4 }, "llega A")
+        check(sidebar.outline.numberOfRows == 4, "el árbol nativo muestra las mismas filas")
         check(project.rows.map { $0.name.precomposedStringWithCanonicalMapping } == ["A", "sub", "ñ.txt", "B"],
               "la lectura retirada no alcanza a la B nueva")
         check(!project.rows[3].expanded, "B vuelve contraída")
         sidebar.activate(project.rows[2].id)
         check(opened == ["ñ.txt"], "el archivo se abre por su identificador")
-        sidebar.activate(a)
-        check(project.rows.count == 2, "contraer oculta los hijos")
+        // El triángulo del sistema pasa por el modelo.
+        sidebar.outline.collapseItem(sidebar.outline.item(atRow: 0))
+        check(wait { project.rows.count == 2 } && sidebar.outline.numberOfRows == 2, "contraer oculta los hijos")
         sidebar.activate(9999)
         check(opened.count == 1, "un identificador que ya no está no hace nada")
 
