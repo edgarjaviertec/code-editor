@@ -581,13 +581,20 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         inputContext?.invalidateCharacterCoordinates()
     }
 
+    /// La sangría del documento, para los menús que se llenan al abrirse.
+    var currentIndentation: Engine.Indentation { indentation }
+
+    func applyTabSize(_ size: Int) {
+        changeIndentation { $0.tabSize = size }
+    }
+
     @objc func toggleIndentWithSpaces(_ sender: Any?) {
         changeIndentation { $0.insertSpaces.toggle() }
     }
 
     /// El ancho viene en la etiqueta del elemento de menú.
     @objc func setTabSize(_ sender: NSMenuItem) {
-        changeIndentation { $0.tabSize = sender.tag }
+        applyTabSize(sender.tag)
     }
 
     @objc func guessIndentation(_ sender: Any?) {

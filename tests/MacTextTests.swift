@@ -376,18 +376,34 @@ struct MacTextTests {
         bar.layoutSubtreeIfNeeded()
         check(bar.items.position.text == "Lín. 2, col. 4  (3 seleccionados)", "texto de la posición")
         check(bar.items.zoom.isHidden, "al 100 % el zoom no se muestra")
-        check(bar.items.encoding.frame.maxX <= 600 && bar.items.indentation.frame.maxX <= bar.items.language.frame.minX,
-              "las piezas de la derecha no se solapan")
-        var asked = false
-        bar.onIndentationClicked = { _ in asked = true }
-        bar.items.indentation.onClick?(bar.items.indentation)
-        check(asked, "pulsar la sangría pide su menú")
-        var clicks = ""
-        bar.onLanguageClicked = { _ in clicks += "L" }
-        bar.onLineEndingClicked = { _ in clicks += "E" }
-        bar.onEncodingClicked = { _ in clicks += "C" }
-        for item in [bar.items.language, bar.items.lineEnding, bar.items.encoding] { item.onClick?(item) }
-        check(clicks == "LEC", "lenguaje, fin de línea y codificación abren su menú")
+        let popUps = bar.popUps
+        check(popUps.encoding.frame.maxX <= 600 && popUps.indentation.frame.maxX <= popUps.language.frame.minX
+              && popUps.language.frame.maxX <= popUps.lineEnding.frame.minX
+              && popUps.lineEnding.frame.maxX <= popUps.encoding.frame.minX,
+              "los selectores de la derecha no se solapan")
+        check(popUps.encoding.displayedTitle == "UTF-8" && popUps.indentation.displayedTitle == shown.indentation,
+              "los selectores muestran el estado")
+        // Los selectores son NSPopUpButton que muestran su texto y llenan el menú al abrirse.
+        var picked = ""
+        let popUp = popUps.language
+        popUp.build = { menu in
+            menu.addAction("Texto sin formato") { picked = "texto" }
+            menu.addAction("C++", current: true) { picked = "cpp" }
+            menu.addSeparator()
+            menu.addHeader("Título")
+            menu.addSubmenu("Sub", enabled: false) { $0.addItem(NSMenuItem(title: "uno", action: nil, keyEquivalent: "")) }
+        }
+        popUp.rebuild()
+        check(popUp.numberOfItems == 5 && popUp.indexOfSelectedItem == 1, "el elemento actual queda elegido")
+        check(popUp.itemArray[1].state == .on && popUp.itemArray[0].state == .off, "marca en el actual")
+        check(!popUp.itemArray[3].isEnabled && popUp.itemArray[4].submenu?.numberOfItems == 1, "título y submenú")
+        popUp.menu?.performActionForItem(at: 0)
+        check(picked == "texto", "elegir un elemento ejecuta su acción")
+        popUp.setDisplayedTitle("Texto sin formato")
+        check(popUp.displayedTitle == "Texto sin formato" && popUp.intrinsicContentSize.width > 40,
+              "el texto mostrado no depende del elemento elegido")
+        popUp.menu?.delegate?.menuNeedsUpdate?(popUp.menu!)
+        check(popUp.indexOfSelectedItem == 1, "al abrirse se vuelve a llenar y elegir el actual")
         // Los cambios de formato dejan el documento modificado, y el lenguaje cambia el resaltado.
         check(try engine.setLineEnding(.crlf, in: state) && !(try engine.setLineEnding(.crlf, in: state)), "fin de línea CRLF")
         check(try engine.isModified(state), "cambiar el fin de línea modifica el documento")

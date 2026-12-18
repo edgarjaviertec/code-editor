@@ -259,14 +259,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         palette.addFolder = { [weak self] in self?.addFolder() }
         let status = StatusBar()
         status.onZoomClicked = { [weak canvas] in canvas?.resetZoom(nil) }
-        status.onIndentationClicked = { [weak canvas] item in
-            // Las acciones del menú van al lienzo, que ha de tener el foco.
-            canvas?.window?.makeFirstResponder(canvas)
-            popUpAbove(makeIndentationMenu(), from: item)
-        }
-        status.onLanguageClicked = { [weak self] item in self?.popUpLanguageMenu(for: id, from: item) }
-        status.onLineEndingClicked = { [weak self] item in self?.popUpLineEndingMenu(for: id, from: item) }
-        status.onEncodingClicked = { [weak self] item in self?.popUpEncodingMenu(for: id, from: item) }
+        configureStatusMenus(status, id: id, canvas: canvas)
         canvas.onStateChanged = { [weak canvas, weak status] in
             if let canvas = canvas { status?.apply(canvas.statusState()) }
         }
@@ -296,61 +289,74 @@ final class MainWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func popUpLanguageMenu(for id: UInt64, from item: NSView) {
-        let current = (try? engine.info(of: id).language) ?? ""
-        let menu = NSMenu()
-        for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++")] {
-            menu.addItem(ClosureMenuItem(name, checked: language == current) { [weak self] in
-                guard let self = self else { return }
-                self.change(id) { try self.engine.setLanguage(language, in: id) }
-            })
+    /// Los cuatro selectores de la barra. Cada menú se llena al abrirse, con el estado de ese momento.
+    private func configureStatusMenus(_ status: StatusBar, id: UInt64, canvas: CodeCanvasView) {
+        status.popUps.indentation.build = { [weak canvas] popUp in
+            guard let canvas = canvas else { return }
+            let setting = canvas.currentIndentation
+            for width in 1...8 {
+                let title = setting.insertSpaces ? "Espacios: \(width)" : "Ancho de tabulación: \(width)"
+                popUp.addAction(title, current: width == setting.tabSize) { canvas.applyTabSize(width) }
+            }
+            popUp.addSeparator()
+            popUp.addAction("Indentar con espacios", checked: setting.insertSpaces) { canvas.toggleIndentWithSpaces(nil) }
+            popUp.addSeparator()
+            popUp.addAction("Adivinar ajustes del documento") { canvas.guessIndentation(nil) }
+            popUp.addSeparator()
+            popUp.addAction("Convertir sangría a espacios") { canvas.convertIndentationToSpaces(nil) }
+            popUp.addAction("Convertir sangría a tabulaciones") { canvas.convertIndentationToTabs(nil) }
         }
-        popUpAbove(menu, from: item)
-    }
 
-    private func popUpLineEndingMenu(for id: UInt64, from item: NSView) {
-        let current = (try? engine.info(of: id).lineEnding) ?? .lf
-        let menu = NSMenu()
-        for lineEnding in Engine.LineEnding.allCases {
-            menu.addItem(ClosureMenuItem(lineEnding.label, checked: lineEnding == current) { [weak self] in
-                guard let self = self else { return }
-                self.change(id) { try self.engine.setLineEnding(lineEnding, in: id) }
-            })
-        }
-        popUpAbove(menu, from: item)
-    }
-
-    private func popUpEncodingMenu(for id: UInt64, from item: NSView) {
-        guard let info = try? engine.info(of: id) else { return }
-        let hasPath = ((try? engine.path(of: id)) ?? "") != ""
-        // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
-        let canReopen = hasPath && ((try? engine.isModified(id)) == false)
-        let menu = NSMenu()
-        let reopen = NSMenu()
-        let save = NSMenu()
-        for encoding in engine.encodings {
-            reopen.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding, enabled: canReopen) { [weak self] in
-                self?.reopen(id, as: encoding)
-            })
-            save.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding) { [weak self] in
-                guard let self = self else { return }
-                self.change(id) { try self.engine.setEncoding(encoding.id, in: id) }
-            })
-        }
-        let reopenItem = NSMenuItem(title: "Reabrir con codificación", action: nil, keyEquivalent: "")
-        reopenItem.submenu = reopen
-        reopenItem.isEnabled = canReopen
-        let saveItem = NSMenuItem(title: "Guardar con codificación", action: nil, keyEquivalent: "")
-        saveItem.submenu = save
-        menu.addItem(reopenItem)
-        menu.addItem(saveItem)
-        menu.addItem(.separator())
-        let supportsBom = engine.encodings.first { $0.id == info.encoding }?.supportsBom ?? false
-        menu.addItem(ClosureMenuItem("Marca de orden de bytes (BOM)", checked: info.bom, enabled: supportsBom) { [weak self] in
+        status.popUps.language.build = { [weak self] popUp in
             guard let self = self else { return }
-            self.change(id) { try self.engine.setBom(!info.bom, in: id) }
-        })
-        popUpAbove(menu, from: item)
+            let current = (try? self.engine.info(of: id).language) ?? ""
+            for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++")] {
+                popUp.addAction(name, current: language == current) { [weak self] in
+                    guard let self = self else { return }
+                    self.change(id) { try self.engine.setLanguage(language, in: id) }
+                }
+            }
+        }
+
+        status.popUps.lineEnding.build = { [weak self] popUp in
+            guard let self = self else { return }
+            let current = (try? self.engine.info(of: id).lineEnding) ?? .lf
+            for lineEnding in Engine.LineEnding.allCases {
+                popUp.addAction(lineEnding.label, current: lineEnding == current) { [weak self] in
+                    guard let self = self else { return }
+                    self.change(id) { try self.engine.setLineEnding(lineEnding, in: id) }
+                }
+            }
+        }
+
+        status.popUps.encoding.build = { [weak self] popUp in
+            guard let self = self, let info = try? self.engine.info(of: id) else { return }
+            let hasPath = ((try? self.engine.path(of: id)) ?? "") != ""
+            // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
+            let canReopen = hasPath && ((try? self.engine.isModified(id)) == false)
+            popUp.addHeader("Guardar con codificación")
+            for encoding in self.engine.encodings {
+                popUp.addAction(encoding.label, current: encoding.id == info.encoding) { [weak self] in
+                    guard let self = self else { return }
+                    self.change(id) { try self.engine.setEncoding(encoding.id, in: id) }
+                }
+            }
+            popUp.addSeparator()
+            popUp.addSubmenu("Reabrir con codificación", enabled: canReopen) { submenu in
+                for encoding in self.engine.encodings {
+                    submenu.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding,
+                                                    enabled: canReopen) { [weak self] in
+                        self?.reopen(id, as: encoding)
+                    })
+                }
+            }
+            popUp.addSeparator()
+            let supportsBom = self.engine.encodings.first { $0.id == info.encoding }?.supportsBom ?? false
+            popUp.addAction("Marca de orden de bytes (BOM)", checked: info.bom, enabled: supportsBom) { [weak self] in
+                guard let self = self else { return }
+                self.change(id) { try self.engine.setBom(!info.bom, in: id) }
+            }
+        }
     }
 
     private func reopen(_ id: UInt64, as encoding: Engine.Encoding) {

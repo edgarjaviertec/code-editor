@@ -68,6 +68,87 @@ final class StatusItem: NSView {
     }
 }
 
+/// Un selector de la barra de estado: un `NSPopUpButton` nativo, sin borde y pequeño, como los de BBEdit.
+/// Muestra un texto propio y no el del elemento elegido, porque sus menús mezclan valores y órdenes.
+/// Al abrirse, el elemento marcado como actual queda sobre el botón y el menú se extiende por encima y por debajo.
+final class StatusPopUp: NSPopUpButton, NSMenuDelegate {
+    /// Llena el menú con `addAction`, `addHeader`, `addSeparator` y `addSubmenu`. Se llama cada vez que se abre.
+    var build: (StatusPopUp) -> Void = { _ in }
+    private var current: Int?
+    private(set) var displayedTitle = ""
+
+    private static let titleFont = NSFont.systemFont(ofSize: 11)
+    /// Hueco de los chevrones arriba y abajo, y el aire a los lados del texto.
+    private static let chrome: CGFloat = 22
+
+    init() {
+        super.init(frame: .zero, pullsDown: false)
+        isBordered = false
+        controlSize = .small
+        font = StatusPopUp.titleFont
+        autoenablesItems = false
+        if let popUpCell = cell as? NSPopUpButtonCell {
+            popUpCell.arrowPosition = .arrowAtCenter
+            popUpCell.usesItemFromMenu = false
+        }
+        menu?.delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError("El selector se crea solo desde código") }
+
+    /// El texto que se ve en la barra, sea cual sea el elemento elegido.
+    func setDisplayedTitle(_ title: String) {
+        displayedTitle = title
+        (cell as? NSPopUpButtonCell)?.menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+        superview?.needsLayout = true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let width = (displayedTitle as NSString).size(withAttributes: [.font: StatusPopUp.titleFont]).width
+        return NSSize(width: ceil(width) + StatusPopUp.chrome, height: 16)
+    }
+
+    /// Vuelve a llenar el menú desde el estado actual.
+    func rebuild() {
+        removeAllItems()
+        current = nil
+        build(self)
+        if let current = current { selectItem(at: current) }
+        // removeAllItems olvida el elemento mostrado.
+        setDisplayedTitle(displayedTitle)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { rebuild() }
+
+    func addAction(_ title: String, current isCurrent: Bool = false, checked: Bool = false, enabled: Bool = true,
+                   _ handler: @escaping () -> Void) {
+        let item = ClosureMenuItem(title, checked: isCurrent || checked, enabled: enabled, handler: handler)
+        menu?.addItem(item)
+        if isCurrent { current = (menu?.numberOfItems ?? 1) - 1 }
+    }
+
+    /// Un título que no se puede elegir.
+    func addHeader(_ title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        menu?.addItem(item)
+    }
+
+    func addSeparator() { menu?.addItem(.separator()) }
+
+    func addSubmenu(_ title: String, enabled: Bool = true, fill: (NSMenu) -> Void) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        submenu.autoenablesItems = false
+        fill(submenu)
+        item.submenu = submenu
+        item.isEnabled = enabled
+        menu?.addItem(item)
+    }
+}
+
 /// La barra inferior del editor, con los colores y la tipografía del sistema: posición del cursor,
 /// zoom, sangría, lenguaje, fin de línea y codificación.
 final class StatusBar: NSView {
@@ -99,29 +180,20 @@ final class StatusBar: NSView {
 
     private let position = StatusItem()
     private let zoom = StatusItem()
-    private let indentation = StatusItem()
-    private let language = StatusItem()
-    private let lineEnding = StatusItem()
-    private let encoding = StatusItem()
+    private let indentation = StatusPopUp()
+    private let language = StatusPopUp()
+    private let lineEnding = StatusPopUp()
+    private let encoding = StatusPopUp()
     /// De izquierda a derecha en la barra, salvo la posición, que va a la izquierda.
-    private var rightItems: [StatusItem] { [zoom, indentation, language, lineEnding, encoding] }
+    private var rightViews: [NSView] { [zoom, indentation, language, lineEnding, encoding] }
 
     /// Pulsar el zoom lo restablece.
     var onZoomClicked: () -> Void = {}
-    /// Pulsar la sangría, el lenguaje, el fin de línea o la codificación abre su menú; recibe la pieza.
-    var onIndentationClicked: (NSView) -> Void = { _ in }
-    var onLanguageClicked: (NSView) -> Void = { _ in }
-    var onLineEndingClicked: (NSView) -> Void = { _ in }
-    var onEncodingClicked: (NSView) -> Void = { _ in }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         [position, zoom, indentation, language, lineEnding, encoding].forEach(addSubview)
         zoom.onClick = { [weak self] _ in self?.onZoomClicked() }
-        indentation.onClick = { [weak self] item in self?.onIndentationClicked(item) }
-        language.onClick = { [weak self] item in self?.onLanguageClicked(item) }
-        lineEnding.onClick = { [weak self] item in self?.onLineEndingClicked(item) }
-        encoding.onClick = { [weak self] item in self?.onEncodingClicked(item) }
         setAccessibilityRole(.group)
     }
 
@@ -129,10 +201,10 @@ final class StatusBar: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// Pieza por nombre, para las pruebas.
-    var items: (position: StatusItem, zoom: StatusItem, indentation: StatusItem, language: StatusItem,
-                lineEnding: StatusItem, encoding: StatusItem) {
-        (position, zoom, indentation, language, lineEnding, encoding)
+    /// Las piezas por nombre, para las pruebas y para que la ventana llene sus menús.
+    var items: (position: StatusItem, zoom: StatusItem) { (position, zoom) }
+    var popUps: (indentation: StatusPopUp, language: StatusPopUp, lineEnding: StatusPopUp, encoding: StatusPopUp) {
+        (indentation, language, lineEnding, encoding)
     }
 
     func apply(_ state: State) {
@@ -143,10 +215,11 @@ final class StatusBar: NSView {
         position.text = text
         zoom.isHidden = state.zoomPercent == 100
         zoom.text = "\(state.zoomPercent)%"
-        indentation.text = state.indentation
-        language.text = state.language
-        lineEnding.text = state.lineEnding
-        encoding.text = state.encoding
+        // Los menús se llenan al abrirse: aquí solo cambia lo que se ve.
+        indentation.setDisplayedTitle(state.indentation)
+        language.setDisplayedTitle(state.language)
+        lineEnding.setDisplayedTitle(state.lineEnding)
+        encoding.setDisplayedTitle(state.encoding)
         needsLayout = true
     }
 
@@ -155,10 +228,11 @@ final class StatusBar: NSView {
         position.frame = NSRect(x: StatusBar.margin, y: 0, width: position.intrinsicContentSize.width, height: bounds.height)
         var right = bounds.width - StatusBar.margin
         // Desde el borde derecho: codificación, fin de línea, lenguaje, sangría y zoom.
-        for item in rightItems.reversed() where !item.isHidden {
-            let width = item.intrinsicContentSize.width
-            right -= width
-            item.frame = NSRect(x: right, y: 0, width: width, height: bounds.height)
+        for view in rightViews.reversed() where !view.isHidden {
+            let size = view.intrinsicContentSize
+            let height = size.height == NSView.noIntrinsicMetric ? bounds.height : size.height
+            right -= size.width
+            view.frame = NSRect(x: right, y: round((bounds.height - height) / 2), width: size.width, height: height)
             right -= 2
         }
     }
@@ -186,13 +260,6 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("El elemento se crea solo desde código") }
 
     @objc private func run() { handler() }
-}
-
-/// Abre el menú sobre la pieza de la barra, que está en el borde inferior: hacia arriba, pegado a la barra
-/// y con su borde derecho en el de la pieza, sin salirse de la ventana por la izquierda.
-func popUpAbove(_ menu: NSMenu, from item: NSView) {
-    let left = max(-item.convert(item.bounds.origin, to: nil).x, item.bounds.width - menu.size.width)
-    menu.popUp(positioning: nil, at: NSPoint(x: left, y: item.bounds.height + menu.size.height), in: item)
 }
 
 /// El menú de sangría, como Ver › Indentación de Sublime Text. Sus acciones van al lienzo que tenga el foco.
