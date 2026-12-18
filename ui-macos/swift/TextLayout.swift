@@ -9,12 +9,13 @@ struct TextLayout {
         let lineHeight: CGFloat
         let paragraph: NSParagraphStyle
 
-        init(size: CGFloat) {
+        /// `tabSize` es el ancho, en espacios, de una tabulación.
+        init(size: CGFloat, tabSize: Int = 4) {
             font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
             lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
             let style = NSMutableParagraphStyle()
             style.tabStops = []
-            style.defaultTabInterval = 4 * ("0" as NSString).size(withAttributes: [.font: font]).width
+            style.defaultTabInterval = CGFloat(tabSize) * ("0" as NSString).size(withAttributes: [.font: font]).width
             paragraph = style
         }
     }

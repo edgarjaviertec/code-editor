@@ -16,6 +16,7 @@ class FileActions;
 class FilePalette;
 class FindBar;
 class ProjectSidebar;
+class StatusBar;
 
 namespace cutefish::ui {
 class Menu;
@@ -35,6 +36,12 @@ public:
     void requestClose(editor::DocumentId id);
     /// La barra lateral es de la ventana: sus carpetas no viajan con las pestañas.
     void toggleSidebar();
+    void toggleLineNumbers();
+    /// Pone al día la barra de estado con el documento y el zoom de ahora.
+    void updateStatus();
+    /// El menú de sangría de Sublime, para la barra de estado y para Visualización.
+    void fillIndentationMenu(ui::Menu &menu);
+    void checkIndentationMenu(ui::Menu &menu);
     void chooseFolder();
     void openFind();
     void openPalette();
@@ -79,6 +86,8 @@ private:
     ui::Window m_window;
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
+    StatusBar *m_status = nullptr;
+    std::unique_ptr<ui::Menu> m_indentationMenu;
     FindBar *m_findBar = nullptr;
     FilePalette *m_palette = nullptr;
     Frame *m_frame = nullptr;

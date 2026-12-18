@@ -1,8 +1,11 @@
 #include "FileActions.h"
 #include "FilePalette.h"
 #include "FindBar.h"
+#include "LineGutter.h"
 #include "MainWindow.h"
 #include "ProjectSidebar.h"
+#include "StatusBar.h"
+#include "ui/label.h"
 
 #include "editor/Document.hpp"
 #include "ui/application.h"
@@ -81,6 +84,132 @@ TEST_F(CutefishTest, FirstFrame)
     EXPECT_GT(canvas->geometry().width, 640);
 }
 
+TEST_F(CutefishTest, LineNumberGutter)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    editor::Document &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    driver->typeText("uno dos");
+    driver->layout();
+
+    // El canal crece al pasar de 99 a 100 líneas y de ahí a 100 000.
+    const auto mode = window.window().textLayoutMode();
+    EXPECT_EQ(LineGutter::width(1, mode, 1), LineGutter::width(99, mode, 1));
+    EXPECT_GT(LineGutter::width(100, mode, 1), LineGutter::width(99, mode, 1));
+    EXPECT_GT(LineGutter::width(100000, mode, 1), LineGutter::width(100, mode, 1));
+
+    // Ocultarlo devuelve el margen y lo muestra otra vez.
+    ASSERT_TRUE(LineGutter::isShown());
+    const double withGutter = canvas->textLeft();
+    LineGutter::setShown(false);
+    canvas->gutterChanged();
+    driver->layout();
+    const double withoutGutter = canvas->textLeft();
+    EXPECT_GT(withGutter - withoutGutter, 20);
+    LineGutter::setShown(true);
+    canvas->gutterChanged();
+    driver->layout();
+    EXPECT_EQ(canvas->textLeft(), withGutter);
+    EXPECT_EQ(canvas->positionAt({withGutter + 1, 12}).column, 0);
+
+    // Un clic en el canal no mueve el cursor; uno en el texto sí.
+    const auto before = document.selections().items[0].cursor;
+    ASSERT_EQ(before.column, 7);
+    const auto inGutter = canvas->mapToWindow({withGutter - 20, 12});
+    ui::TestInput::press(window.window(), inGutter);
+    ui::TestInput::release(window.window(), inGutter);
+    EXPECT_EQ(document.selections().items[0].cursor.column, before.column);
+    const auto inText = canvas->mapToWindow({withGutter + 1, 12});
+    ui::TestInput::press(window.window(), inText);
+    ui::TestInput::release(window.window(), inText);
+    EXPECT_EQ(document.selections().items[0].cursor.column, 0);
+
+    // Cambia el ancho con las líneas y se pinta sin fallar.
+    canvas->textInput({.commit = std::string(200, '\n')});
+    driver->layout();
+    EXPECT_GT(canvas->textLeft(), withGutter);
+    EXPECT_FALSE(ui::TestInput::presentFrame(window.window()).isNull());
+}
+
+TEST_F(CutefishTest, StatusBarShowsDocumentState)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    auto *bar = driver->find<StatusBar>("statusBar");
+    ASSERT_NE(canvas, nullptr);
+    ASSERT_NE(bar, nullptr);
+    canvas->setFocus();
+    driver->typeText("uno dos");
+    driver->layout();
+
+    // Cada pieza cabe dentro de la barra, a la derecha de la posición y sin solaparse.
+    const auto items = bar->items();
+    ASSERT_EQ(items.size(), 6u);
+    double previousRight = 0;
+    for (const StatusItem *item : items) {
+        if (!item->isVisible())
+            continue;
+        EXPECT_GE(item->geometry().x, previousRight) << item->label()->text();
+        EXPECT_LE(item->geometry().x + item->geometry().width, bar->geometry().width);
+        previousRight = item->geometry().x + item->geometry().width;
+    }
+    EXPECT_EQ(items[0]->label()->text(), "Lín. 1, col. 8");
+    EXPECT_EQ(items[3]->label()->text(), "Texto sin formato");
+    EXPECT_EQ(items[4]->label()->text(), "LF");
+    EXPECT_EQ(items[5]->label()->text(), "UTF-8");
+    EXPECT_FALSE(items[1]->isVisible());
+    driver->typeKey('=', ui::ControlModifier);
+    EXPECT_TRUE(items[1]->isVisible());
+}
+
+TEST_F(CutefishTest, IndentationLikeSublime)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    auto *bar = driver->find<StatusBar>("statusBar");
+    ASSERT_NE(canvas, nullptr);
+    ASSERT_NE(bar, nullptr);
+    editor::Document &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("\tx\n"));
+    driver->layout();
+
+    // Por defecto, como Sublime: tabulaciones y ancho 4.
+    const auto &indentation = bar->items()[2];
+    EXPECT_EQ(canvas->tabSize(), 4);
+    EXPECT_EQ(indentation->label()->text(), "Ancho de tabulación: 4");
+    const double wide = canvas->caretRectAt({0, 1}).x;
+
+    // Un ancho menor acerca el texto que sigue a la tabulación y la barra lo anuncia.
+    document.setIndentation({true, 2});
+    canvas->indentationChanged(false);
+    driver->layout();
+    EXPECT_EQ(canvas->tabSize(), 2);
+    EXPECT_EQ(indentation->label()->text(), "Espacios: 2");
+    EXPECT_LT(canvas->caretRectAt({0, 1}).x, wide);
+
+    // Convertir cambia el texto, que queda modificado, y se deshace de una vez.
+    ASSERT_TRUE(document.convertIndentation(true));
+    canvas->indentationChanged(true);
+    EXPECT_EQ(canvas->text(), "  x");
+    EXPECT_TRUE(document.modified());
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(canvas->text(), "\tx");
+
+    // Pulsar la pieza de sangría pide el menú, con su posición.
+    bool asked = false;
+    bar->onIndentationClicked = [&](ui::PointF) { asked = true; };
+    bar->items()[2]->onClicked();
+    EXPECT_TRUE(asked);
+}
+
 TEST_F(CutefishTest, TypeSelectAndScroll)
 {
     MainWindow &window = files.newWindow();
@@ -146,7 +275,7 @@ TEST_F(CutefishTest, TypeSelectAndScroll)
     // Clic y arrastre con la geometría con la que se dibuja.
     driver->typeText("hola mundo");
     driver->layout();
-    const ui::PointF start = canvas->mapToWindow({17, 12});
+    const ui::PointF start = canvas->mapToWindow({canvas->textLeft() + 1, 12});
     ui::TestInput::movePointer(window.window(), start);
     ui::TestInput::press(window.window(), start);
     EXPECT_EQ(cursor().column, 0);
@@ -231,7 +360,7 @@ TEST_F(CutefishTest, MultiCursorCommands)
 
     driver->typeKey(ui::key::Home);
     driver->layout();
-    const auto point = canvas->mapToWindow({36, 12});
+    const auto point = canvas->mapToWindow({canvas->textLeft() + 20, 12});
     ui::TestInput::press(window.window(), point, ui::MouseButton::Left, ui::ControlModifier);
     ui::TestInput::movePointer(window.window(), {point.x + 25, point.y});
     ui::TestInput::release(window.window(), {point.x + 25, point.y});
@@ -288,7 +417,7 @@ TEST_F(CutefishTest, RendersSecondaryWithPrimaryOffscreen)
     canvas->requestPaint();
     auto after = ui::TestInput::presentFrame(window.window());
     ASSERT_FALSE(after.isNull());
-    const auto point = canvas->mapToWindow({17, 8});
+    const auto point = canvas->mapToWindow({canvas->textLeft() + 1, 8});
     int changed = 0;
     for (int y = 1; y < 16; ++y) {
         for (int x = 0; x < 20; ++x) {
@@ -373,7 +502,7 @@ TEST_F(CutefishTest, SyntaxInDarkTheme)
     const auto light = ui::TestInput::presentFrame(window.window());
     ASSERT_FALSE(light.isNull());
 
-    const auto point = canvas->mapToWindow({17, 9});
+    const auto point = canvas->mapToWindow({canvas->textLeft() + 1, 9});
     int colored = 0;
     int changedTheme = 0;
     for (int y = 0; y < 14; ++y) {

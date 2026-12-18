@@ -311,6 +311,48 @@ struct MacTextTests {
               "el clic coincide con el texto tras el zoom")
         view.resetZoom(nil)
 
+        // Números de línea: el canal desplaza el texto, crece con las cifras y un clic en él no mueve el cursor.
+        let font = TextLayout.standard.font
+        check(LineGutter.width(lineCount: 1, font: font) == LineGutter.width(lineCount: 99, font: font),
+              "de 1 a 99 líneas el canal no cambia")
+        check(LineGutter.width(lineCount: 100, font: font) > LineGutter.width(lineCount: 99, font: font),
+              "con 100 líneas el canal crece una cifra")
+        check(LineGutter.width(lineCount: 100_000, font: font) > LineGutter.width(lineCount: 100, font: font),
+              "con 100 000 líneas el canal crece")
+        LineGutter.isShown = true
+        let withGutter = view.firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: nil)
+        LineGutter.isShown = false
+        let withoutGutter = view.firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: nil)
+        LineGutter.isShown = true
+        check(withGutter.minX - withoutGutter.minX > 20, "el canal desplaza el texto a la derecha")
+        command("moveToEndOfDocument:")
+        let atEnd = try engine.selections(of: id).items[0]
+        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: withGutter.minX - 10, y: withGutter.midY)))
+        check(try engine.selections(of: id).items[0] == atEnd, "un clic en el canal no mueve el cursor")
+        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: withGutter.midX, y: withGutter.midY)))
+        check(try engine.selections(of: id).items[0] != atEnd, "un clic en el texto sí lo mueve")
+        UserDefaults.standard.removeObject(forKey: "ShowLineNumbers")
+
+        // Sangría como Sublime: el ancho mueve el texto tras una tabulación y las órdenes la cambian.
+        let indented = try engine.newDocument("\tx\n")
+        let indentedView = CodeCanvasView(engine: engine, document: indented)
+        scroll.documentView = indentedView
+        check(try engine.indentation(of: indented) == Engine.Indentation(insertSpaces: false, tabSize: 4),
+              "sangría por defecto: tabulaciones y ancho 4")
+        let wideTab = indentedView.firstRect(forCharacterRange: NSRange(location: 1, length: 0), actualRange: nil)
+        let two = NSMenuItem()
+        two.tag = 2
+        indentedView.setTabSize(two)
+        let narrowTab = indentedView.firstRect(forCharacterRange: NSRange(location: 1, length: 0), actualRange: nil)
+        check(narrowTab.minX < wideTab.minX, "un ancho menor acerca el texto tras la tabulación")
+        indentedView.toggleIndentWithSpaces(nil)
+        check(try engine.indentation(of: indented) == Engine.Indentation(insertSpaces: true, tabSize: 2),
+              "indentar con espacios y ancho 2")
+        indentedView.convertIndentationToSpaces(nil)
+        check(try engine.lines(0, count: 1, in: indented) == ["  x"], "convertir la sangría a espacios")
+        indentedView.convertIndentationToTabs(nil)
+        check(try engine.lines(0, count: 1, in: indented) == ["\tx"], "convertir la sangría a tabulaciones")
+
         // Archivo grande: desplazarse no copia todo el documento.
         let big = try engine.newDocument(String(repeating: "línea\n", count: 100_000))
         let tall = CodeCanvasView(engine: engine, document: big)

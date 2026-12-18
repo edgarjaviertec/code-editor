@@ -3,8 +3,10 @@
 #include "editor/Syntax.hpp"
 #include "ui/painter.h"
 #include "ui/text_layout.h"
+#include "ui/view.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 namespace ui = cutefish::ui;
@@ -13,11 +15,19 @@ namespace ui = cutefish::ui;
 /// Las columnas son bytes UTF-8.
 class CodeLayout {
 public:
-    CodeLayout(std::string text, double scale, double zoom = 1, std::span<const editor::SyntaxSpan> spans = {});
+    /// Sin `color`, el del texto del tema. `tabSize` es el ancho de una tabulación en dígitos.
+    CodeLayout(std::string text, ui::TextLayoutMode mode, double zoom = 1, std::span<const editor::SyntaxSpan> spans = {},
+               std::optional<ui::Color> color = {}, int tabSize = 4);
 
-    static double lineHeight(double scale, double zoom = 1);
+    /// Alto de una fila: 1,4 veces el de la fuente, como en text-editor de Cutefish.
+    static double lineHeight(ui::TextLayoutMode mode, double zoom = 1);
+    /// Espacio sobre el texto dentro de la fila, para centrarlo.
+    static double lineInset(ui::TextLayoutMode mode, double zoom = 1);
+    /// Lo que avanza un dígito.
+    static double digitWidth(ui::TextLayoutMode mode, double zoom = 1);
 
     double width() const;
+    /// El texto se coloca dentro de la fila (`lineInset`); `draw` recibe el borde superior de la fila.
     double cursorToX(std::size_t column) const;
     /// Siempre cae entre grafemas.
     std::size_t xToCursor(double x) const;

@@ -29,12 +29,26 @@ public:
 
     void setDocument(editor::DocumentId id);
     void selectionChanged();
+    /// Dónde empieza el texto: el margen, o el canal de números de línea.
+    double textLeft() const;
+    /// Dónde se dibuja el cursor en esa posición, en coordenadas del lienzo.
+    ui::RectF caretRectAt(editor::TextPosition position) const { return caretRect(position); }
+    /// El ancho de una tabulación en el documento actual.
+    int tabSize() const;
+    /// Tras cambiar la sangría del documento; con `textChanged`, también marca el cambio del texto.
+    void indentationChanged(bool textChanged);
+    /// Tras mostrar u ocultar el canal de números de línea.
+    void gutterChanged();
     /// La primera línea.
     std::string text() const;
     /// La posición del texto más cercana a un punto de la vista.
     editor::TextPosition positionAt(ui::PointF point);
     /// Se llama tras cada cambio del texto.
     std::function<void()> onChange;
+    /// Se llama cuando cambia la selección, el texto o el zoom.
+    std::function<void()> onStateChanged;
+    double zoom() const { return m_zoom; }
+    void resetZoom() { setZoom(1); }
 
     bool acceptsFocus() const override { return true; }
     bool acceptsPointer() const override { return true; }
@@ -62,7 +76,7 @@ private:
     /// La línea como se ve, con la composición en curso.
     std::string displayLine(int index) const;
     int displayLineCount() const;
-    CodeLayout lineLayout(int displayIndex, double scale) const;
+    CodeLayout lineLayout(int displayIndex, ui::TextLayoutMode mode) const;
     editor::TextPosition caret() const;
     ui::RectF caretRect(editor::TextPosition position) const;
 
@@ -94,6 +108,8 @@ private:
     /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
     double m_widest = 0;
     double m_zoom = 1;
+    /// El inicio del texto con el que se calculó el tamaño, para notar un cambio hecho desde otra ventana.
+    double m_laidLeft = 0;
     bool m_caretVisible = true;
     cutefish::base::Timer m_blink;
     std::uint64_t m_documentGeneration = 0;

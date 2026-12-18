@@ -273,6 +273,34 @@ final class Engine {
         try changed(ce_indent(handle, document, unindent ? 1 : 0))
     }
 
+    /// La sangría de un documento: como Sublime Text, tabulaciones y ancho 4 salvo que el texto diga otra cosa.
+    struct Indentation: Equatable {
+        var insertSpaces: Bool
+        var tabSize: Int
+    }
+
+    func indentation(of document: UInt64) throws -> Indentation {
+        var value = CEIndentation()
+        try check(ce_indentation(handle, document, &value))
+        return Indentation(insertSpaces: value.insert_spaces != 0, tabSize: Int(value.tab_size))
+    }
+
+    func setIndentation(_ value: Indentation, in document: UInt64) throws {
+        try check(ce_set_indentation(handle, document,
+                                     CEIndentation(insert_spaces: value.insertSpaces ? 1 : 0,
+                                                   tab_size: Int32(value.tabSize))))
+    }
+
+    /// Vuelve a deducirla del texto; false si hay muy poco texto sangrado para decidir.
+    func detectIndentation(in document: UInt64) throws -> Bool {
+        try changed(ce_detect_indentation(handle, document))
+    }
+
+    /// false si el texto no cambia (el ajuste sí se actualiza).
+    func convertIndentation(toSpaces: Bool, in document: UInt64) throws -> Bool {
+        try changed(ce_convert_indentation(handle, document, toSpaces ? 1 : 0))
+    }
+
     func erase(to positions: [TextPosition], in document: UInt64, backward: Bool) throws -> Bool {
         let values = positions.map(\.c)
         return try values.withUnsafeBufferPointer {

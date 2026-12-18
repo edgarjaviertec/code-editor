@@ -19,7 +19,10 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var blink: Timer?
     private var caretVisible = true
     private var style = TextLayout.standard
+    private var indentation = Engine.Indentation(insertSpaces: false, tabSize: 4)
     private var lineCount = 1
+    /// Dónde empieza el texto: el margen, o el canal de números de línea.
+    private var textLeft = CodeCanvasView.inset.x
     /// Composición en curso: se ve aquí y no llega al motor hasta confirmarse.
     private var marked = ""
     private var markedSelection = NSRange(location: 0, length: 0)
@@ -33,6 +36,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         self.document = document
         super.init(frame: .zero)
         registerForDraggedTypes([.fileURL])
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(gutterChanged), name: LineGutter.didChange, object: nil)
         reload()
     }
 
@@ -120,6 +125,16 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     func reload() {
         reloadSelections()
         lineCount = (try? engine.lineCount(of: document)) ?? 1
+        if let current = try? engine.indentation(of: document), current != indentation {
+            // El ancho de la tabulación cambia dónde cae cada columna.
+            if current.tabSize != indentation.tabSize {
+                style = TextLayout.Style(size: style.font.pointSize, tabSize: current.tabSize)
+                widest = 0
+            }
+            indentation = current
+        }
+        textLeft = LineGutter.isShown
+            ? LineGutter.width(lineCount: lineCount, font: style.font) : CodeCanvasView.inset.x
         updateSize()
         needsDisplay = true
     }
@@ -127,7 +142,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     @objc private func updateSize() {
         let visible = enclosingScrollView?.contentSize ?? bounds.size
         let size = NSSize(
-            width: max(visible.width, widest + 2 * CodeCanvasView.inset.x),
+            width: max(visible.width, widest + textLeft + CodeCanvasView.inset.x),
             height: max(visible.height,
                         CGFloat(displayLineCount) * style.lineHeight + 2 * CodeCanvasView.inset.y))
         if size != frame.size { setFrameSize(size) }
@@ -185,7 +200,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private func point(of position: TextPosition) -> NSPoint {
-        NSPoint(x: CodeCanvasView.inset.x + layout(position.line).x(column: position.column),
+        NSPoint(x: textLeft + layout(position.line).x(column: position.column),
                 y: CodeCanvasView.inset.y + CGFloat(position.line) * style.lineHeight)
     }
 
@@ -197,7 +212,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     func position(at point: NSPoint) -> TextPosition {
         let row = Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight))
         let line = min(max(row, 0), displayLineCount - 1)
-        return TextPosition(line: line, column: layout(line).column(x: point.x - CodeCanvasView.inset.x))
+        return TextPosition(line: line, column: layout(line).column(x: point.x - textLeft))
     }
 
     private func displayedSelection(at index: Int) -> TextSelection {
@@ -235,7 +250,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             let index = first + offset
             let line = layout(index, text: text)
             let top = CodeCanvasView.inset.y + CGFloat(index) * height
-            let left = CodeCanvasView.inset.x
+            let left = textLeft
+            if LineGutter.isShown {
+                LineGutter.draw(number: index + 1, top: top, textLeft: textLeft, font: style.font,
+                                current: index == caret.line)
+            }
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
             var scanned = low
             while scanned < selections.count {
@@ -295,7 +314,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let position = caret
         widest = max(widest, layout(position.line).width)
         updateSize()
-        scrollToVisible(caretRect(position).insetBy(dx: -CodeCanvasView.inset.x, dy: -CodeCanvasView.inset.y))
+        scrollToVisible(caretRect(position).insetBy(dx: -textLeft, dy: -CodeCanvasView.inset.y))
     }
 
     // MARK: - Selección y edición
@@ -455,7 +474,10 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             unmarkText()
             inputContext?.discardMarkedText()
         }
-        let hit = position(at: convert(event.locationInWindow, from: nil))
+        let local = convert(event.locationInWindow, from: nil)
+        // Un clic en el canal solo da el foco: no mueve el cursor.
+        if LineGutter.isShown && local.x < textLeft - LineGutter.trailing / 2 { return }
+        let hit = position(at: local)
         dragSelecting = !event.modifierFlags.contains(.command)
         if !dragSelecting {
             if (try? engine.toggleCaret(hit, in: document)) == true { selectionChanged() }
@@ -487,11 +509,51 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private func changeTextSize(_ size: CGFloat) {
-        style = TextLayout.Style(size: min(32, max(8, size)))
+        style = TextLayout.Style(size: min(32, max(8, size)), tabSize: indentation.tabSize)
         widest = 0
         reload()
         revealCaret()
         inputContext?.invalidateCharacterCoordinates()
+    }
+
+    @objc private func gutterChanged() {
+        reload()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    @objc func toggleLineNumbers(_ sender: Any?) { LineGutter.isShown.toggle() }
+
+    // MARK: - Menú Visualización › Sangría
+
+    private func changeIndentation(_ change: (inout Engine.Indentation) -> Void) {
+        var next = indentation
+        change(&next)
+        do { try engine.setIndentation(next, in: document) } catch { NSSound.beep() }
+        reload()
+        revealCaret()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
+    @objc func toggleIndentWithSpaces(_ sender: Any?) {
+        changeIndentation { $0.insertSpaces.toggle() }
+    }
+
+    /// El ancho viene en la etiqueta del elemento de menú.
+    @objc func setTabSize(_ sender: NSMenuItem) {
+        changeIndentation { $0.tabSize = sender.tag }
+    }
+
+    @objc func guessIndentation(_ sender: Any?) {
+        _ = try? engine.detectIndentation(in: document)
+        changeIndentation { _ in }
+    }
+
+    @objc func convertIndentationToSpaces(_ sender: Any?) {
+        edit { _ = try engine.convertIndentation(toSpaces: true, in: document) }
+    }
+
+    @objc func convertIndentationToTabs(_ sender: Any?) {
+        edit { _ = try engine.convertIndentation(toSpaces: false, in: document) }
     }
 
     @objc func zoomIn(_ sender: Any?) { changeTextSize(style.font.pointSize + 2) }
@@ -535,6 +597,15 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         switch item.action {
         case #selector(copy(_:)), #selector(cut(_:)): return selections.contains { !$0.isEmpty }
         case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
+        case #selector(toggleIndentWithSpaces(_:)):
+            item.state = indentation.insertSpaces ? .on : .off
+            return true
+        case #selector(setTabSize(_:)):
+            item.state = indentation.tabSize == item.tag ? .on : .off
+            return true
+        case #selector(toggleLineNumbers(_:)):
+            item.state = LineGutter.isShown ? .on : .off
+            return true
         default: return true
         }
     }

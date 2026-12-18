@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Reion Wong <reionwong@gmail.com>
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Adaptado de syntaxtheme.cpp y colors.cpp de text-editor de Cutefish.
+
+#include "EditorTheme.h"
+
+#include "ui/theme.h"
+
+namespace {
+
+struct Palette {
+    uint32_t background;
+    uint32_t text;
+    uint32_t comment;
+    uint32_t keyword;
+    uint32_t type;
+    uint32_t constant;
+    uint32_t string;
+    uint32_t function;
+    uint32_t preprocessor;
+};
+
+// One Light y One Dark, como los define su autor.
+constexpr Palette lightPalette{0xFFFFFF, 0x323238, 0xA0A1A7, 0xA626A4, 0x0184BC, 0x986801,
+                               0x50A14F, 0x4078F2, 0xC18401};
+constexpr Palette darkPalette{0x232325, 0xE6E6E6, 0x7F848E, 0xC678DD, 0x56B6C2, 0xD19A66,
+                              0x98C379, 0x61AFEF, 0xE5C07B};
+
+}
+
+ui::Color EditorTheme::windowBackground(bool dark)
+{
+    return ui::Color::rgb((dark ? darkPalette : lightPalette).background);
+}
+
+EditorTheme EditorTheme::current()
+{
+    const ui::Theme &system = ui::Theme::current();
+    const bool dark = system.darkMode;
+    const Palette &p = dark ? darkPalette : lightPalette;
+    EditorTheme t;
+    t.background = ui::Color::rgb(p.background);
+    t.text = ui::Color::rgb(p.text);
+    t.gutterText = t.text.withAlpha(dark ? 0.35 : 0.4);
+    t.selection = system.highlight.withAlpha(dark ? 0.4 : 0.25);
+    // Mismo reparto de estilos que text-editor: Escape usa el tipo y Number la constante.
+    t.styles[0] = t.text;
+    t.styles[1] = ui::Color::rgb(p.keyword);
+    t.styles[2] = ui::Color::rgb(p.type);
+    t.styles[3] = ui::Color::rgb(p.constant);
+    t.styles[4] = ui::Color::rgb(p.string);
+    t.styles[5] = ui::Color::rgb(p.type);
+    t.styles[6] = ui::Color::rgb(p.constant);
+    t.styles[7] = ui::Color::rgb(p.comment);
+    t.styles[8] = ui::Color::rgb(p.preprocessor);
+    t.styles[9] = ui::Color::rgb(p.function);
+    return t;
+}
+
+void addEditorColors(ui::ColorMixer &mixer, const ui::Theme &theme)
+{
+    mixer[EditorColor::WindowBackground] = EditorTheme::windowBackground(theme.darkMode);
+}

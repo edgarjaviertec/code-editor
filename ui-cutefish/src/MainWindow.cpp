@@ -2,11 +2,16 @@
 
 #include "FileActions.h"
 #include "FilePalette.h"
+#include "EditorTheme.h"
 #include "FindBar.h"
+#include "LineGutter.h"
 #include "ProjectSidebar.h"
+#include "StatusBar.h"
 #include "base/event_loop.h"
 #include "base/url.h"
 #include "editor/Document.hpp"
+#include "editor/Syntax.hpp"
+#include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
 #include "ui/button.h"
 #include "ui/color_provider.h"
@@ -85,7 +90,7 @@ protected:
     void paint(ui::Painter &painter) override
     {
         painter.fillRect({side, 0, std::max(0.0, geometry().width - side), geometry().height},
-                         ui::Theme::current().background);
+                         EditorTheme::windowBackground(ui::Theme::current().darkMode));
     }
 };
 
@@ -290,6 +295,16 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     // Marca la pestaña como modificada y pone al día el título.
     m_canvas->onChange = [this] { sync(); };
     m_findBar = editing->addChild<FindBar>(m_files.engine(), *m_canvas);
+    m_status = editing->addChild<StatusBar>();
+    m_status->setLayoutHints({.fillWidth = true});
+    m_status->onZoomClicked = [this] { m_canvas->resetZoom(); };
+    m_canvas->onStateChanged = [this] { updateStatus(); };
+    m_status->onIndentationClicked = [this](ui::PointF position) {
+        m_indentationMenu = std::make_unique<ui::Menu>();
+        fillIndentationMenu(*m_indentationMenu);
+        checkIndentationMenu(*m_indentationMenu);
+        m_indentationMenu->popup(&m_window, position);
+    };
 
     // Último hijo del marco: queda por encima de lo demás.
     m_palette = m_frame->addChild<FilePalette>(m_workspace);
@@ -413,7 +428,9 @@ void MainWindow::buildMenu()
 
     ui::Menu *view = m_menu->addSubmenu("Visualización");
     add(view, "Mostrar u ocultar barra lateral", [this] { toggleSidebar(); }, "b", control);
+    add(view, "Mostrar números de línea", [this] { toggleLineNumbers(); });
     view->addSeparator();
+    view->onAboutToShow = [view] { view->setItemChecked(1, LineGutter::isShown()); };
     const auto zoom = [this, &add, view, control](const std::string &text, char key) {
         add(view, text, [this, key, control] {
             ui::KeyEvent event;
@@ -422,6 +439,11 @@ void MainWindow::buildMenu()
             m_canvas->keyPress(event);
         }, std::string(1, key), control);
     };
+    // Como el menú Ver › Indentación de Sublime Text.
+    ui::Menu *indentation = view->addSubmenu("Sangría");
+    fillIndentationMenu(*indentation);
+    indentation->onAboutToShow = [this, indentation] { checkIndentationMenu(*indentation); };
+    view->addSeparator();
     zoom("Aumentar tamaño del texto", '+');
     zoom("Reducir tamaño del texto", '-');
     zoom("Restablecer tamaño del texto", '0');
@@ -518,6 +540,7 @@ void MainWindow::sync()
         selectDocument(m_current);
     else
         updateDocuments();
+    updateStatus();
     m_header->followTrack();
 }
 
@@ -530,6 +553,7 @@ void MainWindow::selectDocument(editor::DocumentId id)
     m_tabBar->setCurrentIndex(static_cast<int>(found - m_tabs.begin()));
     m_canvas->setDocument(id);
     m_findBar->setDocument(id);
+    updateStatus();
     m_window.setTitle(title(id) + " — " + EDITOR_DISPLAY_NAME + " " + editor::version::display());
     updateDocuments();
 }
@@ -549,7 +573,7 @@ void MainWindow::updateBackdrop()
 {
     const double side = m_frame->side;
     if (side <= 0) {
-        m_window.setBackgroundColor(std::nullopt);
+        m_window.setBackgroundColor(EditorColor::WindowBackground);
         m_window.setBackgroundBlur({}, 0);
         return;
     }
@@ -640,6 +664,103 @@ void MainWindow::chooseFiles()
     };
     m_chooser.onRejected = {};
     m_chooser.open();
+}
+
+/// Los elementos, en este orden: espacios, separador, ancho 1 a 8, separador, adivinar,
+/// separador y las dos conversiones; `checkIndentationMenu` cuenta con él.
+void MainWindow::fillIndentationMenu(ui::Menu &menu)
+{
+    const auto change = [this](std::function<bool(editor::Document &)> action) {
+        // Más tarde: el menú que lo lanza sigue abierto hasta que vuelve.
+        post([this, action = std::move(action)] {
+            editor::Document *document = m_files.engine().document(m_current);
+            if (!document)
+                return;
+            const bool textChanged = action(*document);
+            m_canvas->indentationChanged(textChanged);
+        });
+    };
+    menu.addItem("Indentar con espacios", [change] {
+        change([](editor::Document &document) {
+            auto next = document.indentation();
+            next.insertSpaces = !next.insertSpaces;
+            document.setIndentation(next);
+            return false;
+        });
+    });
+    menu.addSeparator();
+    for (int width = editor::Document::minTabSize; width <= editor::Document::maxTabSize; ++width) {
+        menu.addItem("Ancho de tabulación: " + std::to_string(width), [change, width] {
+            change([width](editor::Document &document) {
+                auto next = document.indentation();
+                next.tabSize = width;
+                document.setIndentation(next);
+                return false;
+            });
+        });
+    }
+    menu.addSeparator();
+    menu.addItem("Adivinar ajustes del documento", [change] {
+        change([](editor::Document &document) {
+            document.detectIndentation();
+            return false;
+        });
+    });
+    menu.addSeparator();
+    menu.addItem("Convertir sangría a espacios",
+                 [change] { change([](editor::Document &document) { return document.convertIndentation(true); }); });
+    menu.addItem("Convertir sangría a tabulaciones",
+                 [change] { change([](editor::Document &document) { return document.convertIndentation(false); }); });
+}
+
+void MainWindow::checkIndentationMenu(ui::Menu &menu)
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return;
+    const editor::Indentation &indentation = document->indentation();
+    menu.setItemChecked(0, indentation.insertSpaces);
+    for (int width = editor::Document::minTabSize; width <= editor::Document::maxTabSize; ++width)
+        menu.setItemChecked(static_cast<std::size_t>(1 + width), indentation.tabSize == width);
+}
+
+void MainWindow::updateStatus()
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return;
+    const auto &selections = document->selections();
+    const editor::TextPosition cursor = selections.items[selections.primary].cursor;
+    StatusBar::State state;
+    state.line = cursor.line + 1;
+    // Columna visual: la tabulación avanza hasta el siguiente múltiplo de 4, como dibuja el lienzo.
+    const std::string &text = document->buffer().line(cursor.line);
+    int column = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(cursor.column) && i < text.size(); ++i) {
+        // Cuenta cada carácter una vez: se saltan los bytes de continuación UTF-8.
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
+            continue;
+        column += text[i] == '\t' ? document->indentation().tabSize - column % document->indentation().tabSize : 1;
+    }
+    state.column = column + 1;
+    const editor::TextRange range = document->primaryRange();
+    if (!(range.start == range.end))
+        state.selected = static_cast<long long>(editor::Unicode::utf16Length(document->buffer().text(range)));
+    state.zoomPercent = static_cast<int>(std::lround(m_canvas->zoom() * 100));
+    const std::string width = std::to_string(document->indentation().tabSize);
+    state.indentation = document->indentation().insertSpaces ? "Espacios: " + width : "Ancho de tabulación: " + width;
+    const std::string language(editor::Syntax::languageForExtension(document->file().path.extension().string()));
+    state.language = language == "cpp" ? "C++" : language == "c" ? "C" : "Texto sin formato";
+    state.lineEnding = document->file().crlf ? "CRLF" : "LF";
+    state.encoding = std::string("UTF-8") + (document->file().bom ? " BOM" : "");
+    m_status->setState(state);
+}
+
+/// La preferencia es de todas las ventanas; las otras lo notan al pintarse.
+void MainWindow::toggleLineNumbers()
+{
+    LineGutter::setShown(!LineGutter::isShown());
+    m_canvas->gutterChanged();
 }
 
 void MainWindow::toggleSidebar()

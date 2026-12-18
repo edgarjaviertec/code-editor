@@ -1,52 +1,48 @@
 #include "CodeLayout.h"
 
+#include "EditorTheme.h"
 #include "ui/editable_text.h"
+#include "ui/glyph_run.h"
 #include "ui/theme.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <utility>
 
 namespace {
 
-void lay(ui::TextLayout &layout)
+void lay(ui::TextLayout &layout, double y = 0)
 {
     layout.beginLayout();
     // Sin ajuste de línea: el ancho solo tiene que ser suficiente.
-    layout.createLine(1e9, {0, 0});
+    layout.createLine(1e9, {0, y});
     layout.endLayout();
 }
 
+/// La fuente de text-editor: la fija del sistema a 10 pt por el zoom, en pasos de medio punto.
 ui::FontSpec editorFont(double zoom)
 {
     auto font = ui::systemFixedFont();
-    font.pointSize *= zoom;
+    font.pointSize = std::max(4.0, std::round(10 * zoom * 2) / 2);
     return font;
 }
 
-double charWidth(double scale, double zoom)
+double fontHeight(ui::TextLayoutMode mode, double zoom)
 {
-    ui::TextLayout layout("0", editorFont(zoom), scale);
-    lay(layout);
-    return layout.lineAt(0).naturalTextWidth;
+    return ui::FontMetrics(editorFont(zoom), mode.scale, mode.hinted).heightF();
 }
 
-std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpan> spans, bool dark)
+std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpan> spans)
 {
-    // El índice corresponde al estilo semántico devuelto por el motor.
-    static constexpr std::array light = {
-        0, 0x8B246F, 0x005A68, 0x734408, 0x3E671E, 0x925017, 0x83531D, 0x54665C, 0x755588, 0x255B9F,
-    };
-    static constexpr std::array darkColors = {
-        0, 0xE8A4D3, 0x86D7D6, 0xF2C17F, 0xA8CE85, 0xF8BB88, 0xEDBD7E, 0x9AAEA0, 0xC7A8DA, 0x9FBFFF,
-    };
-    const auto &colors = dark ? darkColors : light;
+    const EditorTheme theme = EditorTheme::current();
     std::vector<ui::TextFormatRange> formats;
     formats.reserve(spans.size());
     for (const auto &span : spans) {
-        if (span.style > 0 && span.style < colors.size()) {
+        // El índice es el estilo semántico devuelto por el motor; el cero es el texto.
+        if (span.style > 0 && span.style < std::size(theme.styles)) {
             formats.push_back({static_cast<std::size_t>(span.start), static_cast<std::size_t>(span.length),
-                               ui::Color::rgb(colors[span.style])});
+                               theme.styles[span.style]});
         }
     }
     return formats;
@@ -54,22 +50,32 @@ std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpa
 
 }
 
-CodeLayout::CodeLayout(std::string text, double scale, double zoom, std::span<const editor::SyntaxSpan> spans)
-    : m_layout(std::move(text), editorFont(zoom), scale)
+CodeLayout::CodeLayout(std::string text, ui::TextLayoutMode mode, double zoom,
+                       std::span<const editor::SyntaxSpan> spans, std::optional<ui::Color> color, int tabSize)
+    : m_layout(std::move(text), editorFont(zoom), mode.scale, mode.hinted)
 {
-    m_layout.setTabStopDistance(4 * charWidth(scale, zoom));
-    const auto &theme = ui::Theme::current();
-    m_layout.setDefaultColor(theme.text);
+    // Sin ajuste de línea, como text-editor: cambia el reparto de los avances.
+    m_layout.setWrap(ui::TextLayout::Wrap::None);
+    m_layout.setTabStopDistance(tabSize * digitWidth(mode, zoom));
+    m_layout.setDefaultColor(color.value_or(EditorTheme::current().text));
     if (!spans.empty())
-        m_layout.setFormats(syntaxFormats(spans, theme.darkMode));
-    lay(m_layout);
+        m_layout.setFormats(syntaxFormats(spans));
+    lay(m_layout, lineInset(mode, zoom));
 }
 
-double CodeLayout::lineHeight(double scale, double zoom)
+double CodeLayout::lineHeight(ui::TextLayoutMode mode, double zoom)
 {
-    ui::TextLayout layout("M", editorFont(zoom), scale);
-    lay(layout);
-    return std::ceil(layout.lineAt(0).ascent + layout.lineAt(0).descent) + 2;
+    return std::ceil(fontHeight(mode, zoom) * 1.4 * mode.scale) / mode.scale;
+}
+
+double CodeLayout::lineInset(ui::TextLayoutMode mode, double zoom)
+{
+    return std::round((lineHeight(mode, zoom) - fontHeight(mode, zoom)) / 2 * mode.scale) / mode.scale;
+}
+
+double CodeLayout::digitWidth(ui::TextLayoutMode mode, double zoom)
+{
+    return ui::FontMetrics(editorFont(zoom), mode.scale, mode.hinted).horizontalAdvanceF("0");
 }
 
 double CodeLayout::width() const

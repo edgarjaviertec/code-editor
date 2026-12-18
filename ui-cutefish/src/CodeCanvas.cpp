@@ -1,6 +1,8 @@
 #include "CodeCanvas.h"
 
 #include "CodeLayout.h"
+#include "EditorTheme.h"
+#include "LineGutter.h"
 #include "base/event_loop.h"
 #include "editor/Document.hpp"
 #include "ui/clipboard.h"
@@ -19,8 +21,10 @@
 
 namespace {
 
-constexpr double insetX = 16;
-constexpr double insetY = 8;
+/// Márgenes de text-editor de Cutefish.
+constexpr double insetX = LineGutter::padding;
+constexpr double insetY = 6;
+constexpr double bottomInset = 12;
 
 bool before(const editor::TextPosition &a, const editor::TextPosition &b)
 {
@@ -45,9 +49,9 @@ ui::EditableText segments(const std::string &line)
     return text;
 }
 
-double scaleOf(const ui::View &view)
+ui::TextLayoutMode modeOf(const ui::View &view)
 {
-    return view.window() ? view.window()->scale() : 1;
+    return view.window() ? view.window()->textLayoutMode() : ui::TextLayoutMode{};
 }
 
 }
@@ -115,7 +119,7 @@ std::string CodeCanvas::displayLine(int index) const
     return line(start.line).substr(0, start.column) + m_preedit + line(end.line).substr(end.column);
 }
 
-CodeLayout CodeCanvas::lineLayout(int displayIndex, double scale) const
+CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale) const
 {
     const auto *current = document();
     const auto s = selection();
@@ -127,7 +131,7 @@ CodeLayout CodeCanvas::lineLayout(int displayIndex, double scale) const
     // La línea compuesta usa texto provisional y no comparte intervalos con el búfer.
     const auto spans = current && (!composing || displayIndex != start.line)
         ? current->syntaxSpans(index) : std::span<const editor::SyntaxSpan>();
-    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans);
+    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans, {}, tabSize());
 }
 
 editor::TextPosition CodeCanvas::caret() const
@@ -140,25 +144,54 @@ editor::TextPosition CodeCanvas::caret() const
 
 ui::RectF CodeCanvas::caretRect(editor::TextPosition position) const
 {
-    const double scale = scaleOf(*this);
+    const ui::TextLayoutMode scale = modeOf(*this);
     const double height = CodeLayout::lineHeight(scale, m_zoom);
     const auto layout = lineLayout(position.line, scale);
-    return {insetX + layout.cursorToX(position.column), insetY + position.line * height, 1.5, height};
+    return {textLeft() + layout.cursorToX(position.column), insetY + position.line * height, 1.5, height};
 }
 
 editor::TextPosition CodeCanvas::positionAt(ui::PointF point)
 {
-    const double scale = scaleOf(*this);
+    const ui::TextLayoutMode scale = modeOf(*this);
     const int row = static_cast<int>(std::floor((point.y - insetY) / CodeLayout::lineHeight(scale, m_zoom)));
     const int index = std::clamp(row, 0, displayLineCount() - 1);
     const auto layout = lineLayout(index, scale);
-    return {index, static_cast<int>(layout.xToCursor(point.x - insetX))};
+    return {index, static_cast<int>(layout.xToCursor(point.x - textLeft()))};
+}
+
+int CodeCanvas::tabSize() const
+{
+    return document() ? document()->indentation().tabSize : 4;
+}
+
+void CodeCanvas::indentationChanged(bool textChanged)
+{
+    // El ancho de la tabulación cambia dónde cae cada columna.
+    m_widest = 0;
+    if (textChanged)
+        changed();
+    else
+        selectionChanged();
+}
+
+double CodeCanvas::textLeft() const
+{
+    if (!LineGutter::isShown())
+        return insetX;
+    return LineGutter::width(lineCount(), modeOf(*this), m_zoom);
+}
+
+void CodeCanvas::gutterChanged()
+{
+    requestLayout();
+    requestPaint();
+    updateTextInput();
 }
 
 ui::SizeF CodeCanvas::sizeHint() const
 {
-    return {m_widest + 2 * insetX,
-            displayLineCount() * CodeLayout::lineHeight(scaleOf(*this), m_zoom) + 2 * insetY};
+    return {m_widest + textLeft() + insetX,
+            insetY + displayLineCount() * CodeLayout::lineHeight(modeOf(*this), m_zoom) + bottomInset};
 }
 
 void CodeCanvas::post(std::function<void()> task)
@@ -206,13 +239,19 @@ void CodeCanvas::layout()
 
 void CodeCanvas::paint(ui::Painter &painter)
 {
-    const ui::Theme &theme = ui::Theme::current();
+    const EditorTheme theme = EditorTheme::current();
     painter.fillRect(localRect(), theme.background);
     if (!document())
         return;
 
-    const double scale = painter.scale();
+    const ui::TextLayoutMode scale = modeOf(*this);
     const double height = CodeLayout::lineHeight(scale, m_zoom);
+    const double left = textLeft();
+    // Otra ventana pudo mostrar u ocultar el canal, o cambiar sus cifras.
+    if (left != m_laidLeft) {
+        m_laidLeft = left;
+        post([this] { requestLayout(); });
+    }
     const double top = m_scroll.scrollPosition().y;
     const int first = std::max(0, static_cast<int>((top - insetY) / height));
     const int last = std::min(displayLineCount(),
@@ -251,7 +290,9 @@ void CodeCanvas::paint(ui::Painter &painter)
     bool grew = false;
     for (int i = first; i < last; ++i) {
         auto layout = lineLayout(i, scale);
-        const double y = insetY + i * height;
+        // Con una escala fraccionaria, el origen de cada fila cae en un píxel físico
+        // (redondeo con holgura, como text-editor) o el texto se corre un píxel en filas sueltas.
+        const double y = std::floor((insetY + i * height) * scale.scale + 0.5 + 1e-4) / scale.scale;
         while (current < state.items.size() && endOf(displayed(current)).line < i)
             ++current;
         auto after = current;
@@ -266,19 +307,21 @@ void CodeCanvas::paint(ui::Painter &painter)
             const double from = i == fromPosition.line ? layout.cursorToX(fromPosition.column) : 0;
             // Un hueco al final marca que el salto entra en la selección.
             const double to = i == toPosition.line ? layout.cursorToX(toPosition.column) : layout.width() + 6;
-            painter.fillRect({insetX + from, y, to - from, height}, theme.highlight);
+            painter.fillRect({left + from, y, to - from, height}, theme.selection);
         }
-        layout.draw(painter, {insetX, y});
+        if (LineGutter::isShown())
+            LineGutter::draw(painter, i + 1, left, y, scale, m_zoom, i == caret().line);
+        layout.draw(painter, {left, y});
         if (!m_preedit.empty() && i == start.line) {
             const double from = layout.cursorToX(start.column);
             const double to = layout.cursorToX(start.column + m_preedit.size());
-            painter.fillRect({insetX + from, y + height - 2, to - from, 1}, theme.text);
+            painter.fillRect({left + from, y + height - 2, to - from, 1}, theme.text);
         }
         if (hasFocus() && (m_caretVisible || !m_preedit.empty())) {
             for (auto index = current; index < after; ++index) {
                 const auto cursor = displayed(index).cursor;
                 if (cursor.line == i)
-                    painter.fillRect({insetX + layout.cursorToX(cursor.column), y, 1.5, height}, theme.text);
+                    painter.fillRect({left + layout.cursorToX(cursor.column), y, 1.5, height}, theme.text);
             }
         }
         if (layout.width() > m_widest) {
@@ -295,13 +338,13 @@ void CodeCanvas::paint(ui::Painter &painter)
 void CodeCanvas::reveal()
 {
     const ui::RectF at = caretRect(caret());
-    m_widest = std::max(m_widest, lineLayout(caret().line, scaleOf(*this)).width());
+    m_widest = std::max(m_widest, lineLayout(caret().line, modeOf(*this)).width());
     requestLayout();
     // Después de que el ScrollView conozca el tamaño nuevo.
     post([this, at, generation = m_documentGeneration] {
         if (generation != m_documentGeneration)
             return;
-        m_scroll.ensureVisible({at.x - insetX, at.y - insetY, at.width + 2 * insetX, at.height + 2 * insetY});
+        m_scroll.ensureVisible({at.x - textLeft(), at.y - insetY, at.width + textLeft() + insetX, at.height + insetY + bottomInset});
     });
 }
 
@@ -326,10 +369,10 @@ void CodeCanvas::moveTo(editor::TextPosition position, bool extend, bool keepX)
 
 void CodeCanvas::moveVertically(int lines, bool extend)
 {
-    const double scale = scaleOf(*this);
+    const ui::TextLayoutMode scale = modeOf(*this);
     const editor::TextPosition cursor = selection().cursor;
     const auto layoutForMove = [&](int index) {
-        return m_preedit.empty() ? lineLayout(index, scale) : CodeLayout(line(index), scale, m_zoom);
+        return m_preedit.empty() ? lineLayout(index, scale) : CodeLayout(line(index), scale, m_zoom, {}, {}, tabSize());
     };
     const double x = m_desiredX >= 0 ? m_desiredX : layoutForMove(cursor.line).cursorToX(cursor.column);
     const int index = cursor.line + lines;
@@ -382,6 +425,8 @@ void CodeCanvas::selectionChanged()
     requestPaint();
     reveal();
     updateTextInput();
+    if (onStateChanged)
+        onStateChanged();
 }
 
 void CodeCanvas::changed()
@@ -467,7 +512,7 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
     const bool command = event.modifiers & (ui::ControlModifier | ui::AltModifier | ui::SuperModifier);
     const editor::Selection s = selection();
     const int page = std::max(1, static_cast<int>(m_scroll.geometry().height
-                                                  / CodeLayout::lineHeight(scaleOf(*this), m_zoom)) - 1);
+                                                  / CodeLayout::lineHeight(modeOf(*this), m_zoom)) - 1);
     const editor::TextPosition last{lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
 
     if (control && !(event.modifiers & (ui::AltModifier | ui::SuperModifier))) {
@@ -623,6 +668,9 @@ void CodeCanvas::pointerPress(const ui::PointerEvent &event)
 {
     setFocus(ui::FocusReason::Mouse);
     if (event.button != ui::MouseButton::Left)
+        return;
+    // Un clic en el canal solo da el foco: no mueve el cursor.
+    if (LineGutter::isShown() && event.position.x < textLeft() - LineGutter::padding / 2)
         return;
     m_preedit.clear();
     m_dragging = false;
