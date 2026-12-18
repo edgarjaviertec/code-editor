@@ -354,6 +354,111 @@ TEST(SyntaxTest, CssExtension)
     EXPECT_EQ(Syntax::languageForExtension(".less"), "");
 }
 
+TEST(SyntaxTest, JsTokens)
+{
+    Document document("const x = 10; // nota\n"
+                      "function saludar(n) {\n"
+                      "  return /ab+c/gi.test(n) ? \"x\" : 'y';\n"
+                      "  const r = a / b / c;\n"
+                      "var y = 0x1F + 1e-3 + .5 + 12n;\n"
+                      "import { a as b } from \"m\";\n"
+                      "x.set(1); obj.get = 2;");
+    document.setFile({"app.js"});
+    ASSERT_EQ(document.language(), "js");
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Keyword), span(10, 2, SyntaxStyle::Number), span(14, 7, SyntaxStyle::Comment),
+    }));
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(0, 8, SyntaxStyle::Keyword), span(9, 7, SyntaxStyle::Function),
+    }));
+    // Tras «return» el «/» abre una expresión regular; tras un identificador es una división.
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{
+        span(2, 6, SyntaxStyle::Keyword), span(9, 8, SyntaxStyle::Escape), span(18, 4, SyntaxStyle::Function),
+        span(28, 3, SyntaxStyle::String), span(34, 3, SyntaxStyle::String),
+    }));
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{span(2, 5, SyntaxStyle::Keyword)}));
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{
+        span(0, 3, SyntaxStyle::Keyword), span(8, 4, SyntaxStyle::Number), span(15, 4, SyntaxStyle::Number),
+        span(22, 2, SyntaxStyle::Number), span(27, 3, SyntaxStyle::Number),
+    }));
+    // «as» y «from» son palabras clave solo donde lo piden; tras un punto son propiedades.
+    EXPECT_EQ(spans(document, 5), (std::vector<SyntaxSpan>{
+        span(0, 6, SyntaxStyle::Keyword), span(11, 2, SyntaxStyle::Keyword), span(18, 4, SyntaxStyle::Keyword),
+        span(23, 3, SyntaxStyle::String),
+    }));
+    EXPECT_EQ(spans(document, 6), (std::vector<SyntaxSpan>{
+        span(2, 3, SyntaxStyle::Function), span(6, 1, SyntaxStyle::Number), span(20, 1, SyntaxStyle::Number),
+    }));
+}
+
+TEST(SyntaxTest, JsTemplatesAndStrings)
+{
+    Document document("  const t = `hola ${n + `!${m}`} fin`;\n"
+                       "  const u = `a\nb ${x}\nc`;\n"
+                       "x = 'ab\\\ncd'; y = 1;\n"
+                       "/* abierto\nsigue */ z");
+    document.setLanguage("js");
+    // Las plantillas se anidan: el «}» que cierra cada ${ } vuelve al texto de la plantilla que la contiene.
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(2, 5, SyntaxStyle::Keyword), span(12, 6, SyntaxStyle::String), span(18, 2, SyntaxStyle::Escape),
+        span(24, 2, SyntaxStyle::String), span(26, 2, SyntaxStyle::Escape), span(29, 1, SyntaxStyle::Escape),
+        span(30, 1, SyntaxStyle::String), span(31, 1, SyntaxStyle::Escape), span(32, 5, SyntaxStyle::String),
+    }));
+    // Una plantilla abarca varias líneas.
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(2, 5, SyntaxStyle::Keyword), span(12, 2, SyntaxStyle::String),
+    }));
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{
+        span(0, 2, SyntaxStyle::String), span(2, 2, SyntaxStyle::Escape), span(5, 1, SyntaxStyle::Escape),
+    }));
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{span(0, 2, SyntaxStyle::String)}));
+    // Una cadena con «\» al final sigue en la línea siguiente.
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{
+        span(4, 3, SyntaxStyle::String), span(7, 1, SyntaxStyle::Escape),
+    }));
+    EXPECT_EQ(spans(document, 5).front(), span(0, 3, SyntaxStyle::String));
+    EXPECT_EQ(spans(document, 6).front(), span(0, 2, SyntaxStyle::Comment));
+    EXPECT_EQ(spans(document, 7).front(), span(0, 8, SyntaxStyle::Comment));
+}
+
+TEST(SyntaxTest, JsRecovery)
+{
+    Document document("const a = `x ${ {b: 1}.b } y`;\nfunction f() {\n  /* nota */\n  return `\n${g()}\n`;\n}\n"
+                      "const r = /[/]x/.test('s');\n");
+    document.setFile({"modulo.mjs"});
+    compareWithFresh(document, 0, document.buffer().lineCount(), "js");
+
+    // Quitar y poner una comilla invertida cambia el resto del archivo; hay que volver a lo de antes.
+    select(document, {0, 10}, {0, 11});
+    ASSERT_TRUE(document.insertText(""));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "js");
+    ASSERT_TRUE(document.insertText("`"));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "js");
+
+    std::mt19937 random(2029);
+    constexpr std::string_view edits[] = {"", "`", "${", "}", "{", "/*", "*/", "//", "\n", "\"", "'", "\\", "/", "x = 1"};
+    for (int attempt = 0; attempt < 300; ++attempt) {
+        SCOPED_TRACE(attempt);
+        const auto &buffer = document.buffer();
+        const int first = static_cast<int>(random() % buffer.lineCount());
+        const int last = std::min(buffer.lineCount() - 1, first + static_cast<int>(random() % 3));
+        select(document, {first, static_cast<int>(random() % (buffer.line(first).size() + 1))},
+                         {last, static_cast<int>(random() % (buffer.line(last).size() + 1))});
+        document.insertText(edits[random() % std::size(edits)]);
+        if (attempt % 3 == 0)
+            compareWithFresh(document, 0, buffer.lineCount(), "js");
+    }
+}
+
+TEST(SyntaxTest, JsExtensions)
+{
+    for (const char *extension : {".js", ".mjs", ".cjs", ".jsx", ".JS"})
+        EXPECT_EQ(Syntax::languageForExtension(extension), "js") << extension;
+    // TypeScript y JSON quedan fuera de esta subfase.
+    EXPECT_EQ(Syntax::languageForExtension(".ts"), "");
+    EXPECT_EQ(Syntax::languageForExtension(".json"), "");
+}
+
 TEST(SyntaxTest, StyleCountCoversEveryStyle)
 {
     // Las vistas dimensionan su paleta con Count: cada estilo nuevo necesita su color.

@@ -245,6 +245,9 @@ TEST_F(CutefishTest, StatusBarFormatMenus)
     ASSERT_TRUE(document.setLanguage("css"));
     window.updateStatus();
     EXPECT_EQ(bar->items()[3]->label()->text(), "CSS");
+    ASSERT_TRUE(document.setLanguage("js"));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[3]->label()->text(), "JavaScript");
     EXPECT_EQ(std::size(EditorTheme::current().styles), size_t(editor::SyntaxStyle::Count));
     ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Cr));
     window.updateStatus();

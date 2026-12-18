@@ -97,6 +97,44 @@ bool identifier(std::string_view text, std::size_t at, bool first)
     return (first ? start : continuation).find(text.substr(at, next(text, at) - at), 0).has_value();
 }
 
+const Words &jsKeywords()
+{
+    static const auto set = words(
+        "async await break case catch class const continue debugger default delete do else export extends finally "
+        "for function if import in instanceof let new return super switch this throw try typeof var void while with yield");
+    return set;
+}
+
+/// Palabras que solo son clave según el contexto: «set» y «from» también son nombres corrientes.
+const Words &jsContextualKeywords()
+{
+    static const auto set = words("as from get of set static");
+    return set;
+}
+
+const Words &jsConstants()
+{
+    static const auto set = words("true false null undefined NaN Infinity console window document globalThis");
+    return set;
+}
+
+/// Tras estas palabras un «/» abre una expresión regular, no una división.
+const Words &jsRegexKeywords()
+{
+    static const auto set = words("return typeof case in of delete void throw new else do yield await instanceof");
+    return set;
+}
+
+bool jsIdentStart(char c)
+{
+    return letter(c) || c == '$' || static_cast<unsigned char>(c) >= 0x80;
+}
+
+bool jsIdentChar(char c)
+{
+    return jsIdentStart(c) || digit(c);
+}
+
 bool cssIdentStart(char c)
 {
     return letter(c) || c == '-' || static_cast<unsigned char>(c) >= 0x80;
@@ -163,7 +201,9 @@ std::string_view Syntax::languageForExtension(std::string_view extension)
         return "cpp";
     if (extension == ".html" || extension == ".htm")
         return "html";
-    return extension == ".css" ? "css" : "";
+    if (extension == ".css")
+        return "css";
+    return extension == ".js" || extension == ".mjs" || extension == ".cjs" || extension == ".jsx" ? "js" : "";
 }
 
 void Syntax::setLanguage(std::string_view id)
@@ -172,6 +212,7 @@ void Syntax::setLanguage(std::string_view id)
                               : id == "cpp"  ? Language::Cpp
                               : id == "html" ? Language::Html
                               : id == "css"  ? Language::Css
+                              : id == "js"   ? Language::Js
                                              : Language::Plain;
     if (language == m_language)
         return;
@@ -186,6 +227,7 @@ std::string_view Syntax::language() const
     case Language::Cpp: return "cpp";
     case Language::Html: return "html";
     case Language::Css: return "css";
+    case Language::Js: return "js";
     case Language::Plain: break;
     }
     return "";
@@ -193,7 +235,10 @@ std::string_view Syntax::language() const
 
 Syntax::State Syntax::initialState() const
 {
-    return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css ? Mode::Css : Mode::Code, 0, 0};
+    return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css  ? Mode::Css
+                                                       : m_language == Language::Js ? Mode::Js
+                                                                                    : Mode::Code,
+            0, 0};
 }
 
 Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
@@ -201,6 +246,7 @@ Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vect
     switch (incoming.mode) {
     case Mode::Markup: return highlightMarkup(text, incoming, spans);
     case Mode::Css: return highlightCss(text, incoming, spans);
+    case Mode::Js: return highlightJs(text, incoming, spans);
     case Mode::Code:
     case Mode::Unknown: break;
     }
@@ -662,6 +708,227 @@ Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::v
             } else if (selector) {
                 add(spans, start, i, inBracket ? SyntaxStyle::Attribute : SyntaxStyle::Tag);
             }
+        } else {
+            i = next(text, i);
+        }
+    }
+    return result();
+}
+
+/// JavaScript por líneas. Deja abierto para la siguiente un comentario, una plantilla con comillas invertidas
+/// (que abarca líneas), una cadena con «\» al final y las interpolaciones «${ }» pendientes: cuántas hay en el
+/// subestado y, en `data`, un cuarteto por cada una con las llaves que lleva abiertas.
+Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    std::uint8_t sub = incoming.mode == Mode::Js ? incoming.sub : std::uint8_t{JsNormal};
+    std::uint32_t data = incoming.mode == Mode::Js ? incoming.data : 0;
+    const auto size = text.size();
+    const auto result = [&] { return State{Mode::Js, sub, data}; };
+    const auto kindOf = [&] { return static_cast<std::uint8_t>(sub & JsKindMask); };
+    const auto setKind = [&](std::uint8_t kind) { sub = static_cast<std::uint8_t>((sub & ~JsKindMask) | kind); };
+    const auto levels = [&] { return static_cast<unsigned>(sub >> JsLevelShift); };
+    constexpr unsigned maxLevels = 7;
+    const auto skipSpace = [&](std::size_t i) {
+        while (i < size && asciiSpace(text[i]))
+            ++i;
+        return i;
+    };
+    // Una cadena sin cerrar termina con la línea, salvo que acabe en «\».
+    const auto scanString = [&](std::size_t start, std::size_t &i, char quote) {
+        while (i < size) {
+            if (text[i] == quote) {
+                add(spans, start, ++i, SyntaxStyle::String);
+                return false;
+            }
+            if (text[i] == '\\') {
+                add(spans, start, i, SyntaxStyle::String);
+                const auto escape = i++;
+                if (i == size) {
+                    add(spans, escape, i, SyntaxStyle::Escape);
+                    return true;
+                }
+                i = next(text, i);
+                add(spans, escape, i, SyntaxStyle::Escape);
+                start = i;
+            } else {
+                i = next(text, i);
+            }
+        }
+        add(spans, start, i, SyntaxStyle::String);
+        return false;
+    };
+    enum class Template { Closed, EndOfLine, Interpolation };
+    // El texto de una plantilla desde `i`, que ya está dentro de ella. Se detiene al cerrarla, al abrir «${» o
+    // al acabar la línea, porque una plantilla sigue en la línea siguiente.
+    const auto scanTemplate = [&](std::size_t start, std::size_t &i) {
+        while (i < size) {
+            if (text[i] == '`') {
+                add(spans, start, ++i, SyntaxStyle::String);
+                return Template::Closed;
+            }
+            if (text[i] == '\\') {
+                add(spans, start, i, SyntaxStyle::String);
+                const auto escape = i++;
+                if (i < size)
+                    i = next(text, i);
+                add(spans, escape, i, SyntaxStyle::Escape);
+                start = i;
+            } else if (text.substr(i, 2) == "${" && levels() < maxLevels) {
+                add(spans, start, i, SyntaxStyle::String);
+                add(spans, i, i + 2, SyntaxStyle::Escape);
+                i += 2;
+                return Template::Interpolation;
+            } else {
+                i = next(text, i);
+            }
+        }
+        add(spans, start, i, SyntaxStyle::String);
+        return Template::EndOfLine;
+    };
+    // Qué ocurre tras leer parte de una plantilla. Devuelve true si la línea terminó dentro de ella.
+    const auto afterTemplate = [&](Template outcome) {
+        if (outcome == Template::Closed) {
+            setKind(JsNormal);
+        } else if (outcome == Template::Interpolation) {
+            sub = static_cast<std::uint8_t>(sub + (1 << JsLevelShift));
+            data <<= 4;
+            setKind(JsNormal);
+        }
+        return outcome == Template::EndOfLine;
+    };
+    // ¿Un «/» aquí abre una expresión regular? Depende de lo que haya antes, y es una aproximación.
+    const auto regexAllowedAt = [&](std::size_t at) {
+        while (at > 0 && asciiSpace(text[at - 1]))
+            --at;
+        if (at == 0)
+            return true;
+        const char before = text[at - 1];
+        if (jsIdentChar(before)) {
+            auto begin = at;
+            while (begin > 0 && jsIdentChar(text[begin - 1]))
+                --begin;
+            return jsRegexKeywords().contains(text.substr(begin, at - begin));
+        }
+        return std::string_view("(,=:[!&|?{;+-*%<>~^").find(before) != std::string_view::npos;
+    };
+
+    // Una línea vacía cierra una cadena que venía con «\» al final.
+    if (size == 0 && kindOf() >= JsDoubleQuote)
+        setKind(JsNormal);
+
+    std::size_t i = 0;
+    while (i < size) {
+        const auto kind = kindOf();
+        if (kind == JsBlockComment) {
+            const auto close = text.find("*/", i);
+            if (close == text.npos) {
+                add(spans, i, size, SyntaxStyle::Comment);
+                return result();
+            }
+            add(spans, i, close + 2, SyntaxStyle::Comment);
+            i = close + 2;
+            setKind(JsNormal);
+            continue;
+        }
+        if (kind == JsTemplate) {
+            if (afterTemplate(scanTemplate(i, i)))
+                return result();
+            continue;
+        }
+        if (kind != JsNormal) {
+            if (scanString(i, i, kind == JsDoubleQuote ? '"' : '\''))
+                return result();
+            setKind(JsNormal);
+            continue;
+        }
+
+        const char c = text[i];
+        const auto start = i;
+        if (asciiSpace(c)) {
+            ++i;
+        } else if (text.substr(i, 2) == "//") {
+            add(spans, i, size, SyntaxStyle::Comment);
+            return result();
+        } else if (text.substr(i, 2) == "/*") {
+            add(spans, i, i + 2, SyntaxStyle::Comment);
+            i += 2;
+            setKind(JsBlockComment);
+        } else if (c == '/' && regexAllowedAt(i)) {
+            // Una expresión regular cabe en la línea: /.../ con banderas. Los corchetes pueden llevar un «/».
+            auto end = i + 1;
+            bool inClass = false;
+            while (end < size && (inClass || text[end] != '/')) {
+                if (text[end] == '\\' && end + 1 < size)
+                    ++end;
+                else if (text[end] == '[')
+                    inClass = true;
+                else if (text[end] == ']')
+                    inClass = false;
+                ++end;
+            }
+            if (end < size && end > i + 1) {
+                ++end;
+                while (end < size && letter(text[end]))
+                    ++end;
+                add(spans, start, end, SyntaxStyle::Escape);
+                i = end;
+            } else {
+                ++i;
+            }
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            if (scanString(start, i, c)) {
+                setKind(c == '"' ? JsDoubleQuote : JsSingleQuote);
+                return result();
+            }
+        } else if (c == '`') {
+            ++i;
+            setKind(JsTemplate);
+            if (afterTemplate(scanTemplate(start, i)))
+                return result();
+        } else if (digit(c) || (c == '.' && i + 1 < size && digit(text[i + 1]))) {
+            i = numberEnd(text, i, false);
+            add(spans, start, i, SyntaxStyle::Number);
+        } else if (c == '{') {
+            // Las llaves de dentro de una interpolación se cuentan para saber cuál es la que la cierra.
+            if (levels() > 0 && (data & 15u) < 15u)
+                ++data;
+            ++i;
+        } else if (c == '}') {
+            if (levels() > 0 && (data & 15u) == 0) {
+                add(spans, i, i + 1, SyntaxStyle::Escape);
+                ++i;
+                sub = static_cast<std::uint8_t>(sub - (1 << JsLevelShift));
+                data >>= 4;
+                setKind(JsTemplate);
+            } else {
+                if (levels() > 0 && (data & 15u) < 15u)
+                    --data;
+                ++i;
+            }
+        } else if (jsIdentStart(c)) {
+            while (i < size && jsIdentChar(text[i]))
+                ++i;
+            if (!spans)
+                continue;
+            const auto word = text.substr(start, i - start);
+            const auto after = skipSpace(i);
+            auto before = start;
+            while (before > 0 && asciiSpace(text[before - 1]))
+                --before;
+            // Tras un punto es una propiedad: «x.set(1)» no es la palabra clave set.
+            const bool property = before > 0 && text[before - 1] == '.';
+            const char following = after < size ? text[after] : '\0';
+            if (!property && jsKeywords().contains(word))
+                add(spans, start, i, SyntaxStyle::Keyword);
+            else if (!property && jsConstants().contains(word))
+                add(spans, start, i, SyntaxStyle::Constant);
+            else if (!property && jsContextualKeywords().contains(word)
+                     && (jsIdentStart(following) || following == '"' || following == '\'' || following == '`'
+                         || following == '{' || following == '*' || following == '['))
+                add(spans, start, i, SyntaxStyle::Keyword);
+            else if (following == '(')
+                add(spans, start, i, SyntaxStyle::Function);
         } else {
             i = next(text, i);
         }

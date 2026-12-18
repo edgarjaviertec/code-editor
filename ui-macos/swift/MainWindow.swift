@@ -310,7 +310,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
         status.popUps.language.build = { [weak self] popUp in
             guard let self = self else { return }
             let current = (try? self.engine.info(of: id).language) ?? ""
-            for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++"), ("html", "HTML"), ("css", "CSS")] {
+            for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++"), ("html", "HTML"), ("css", "CSS"),
+                                      ("js", "JavaScript")] {
                 popUp.addAction(name, current: language == current) { [weak self] in
                     guard let self = self else { return }
                     self.change(id) { try self.engine.setLanguage(language, in: id) }
