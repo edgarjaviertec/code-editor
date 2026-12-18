@@ -454,9 +454,35 @@ TEST(SyntaxTest, JsExtensions)
 {
     for (const char *extension : {".js", ".mjs", ".cjs", ".jsx", ".JS"})
         EXPECT_EQ(Syntax::languageForExtension(extension), "js") << extension;
-    // TypeScript y JSON quedan fuera de esta subfase.
+    // TypeScript queda fuera de la fase.
     EXPECT_EQ(Syntax::languageForExtension(".ts"), "");
-    EXPECT_EQ(Syntax::languageForExtension(".json"), "");
+}
+
+TEST(SyntaxTest, JsonTokens)
+{
+    Document document("{\"a\": [1, -2.5e+3, true, null, \"x\\n\\u00e9\"], \"b\\\"c\": {}}\n"
+                      "  \"k\"  : 1\n\"abc\n[tru, nulo, \"\"]");
+    document.setFile({"datos.json"});
+    ASSERT_EQ(document.language(), "json");
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(1, 3, SyntaxStyle::Key), span(7, 1, SyntaxStyle::Number), span(10, 7, SyntaxStyle::Number),
+        span(19, 4, SyntaxStyle::Constant), span(25, 4, SyntaxStyle::Constant),
+        span(31, 2, SyntaxStyle::String), span(33, 2, SyntaxStyle::Escape), span(35, 6, SyntaxStyle::Escape),
+        span(41, 1, SyntaxStyle::String), span(45, 6, SyntaxStyle::Key),
+    }));
+    // La clave se reconoce aunque haya espacios antes de los dos puntos.
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(2, 3, SyntaxStyle::Key), span(9, 1, SyntaxStyle::Number),
+    }));
+    // Una cadena sin cerrar termina con la línea; las palabras que no son literales no se destacan.
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{span(0, 4, SyntaxStyle::String)}));
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{span(12, 2, SyntaxStyle::String)}));
+
+    // Sin estado entre líneas: editar una no cambia las demás.
+    select(document, {2, 0}, {2, 0});
+    ASSERT_TRUE(document.insertText("\""));
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{span(0, 2, SyntaxStyle::String)}));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "json");
 }
 
 TEST(SyntaxTest, StyleCountCoversEveryStyle)

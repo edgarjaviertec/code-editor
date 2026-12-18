@@ -416,6 +416,7 @@ struct MacTextTests {
         check(try engine.setLanguage("html", in: state) && stateView.statusState().language == "HTML", "lenguaje HTML")
         check(try engine.setLanguage("css", in: state) && stateView.statusState().language == "CSS", "lenguaje CSS")
         check(try engine.setLanguage("js", in: state) && stateView.statusState().language == "JavaScript", "lenguaje JavaScript")
+        check(try engine.setLanguage("json", in: state) && stateView.statusState().language == "JSON", "lenguaje JSON")
         check(EditorTheme.light.styles.count == 15 && EditorTheme.dark.styles.count == 15, "un color por estilo")
         check(EditorTheme.light.styles[10] != EditorTheme.light.text && EditorTheme.dark.styles[11] != EditorTheme.dark.text,
               "etiqueta y atributo se distinguen del texto")

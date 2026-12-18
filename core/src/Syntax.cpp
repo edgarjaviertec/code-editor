@@ -203,7 +203,9 @@ std::string_view Syntax::languageForExtension(std::string_view extension)
         return "html";
     if (extension == ".css")
         return "css";
-    return extension == ".js" || extension == ".mjs" || extension == ".cjs" || extension == ".jsx" ? "js" : "";
+    if (extension == ".js" || extension == ".mjs" || extension == ".cjs" || extension == ".jsx")
+        return "js";
+    return extension == ".json" ? "json" : "";
 }
 
 void Syntax::setLanguage(std::string_view id)
@@ -213,6 +215,7 @@ void Syntax::setLanguage(std::string_view id)
                               : id == "html" ? Language::Html
                               : id == "css"  ? Language::Css
                               : id == "js"   ? Language::Js
+                              : id == "json" ? Language::Json
                                              : Language::Plain;
     if (language == m_language)
         return;
@@ -228,6 +231,7 @@ std::string_view Syntax::language() const
     case Language::Html: return "html";
     case Language::Css: return "css";
     case Language::Js: return "js";
+    case Language::Json: return "json";
     case Language::Plain: break;
     }
     return "";
@@ -237,7 +241,8 @@ Syntax::State Syntax::initialState() const
 {
     return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css  ? Mode::Css
                                                        : m_language == Language::Js ? Mode::Js
-                                                                                    : Mode::Code,
+                                                       : m_language == Language::Json ? Mode::Json
+                                                                                      : Mode::Code,
             0, 0};
 }
 
@@ -247,6 +252,7 @@ Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vect
     case Mode::Markup: return highlightMarkup(text, incoming, spans);
     case Mode::Css: return highlightCss(text, incoming, spans);
     case Mode::Js: return highlightJs(text, incoming, spans);
+    case Mode::Json: return highlightJson(text, spans);
     case Mode::Code:
     case Mode::Unknown: break;
     }
@@ -934,6 +940,65 @@ Syntax::State Syntax::highlightJs(std::string_view text, State incoming, std::ve
         }
     }
     return result();
+}
+
+/// JSON por líneas. Nada queda abierto para la siguiente: una cadena sin cerrar termina con la línea, y por eso
+/// el estado es siempre el mismo. Una cadena seguida de «:» es una clave.
+Syntax::State Syntax::highlightJson(std::string_view text, std::vector<SyntaxSpan> *spans) const
+{
+    const auto size = text.size();
+    std::size_t i = 0;
+    while (i < size) {
+        const char c = text[i];
+        const auto start = i;
+        if (c == '"') {
+            auto close = i + 1;
+            while (close < size && text[close] != '"')
+                close = text[close] == '\\' ? std::min(size, close + 2) : next(text, close);
+            const bool closed = close < size;
+            auto after = closed ? close + 1 : size;
+            while (after < size && asciiSpace(text[after]))
+                ++after;
+            if (closed && after < size && text[after] == ':') {
+                add(spans, start, close + 1, SyntaxStyle::Key);
+                i = close + 1;
+                continue;
+            }
+            // Un valor: los escapes (\n, \" y \u00e9) se destacan dentro de la cadena.
+            const auto end = closed ? close + 1 : size;
+            auto segment = start;
+            i = start + 1;
+            while (i < end) {
+                if (text[i] != '\\') {
+                    i = next(text, i);
+                    continue;
+                }
+                add(spans, segment, i, SyntaxStyle::String);
+                const auto escape = i;
+                i = std::min(end, i + 2);
+                if (i < end && text[i - 1] == 'u') {
+                    for (int digits = 0; digits < 4 && i < end && hexDigit(text[i]); ++digits)
+                        ++i;
+                }
+                add(spans, escape, i, SyntaxStyle::Escape);
+                segment = i;
+            }
+            add(spans, segment, end, SyntaxStyle::String);
+            i = end;
+        } else if (digit(c) || (c == '-' && i + 1 < size && digit(text[i + 1]))) {
+            i = numberEnd(text, c == '-' ? i + 1 : i, false);
+            add(spans, start, i, SyntaxStyle::Number);
+        } else if (letter(c)) {
+            while (i < size && letter(text[i]))
+                ++i;
+            const auto word = text.substr(start, i - start);
+            if (word == "true" || word == "false" || word == "null")
+                add(spans, start, i, SyntaxStyle::Constant);
+        } else {
+            i = next(text, i);
+        }
+    }
+    return {Mode::Json, 0, 0};
 }
 
 void Syntax::updateStates(const TextBuffer &buffer, int line)

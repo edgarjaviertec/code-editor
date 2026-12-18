@@ -36,7 +36,7 @@ public:
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
     void setLanguage(std::string_view id);
-    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp", "html", "css" o "js".
+    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp", "html", "css", "js" o "json".
     std::string_view language() const;
     /// Número de líneas completas sustituidas desde firstLine, incluida la línea donde se edita.
     void invalidate(int firstLine, int removed, int added);
@@ -46,12 +46,12 @@ public:
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
 
 private:
-    enum class Language { Plain, C, Cpp, Html, Css, Js };
+    enum class Language { Plain, C, Cpp, Html, Css, Js, Json };
 
     /// Cómo se lee el texto: cada modo interpreta su propio subestado, que es lo que una línea deja
     /// abierto para la siguiente (un comentario, una cadena o una etiqueta). El modo viaja en el
     /// estado para que un lenguaje pueda incrustar a otro sin cambiar el resto del motor.
-    enum class Mode : std::uint8_t { Code, Markup, Css, Js, Unknown };
+    enum class Mode : std::uint8_t { Code, Markup, Css, Js, Json, Unknown };
     struct State {
         Mode mode = Mode::Code;
         std::uint8_t sub = 0;
@@ -98,6 +98,7 @@ private:
     State highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightJs(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    State highlightJson(std::string_view text, std::vector<SyntaxSpan> *spans) const;
     void updateStates(const TextBuffer &buffer, int line);
 
     Language m_language = Language::Plain;
