@@ -108,11 +108,12 @@ int ce_modified(const CEEngine *engine, CEDocument id, int *out);
 int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
 /* Cómo se guarda el documento y su lenguaje de resaltado, por la extensión de su ruta:
    "" (texto plano), "c" o "cpp". «language» es una vista estática, válida siempre. */
-typedef struct { int bom; int crlf; CEBytes language; CEBytes encoding; } CEDocumentInfo;
+/* «line_ending»: 0 LF (Unix), 1 CRLF (Windows) o 2 CR (Mac clásico). */
+typedef struct { int bom; int line_ending; CEBytes language; CEBytes encoding; } CEDocumentInfo;
 int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out);
 /* Eligen cómo se guarda y cómo se resalta. No son ediciones, pero dejan el documento modificado
    (salvo el lenguaje). CE_NO_CHANGE si ya valía eso; el lenguaje desconocido es texto plano. */
-int ce_set_crlf(CEEngine *engine, CEDocument id, int crlf);
+int ce_set_line_ending(CEEngine *engine, CEDocument id, int line_ending);
 int ce_set_bom(CEEngine *engine, CEDocument id, int bom);
 int ce_set_language(CEEngine *engine, CEDocument id, CEBytes language);
 /* Las codificaciones que se saben leer y escribir: UTF-8, UTF-16 LE y BE, Windows-1252, ISO-8859-1,

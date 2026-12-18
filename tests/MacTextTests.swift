@@ -389,7 +389,7 @@ struct MacTextTests {
         for item in [bar.items.language, bar.items.lineEnding, bar.items.encoding] { item.onClick?(item) }
         check(clicks == "LEC", "lenguaje, fin de línea y codificación abren su menú")
         // Los cambios de formato dejan el documento modificado, y el lenguaje cambia el resaltado.
-        check(try engine.setCrlf(true, in: state) && !(try engine.setCrlf(true, in: state)), "fin de línea CRLF")
+        check(try engine.setLineEnding(.crlf, in: state) && !(try engine.setLineEnding(.crlf, in: state)), "fin de línea CRLF")
         check(try engine.isModified(state), "cambiar el fin de línea modifica el documento")
         check(try engine.setBom(true, in: state), "BOM")
         check(try engine.setLanguage("cpp", in: state) && (try engine.info(of: state).language) == "cpp", "lenguaje C++")

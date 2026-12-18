@@ -320,14 +320,14 @@ TEST(FileIOTest, ChosenFormatIsSavedAndMarksModified)
     EXPECT_EQ(document.language(), "c");
 
     // Elegir el fin de línea y el BOM deja el documento modificado sin tocar el texto.
-    ASSERT_TRUE(document.setCrlf(true));
-    EXPECT_FALSE(document.setCrlf(true));
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Crlf));
+    EXPECT_FALSE(document.setLineEnding(editor::LineEnding::Crlf));
     EXPECT_TRUE(document.modified());
     // Volver al valor guardado lo deja limpio otra vez.
-    ASSERT_TRUE(document.setCrlf(false));
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Lf));
     EXPECT_FALSE(document.modified());
 
-    ASSERT_TRUE(document.setCrlf(true));
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Crlf));
     ASSERT_TRUE(document.setBom(true));
     ASSERT_TRUE(engine.saveAs(id, file, ec, true)) << ec.message();
     EXPECT_EQ(get(file), "\xEF\xBB\xBF" "a\r\nb\r\n");
@@ -441,6 +441,44 @@ TEST(FileIOTest, ReopenWithEncoding)
     EXPECT_EQ(ec, FileError::Undecodable);
     ASSERT_TRUE(engine.reopen(id, "UTF-8", ec)) << ec.message();
     EXPECT_EQ(document.buffer().line(0), "\xC3\xB1");
+}
+
+TEST(FileIOTest, ClassicMacLineEndings)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "clasico.txt";
+    const fs::path out = folder.path / "salida.txt";
+    // Solo CR y ningún LF: son los saltos del Mac clásico; en memoria, LF.
+    put(file, "uno\rdos\rtres\r");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    editor::Document &document = *engine.document(id);
+    EXPECT_EQ(document.file().lineEnding, editor::LineEnding::Cr);
+    EXPECT_EQ(document.buffer().lineCount(), 4);
+    EXPECT_EQ(document.buffer().line(1), "dos");
+    EXPECT_FALSE(document.modified());
+    ASSERT_TRUE(engine.saveAs(id, out, ec)) << ec.message();
+    EXPECT_EQ(get(out), "uno\rdos\rtres\r");
+
+    // Elegir otro fin de línea convierte al guardar y deja el documento modificado.
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Lf));
+    EXPECT_TRUE(document.modified());
+    ASSERT_TRUE(engine.saveAs(id, out, ec, true)) << ec.message();
+    EXPECT_EQ(get(out), "uno\ndos\ntres\n");
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Cr));
+    ASSERT_TRUE(engine.saveAs(id, out, ec, true)) << ec.message();
+    EXPECT_EQ(get(out), "uno\rdos\rtres\r");
+
+    // Con un LF en el archivo, un CR suelto sigue siendo contenido.
+    put(file, "a\rb\nc\n");
+    EditorEngine other;
+    const auto mixed = other.openFile(file, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    EXPECT_EQ(other.document(mixed)->file().lineEnding, editor::LineEnding::Lf);
+    EXPECT_EQ(other.document(mixed)->buffer().line(0), "a\rb");
 }
 
 TEST(FileIOTest, KeepsAttributesAndAcl)

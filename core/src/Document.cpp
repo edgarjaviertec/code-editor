@@ -189,11 +189,11 @@ void Document::setFile(FileInfo file)
     m_file = std::move(file);
 }
 
-bool Document::setCrlf(bool crlf)
+bool Document::setLineEnding(LineEnding lineEnding)
 {
-    if (m_file.crlf == crlf)
+    if (m_file.lineEnding == lineEnding)
         return false;
-    m_file.crlf = crlf;
+    m_file.lineEnding = lineEnding;
     return true;
 }
 
@@ -227,7 +227,7 @@ void Document::reload(std::string_view utf8, FileInfo file)
     m_revision = revision;
     m_syntax.setLanguage(language);
     m_savedBom = file.bom;
-    m_savedCrlf = file.crlf;
+    m_savedLineEnding = file.lineEnding;
     m_savedEncoding = file.encoding;
     m_file = std::move(file);
 }

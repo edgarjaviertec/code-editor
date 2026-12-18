@@ -278,14 +278,17 @@ int main(void)
         {
             CEDocumentInfo info = {0};
             CHECK(ce_document_info(engine, doc, &info) == CE_OK);
-            CHECK(info.bom == 0 && info.crlf == 0 && info.language.size == 0);
+            CHECK(info.bom == 0 && info.line_ending == 0 && info.language.size == 0);
             CHECK(ce_document_info(engine, doc, NULL) == CE_INVALID_ARGUMENT);
-            CHECK(ce_set_crlf(engine, doc, 1) == CE_OK && ce_set_crlf(engine, doc, 1) == CE_NO_CHANGE);
+            CHECK(ce_set_line_ending(engine, doc, 1) == CE_OK && ce_set_line_ending(engine, doc, 1) == CE_NO_CHANGE);
+            CHECK(ce_set_line_ending(engine, doc, 2) == CE_OK && ce_set_line_ending(engine, doc, 3) == CE_INVALID_ARGUMENT);
+            CHECK(ce_set_line_ending(engine, doc, -1) == CE_INVALID_ARGUMENT);
+            CHECK(ce_set_line_ending(engine, doc, 1) == CE_OK);
             CHECK(ce_set_bom(engine, doc, 1) == CE_OK && ce_set_bom(engine, doc, 1) == CE_NO_CHANGE);
             CHECK(ce_set_language(engine, doc, bytes("cpp", 3)) == CE_OK);
             CHECK(ce_set_language(engine, doc, bytes("cpp", 3)) == CE_NO_CHANGE);
             CHECK(ce_document_info(engine, doc, &info) == CE_OK);
-            CHECK(info.bom == 1 && info.crlf == 1 && info.language.size == 3);
+            CHECK(info.bom == 1 && info.line_ending == 1 && info.language.size == 3);
             CHECK(ce_set_language(engine, doc, bytes(NULL, 3)) == CE_INVALID_ARGUMENT);
             /* Codificaciones: la lista, elegir una, y recargar solo con ruta y sin cambios. */
             {

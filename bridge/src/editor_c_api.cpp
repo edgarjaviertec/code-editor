@@ -351,15 +351,19 @@ int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out)
     const std::string_view language = document->language();
     // La codificación es siempre uno de los identificadores estáticos de la lista.
     const std::string_view encoding = editor::TextCodec::canonical(file.encoding);
-    *out = {file.bom ? 1 : 0, file.crlf ? 1 : 0,
+    *out = {file.bom ? 1 : 0, static_cast<int>(file.lineEnding),
             {reinterpret_cast<const uint8_t *>(language.data()), language.size()},
             {reinterpret_cast<const uint8_t *>(encoding.data()), encoding.size()}};
     return CE_OK;
 }
 
-int ce_set_crlf(CEEngine *engine, CEDocument id, int crlf)
+int ce_set_line_ending(CEEngine *engine, CEDocument id, int lineEnding)
 {
-    return edit(engine, id, [crlf](editor::Document &document) { return document.setCrlf(crlf != 0); });
+    if (lineEnding < 0 || lineEnding > static_cast<int>(editor::LineEnding::Cr))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [lineEnding](editor::Document &document) {
+        return document.setLineEnding(static_cast<editor::LineEnding>(lineEnding));
+    });
 }
 
 int ce_set_bom(CEEngine *engine, CEDocument id, int bom)

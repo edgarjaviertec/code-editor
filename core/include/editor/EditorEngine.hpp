@@ -20,7 +20,7 @@ struct FileRequest {
     Kind kind = Kind::Open;
     DocumentId id = 0;
     /// El texto a escribir; al abrir solo cuenta su ruta.
-    FileData data{{}, {}, false, false};
+    FileData data{{}, {}, false, LineEnding::Lf};
     /// Al abrir, la codificación a usar; vacía la deduce de los bytes.
     std::string encoding;
     std::optional<FileStamp> expected;
@@ -32,7 +32,7 @@ struct FileRequest {
 
 struct FileResult {
     FileRequest request;
-    FileData data{{}, {}, false, false};
+    FileData data{{}, {}, false, LineEnding::Lf};
     std::optional<FileStamp> stamp;
     std::error_code error;
 };

@@ -564,7 +564,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         case "c": state.language = "C"
         default: state.language = "Texto sin formato"
         }
-        state.lineEnding = info?.crlf == true ? "CRLF" : "LF"
+        state.lineEnding = (info?.lineEnding ?? .lf).shortName
         let name = engine.encodings.first { $0.id == info?.encoding }?.shortName ?? "UTF-8"
         state.encoding = info?.bom == true ? name + " BOM" : name
         return state

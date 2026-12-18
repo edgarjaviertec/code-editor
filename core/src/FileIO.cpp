@@ -172,7 +172,7 @@ std::optional<FileStamp> FileIO::stamp(const fs::path &path, std::error_code &ec
 FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_view encoding)
 {
     ec.clear();
-    FileData data{path, {}, false, false};
+    FileData data{path, {}, false, LineEnding::Lf};
     // O_NONBLOCK impide quedarse esperando si la ruta es una tubería.
     const Descriptor file(::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
     struct stat info {};
@@ -243,11 +243,19 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_vie
         ec = FileError::MixedLineEndings;
         return data;
     }
-    data.crlf = withReturn != 0;
-    data.utf8.reserve(text.size() - withReturn);
+    data.lineEnding = withReturn != 0 ? LineEnding::Crlf : LineEnding::Lf;
+    // Sin ningún LF, los CR son los saltos de línea del Mac clásico; con LF, un CR suelto es contenido.
+    const bool classicMac = breaks == 0 && text.find('\r') != std::string_view::npos;
+    if (classicMac)
+        data.lineEnding = LineEnding::Cr;
+    data.utf8.reserve(text.size());
     for (std::size_t i = 0; i < text.size(); ++i) {
+        if (classicMac && text[i] == '\r') {
+            data.utf8 += '\n';
+            continue;
+        }
         // Un CR suelto es contenido y se conserva.
-        if (data.crlf && text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+        if (data.lineEnding == LineEnding::Crlf && text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
             continue;
         data.utf8 += text[i];
     }
@@ -261,7 +269,11 @@ bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std:
     std::string text;
     text.reserve(data.utf8.size());
     for (const char c : data.utf8) {
-        if (data.crlf && c == '\n')
+        if (c == '\n' && data.lineEnding == LineEnding::Cr) {
+            text += '\r';
+            continue;
+        }
+        if (c == '\n' && data.lineEnding == LineEnding::Crlf)
             text += '\r';
         text += c;
     }

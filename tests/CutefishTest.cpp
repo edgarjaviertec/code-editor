@@ -231,12 +231,17 @@ TEST_F(CutefishTest, StatusBarFormatMenus)
 
     // Elegir un formato cambia lo que muestra la barra y deja el documento modificado.
     EXPECT_FALSE(document.modified());
-    ASSERT_TRUE(document.setCrlf(true));
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Crlf));
     ASSERT_TRUE(document.setBom(true));
     ASSERT_TRUE(document.setLanguage("cpp"));
     window.updateStatus();
     EXPECT_EQ(bar->items()[3]->label()->text(), "C++");
     EXPECT_EQ(bar->items()[4]->label()->text(), "CRLF");
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Cr));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[4]->label()->text(), "CR");
+    ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Crlf));
+    window.updateStatus();
     EXPECT_EQ(bar->items()[5]->label()->text(), "UTF-8 BOM");
     EXPECT_TRUE(document.modified());
 

@@ -31,12 +31,16 @@ enum class FileError {
 
 std::error_code make_error_code(FileError error);
 
+/// Cómo termina cada línea en el archivo: LF (Unix), CRLF (Windows) o CR (Mac clásico).
+/// En memoria el texto siempre usa LF.
+enum class LineEnding { Lf, Crlf, Cr };
+
 struct FileData {
     fs::path path;
     /// Sin BOM y con LF como único salto.
     std::string utf8;
     bool bom;
-    bool crlf;
+    LineEnding lineEnding;
     /// Con la que se leyó o se escribirá: uno de los identificadores de `TextCodec`.
     std::string encoding = "UTF-8";
 };

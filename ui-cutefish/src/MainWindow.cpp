@@ -763,12 +763,14 @@ void MainWindow::popUpLineEndingMenu(ui::PointF position)
     if (!document)
         return;
     m_indentationMenu = std::make_unique<ui::Menu>();
-    const std::pair<bool, const char *> endings[] = {{false, "Unix (LF)"}, {true, "Windows (CRLF)"}};
-    for (const auto &[crlf, name] : endings) {
-        const bool useCrlf = crlf;
+    const std::pair<editor::LineEnding, const char *> endings[] = {
+        {editor::LineEnding::Lf, "Unix (LF)"}, {editor::LineEnding::Crlf, "Windows (CRLF)"},
+        {editor::LineEnding::Cr, "Classic Mac (CR)"}};
+    for (const auto &[lineEnding, name] : endings) {
+        const editor::LineEnding chosen = lineEnding;
         const std::size_t item = m_indentationMenu->addItem(
-            name, [this, useCrlf] { changeFormat([useCrlf](editor::Document &d) { d.setCrlf(useCrlf); }); });
-        m_indentationMenu->setItemChecked(item, document->file().crlf == useCrlf);
+            name, [this, chosen] { changeFormat([chosen](editor::Document &d) { d.setLineEnding(chosen); }); });
+        m_indentationMenu->setItemChecked(item, document->file().lineEnding == chosen);
     }
     m_indentationMenu->popup(&m_window, position);
 }
@@ -845,7 +847,11 @@ void MainWindow::updateStatus()
     state.indentation = document->indentation().insertSpaces ? "Espacios: " + width : "Ancho de tabulación: " + width;
     const std::string language(document->language());
     state.language = language == "cpp" ? "C++" : language == "c" ? "C" : "Texto sin formato";
-    state.lineEnding = document->file().crlf ? "CRLF" : "LF";
+    switch (document->file().lineEnding) {
+    case editor::LineEnding::Lf: state.lineEnding = "LF"; break;
+    case editor::LineEnding::Crlf: state.lineEnding = "CRLF"; break;
+    case editor::LineEnding::Cr: state.lineEnding = "CR"; break;
+    }
     std::string encoding = document->file().encoding;
     for (const editor::TextCodec::EncodingInfo &info : editor::TextCodec::encodings()) {
         if (info.id == document->file().encoding)

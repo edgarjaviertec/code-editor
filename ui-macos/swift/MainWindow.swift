@@ -309,12 +309,12 @@ final class MainWindow: NSObject, NSWindowDelegate {
     }
 
     private func popUpLineEndingMenu(for id: UInt64, from item: NSView) {
-        let crlf = (try? engine.info(of: id).crlf) ?? false
+        let current = (try? engine.info(of: id).lineEnding) ?? .lf
         let menu = NSMenu()
-        for (useCrlf, name) in [(false, "Unix (LF)"), (true, "Windows (CRLF)")] {
-            menu.addItem(ClosureMenuItem(name, checked: useCrlf == crlf) { [weak self] in
+        for lineEnding in Engine.LineEnding.allCases {
+            menu.addItem(ClosureMenuItem(lineEnding.label, checked: lineEnding == current) { [weak self] in
                 guard let self = self else { return }
-                self.change(id) { try self.engine.setCrlf(useCrlf, in: id) }
+                self.change(id) { try self.engine.setLineEnding(lineEnding, in: id) }
             })
         }
         popUpAbove(menu, from: item)

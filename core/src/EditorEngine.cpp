@@ -91,7 +91,7 @@ FileRequest EditorEngine::prepareSave(DocumentId id, const fs::path &path, bool 
     const TextBuffer &buffer = target->buffer();
     const int last = buffer.lineCount() - 1;
     const TextRange all{{0, 0}, {last, static_cast<int>(buffer.line(last).size())}};
-    request.data = {fs::absolute(path, request.error), buffer.text(all), file.bom, file.crlf, file.encoding};
+    request.data = {fs::absolute(path, request.error), buffer.text(all), file.bom, file.lineEnding, file.encoding};
     request.checkpoint = target->checkpoint();
     return request;
 }
@@ -147,8 +147,8 @@ DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
             return 0;
         }
         auto opened = std::make_unique<Document>(result.data.utf8);
-        opened->setFile({request.data.path, result.stamp, result.data.bom, result.data.crlf, result.data.encoding});
-        opened->markFormatSaved(result.data.bom, result.data.crlf, result.data.encoding);
+        opened->setFile({request.data.path, result.stamp, result.data.bom, result.data.lineEnding, result.data.encoding});
+        opened->markFormatSaved(result.data.bom, result.data.lineEnding, result.data.encoding);
         m_documents.emplace(m_lastId + 1, std::move(opened));
         return ++m_lastId;
     }
@@ -169,7 +169,7 @@ DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
     // Solo queda limpio lo que se escribió, no lo tecleado mientras tanto.
     target->markClean(request.checkpoint);
     // Solo se escribió el formato de la petición, no uno elegido mientras tanto.
-    target->markFormatSaved(request.data.bom, request.data.crlf, request.data.encoding);
+    target->markFormatSaved(request.data.bom, request.data.lineEnding, request.data.encoding);
     return request.id;
 }
 
@@ -197,7 +197,7 @@ bool EditorEngine::reopen(DocumentId id, std::string_view encoding, std::error_c
     FileData data = FileIO::read(path, ec, encoding);
     if (ec)
         return false;
-    target->reload(data.utf8, {path, stamp, data.bom, data.crlf, data.encoding});
+    target->reload(data.utf8, {path, stamp, data.bom, data.lineEnding, data.encoding});
     return true;
 }
 

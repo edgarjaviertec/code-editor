@@ -157,9 +157,19 @@ final class Engine {
     }
 
     /// Cómo se guarda el documento y su lenguaje de resaltado: "", "c" o "cpp".
+    /// Cómo termina cada línea en el archivo; en memoria el texto siempre usa LF.
+    enum LineEnding: Int, CaseIterable {
+        case lf = 0, crlf, cr
+
+        /// Como se ve en la barra de estado.
+        var shortName: String { ["LF", "CRLF", "CR"][rawValue] }
+        /// Como se ve en el menú, con los mismos nombres que text-editor.
+        var label: String { ["Unix (LF)", "Windows (CRLF)", "Classic Mac (CR)"][rawValue] }
+    }
+
     struct DocumentInfo: Equatable {
         var bom: Bool
-        var crlf: Bool
+        var lineEnding: LineEnding
         var language: String
         /// Un identificador de `Encoding.all`: "UTF-8", "WINDOWS-1252"…
         var encoding: String
@@ -184,13 +194,13 @@ final class Engine {
     func info(of document: UInt64) throws -> DocumentInfo {
         var value = CEDocumentInfo()
         try check(ce_document_info(handle, document, &value))
-        return DocumentInfo(bom: value.bom != 0, crlf: value.crlf != 0, language: string(value.language),
+        return DocumentInfo(bom: value.bom != 0, lineEnding: LineEnding(rawValue: Int(value.line_ending)) ?? .lf, language: string(value.language),
                             encoding: string(value.encoding))
     }
 
     /// Eligen cómo se guarda; dejan el documento modificado. false si ya valía eso.
-    func setCrlf(_ crlf: Bool, in document: UInt64) throws -> Bool {
-        try changed(ce_set_crlf(handle, document, crlf ? 1 : 0))
+    func setLineEnding(_ lineEnding: LineEnding, in document: UInt64) throws -> Bool {
+        try changed(ce_set_line_ending(handle, document, Int32(lineEnding.rawValue)))
     }
 
     func setBom(_ bom: Bool, in document: UInt64) throws -> Bool {
