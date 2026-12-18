@@ -378,6 +378,20 @@ std::size_t Document::selectAllMatches(const Searcher &query, std::optional<Text
     return count;
 }
 
+std::size_t Document::countMatches(const Searcher &query, std::optional<TextRange> scope) const
+{
+    if (!query.valid())
+        return 0;
+    const auto bounds = searchScope(scope);
+    std::size_t count = 0;
+    for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
+        count += query.matchesInLine(m_buffer.line(line), line,
+            line == bounds.start.line ? bounds.start.column : 0,
+            line == bounds.end.line ? bounds.end.column : -1).size();
+    }
+    return count;
+}
+
 bool Document::insertNewline(bool autoIndent)
 {
     std::vector<Replacement> changes;

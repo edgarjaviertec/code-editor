@@ -50,7 +50,8 @@ int ce_keep_primary(CEEngine *engine, CEDocument id);
 int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
 enum {
     CE_FIND_BACKWARD = 1u << 0, CE_FIND_ALL = 1u << 1, CE_FIND_CASE_SENSITIVE = 1u << 2,
-    CE_FIND_WHOLE_WORDS = 1u << 3, CE_FIND_REGEX = 1u << 4, CE_FIND_IN_SELECTION = 1u << 5
+    CE_FIND_WHOLE_WORDS = 1u << 3, CE_FIND_REGEX = 1u << 4, CE_FIND_IN_SELECTION = 1u << 5,
+    CE_FIND_WORD_START = 1u << 6, CE_FIND_WORD_END = 1u << 7
 };
 typedef struct { CEPosition start; CEPosition end; } CERange;
 /* Con CE_FIND_IN_SELECTION usa la selección principal al entrar. Cero coincidencias conserva las selecciones. */
@@ -58,6 +59,9 @@ int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size
 /* El alcance explícito se conserva al navegar; NULL usa el alcance normal de ce_find. */
 int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *scope, size_t *count);
+/* Cuenta las coincidencias sin mover las selecciones. range puede ser NULL. */
+int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
+                     const CERange *range, size_t *count);
 enum {
     CE_SYNTAX_KEYWORD = 1, CE_SYNTAX_TYPE, CE_SYNTAX_CONSTANT, CE_SYNTAX_STRING, CE_SYNTAX_ESCAPE,
     CE_SYNTAX_NUMBER, CE_SYNTAX_COMMENT, CE_SYNTAX_PREPROCESSOR, CE_SYNTAX_FUNCTION

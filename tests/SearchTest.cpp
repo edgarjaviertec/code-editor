@@ -96,6 +96,18 @@ TEST(SearchTest, OptionsAndBoundaries)
     EXPECT_EQ(document.selectAllMatches(multiline, std::nullopt), 0u);
 }
 
+TEST(SearchTest, WordStartAndEndCountWithoutSelecting)
+{
+    Document document("main remain mainly domain");
+    const auto before = document.selections();
+    EXPECT_EQ(document.countMatches(Searcher("main", {}), std::nullopt), 4u);
+    EXPECT_EQ(document.countMatches(Searcher("main", {.wordStart = true}), std::nullopt), 2u);
+    EXPECT_EQ(document.countMatches(Searcher("main", {.wordEnd = true}), std::nullopt), 3u);
+    EXPECT_EQ(document.countMatches(Searcher("main", {.wholeWords = true}), std::nullopt), 1u);
+    EXPECT_EQ(document.countMatches(Searcher("main", {}), TextRange{{0, 5}, {0, 11}}), 1u);
+    EXPECT_EQ(document.selections(), before);
+}
+
 TEST(SearchTest, CancellationPreservesSelections)
 {
     Document document("apple apple");

@@ -24,6 +24,9 @@ public:
         bool caseSensitive = false;
         bool wholeWords = false;
         bool regularExpression = false;
+        /// Exigen límite de palabra solo al principio o solo al final.
+        bool wordStart = false;
+        bool wordEnd = false;
     };
 
     Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled = {});

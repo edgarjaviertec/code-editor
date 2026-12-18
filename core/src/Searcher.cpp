@@ -54,10 +54,12 @@ Searcher::Searcher(std::string_view pattern, Options options, std::function<bool
 {
     if (pattern.empty() || !Unicode::isValid(pattern))
         return;
-    if (options.regularExpression || options.wholeWords || !options.caseSensitive) {
+    const bool wordStart = options.wholeWords || options.wordStart;
+    const bool wordEnd = options.wholeWords || options.wordEnd;
+    if (options.regularExpression || wordStart || wordEnd || !options.caseSensitive) {
         std::string expression = options.regularExpression ? m_pattern : escape(m_pattern);
-        if (options.wholeWords)
-            expression = "(?<!\\w)(?:" + expression + ")(?!\\w)";
+        if (wordStart || wordEnd)
+            expression = (wordStart ? "(?<!\\w)(?:" : "(?:") + expression + (wordEnd ? ")(?!\\w)" : ")");
         m_expression.emplace(expression, options.caseSensitive);
     }
     m_valid = !m_expression || m_expression->valid();

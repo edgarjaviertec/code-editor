@@ -49,6 +49,8 @@ public:
     TextRange primaryRange() const;
     bool findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope = std::nullopt);
     std::size_t selectAllMatches(const Searcher &query, std::optional<TextRange> scope);
+    /// Cuenta sin tocar las selecciones.
+    std::size_t countMatches(const Searcher &query, std::optional<TextRange> scope) const;
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().
     bool applyBatch(std::vector<Replacement> changes);
     bool insertNewline(bool autoIndent);

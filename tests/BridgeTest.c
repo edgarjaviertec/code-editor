@@ -290,6 +290,11 @@ int main(void)
         CHECK(ce_selections(engine, doc, matches, 3, &selected, &primary) == CE_OK && selected == 3);
         CHECK(matches[2].cursor.line == 1 && matches[2].cursor.column == 5);
         const CERange scope = {{0, 6}, {1, 0}};
+        CHECK(ce_count_matches(engine, doc, bytes("apple", 5), 0, NULL, &count) == CE_OK && count == 3);
+        CHECK(ce_count_matches(engine, doc, bytes("apple", 5), 0, &scope, &count) == CE_OK && count == 1);
+        CHECK(ce_count_matches(engine, doc, bytes("pple", 4), CE_FIND_WORD_START, NULL, &count) == CE_OK && count == 0);
+        CHECK(ce_count_matches(engine, doc, bytes("pple", 4), CE_FIND_WORD_END, NULL, &count) == CE_OK && count == 3);
+        CHECK(ce_count_matches(engine, doc, bytes("(", 1), CE_FIND_REGEX, NULL, &count) == CE_INVALID_PATTERN);
         CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), 0, &scope, &count) == CE_OK && count == 1);
         CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), CE_FIND_ALL, &scope, &count) == CE_OK && count == 1);
         CHECK(ce_selections(engine, doc, matches, 1, &selected, &primary) == CE_OK);

@@ -486,7 +486,8 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
                      const CERange *range, size_t *count)
 {
     constexpr uint32_t known = CE_FIND_BACKWARD | CE_FIND_ALL | CE_FIND_CASE_SENSITIVE
-        | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX | CE_FIND_IN_SELECTION;
+        | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX | CE_FIND_IN_SELECTION
+        | CE_FIND_WORD_START | CE_FIND_WORD_END;
     if (!engine || !count || (!query.data && query.size) || (flags & ~known))
         return CE_INVALID_ARGUMENT;
     *count = 0;
@@ -501,6 +502,8 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
             .caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0,
             .wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0,
             .regularExpression = (flags & CE_FIND_REGEX) != 0,
+            .wordStart = (flags & CE_FIND_WORD_START) != 0,
+            .wordEnd = (flags & CE_FIND_WORD_END) != 0,
         });
         if (!search.valid())
             return CE_INVALID_PATTERN;
@@ -515,6 +518,38 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
         return *count ? CE_OK : CE_NO_CHANGE;
     } catch (const editor::SearchCancelled &) {
         return CE_CANCELLED;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
+                     const CERange *range, size_t *count)
+{
+    if (!engine || !count || (!query.data && query.size))
+        return CE_INVALID_ARGUMENT;
+    *count = 0;
+    try {
+        const editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        const std::string_view pattern = query.size == 0
+            ? std::string_view()
+            : std::string_view(reinterpret_cast<const char *>(query.data), query.size);
+        const editor::Searcher search(pattern, {
+            .caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0,
+            .wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0,
+            .regularExpression = (flags & CE_FIND_REGEX) != 0,
+            .wordStart = (flags & CE_FIND_WORD_START) != 0,
+            .wordEnd = (flags & CE_FIND_WORD_END) != 0,
+        });
+        if (!search.valid())
+            return CE_INVALID_PATTERN;
+        std::optional<editor::TextRange> scope;
+        if (range)
+            scope = editor::TextRange{{range->start.line, range->start.column}, {range->end.line, range->end.column}};
+        *count = document->countMatches(search, scope);
+        return CE_OK;
     } catch (...) {
         return CE_FAILURE;
     }
