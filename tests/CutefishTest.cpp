@@ -1,3 +1,4 @@
+#include "EditorTheme.h"
 #include "FileActions.h"
 #include "FilePalette.h"
 #include "FindBar.h"
@@ -8,6 +9,7 @@
 #include "ui/label.h"
 
 #include "editor/Document.hpp"
+#include "editor/Syntax.hpp"
 #include "ui/application.h"
 #include "ui/clipboard.h"
 #include "ui/scroll_view.h"
@@ -237,6 +239,10 @@ TEST_F(CutefishTest, StatusBarFormatMenus)
     window.updateStatus();
     EXPECT_EQ(bar->items()[3]->label()->text(), "C++");
     EXPECT_EQ(bar->items()[4]->label()->text(), "CRLF");
+    ASSERT_TRUE(document.setLanguage("html"));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[3]->label()->text(), "HTML");
+    EXPECT_EQ(std::size(EditorTheme::current().styles), size_t(editor::SyntaxStyle::Count));
     ASSERT_TRUE(document.setLineEnding(editor::LineEnding::Cr));
     window.updateStatus();
     EXPECT_EQ(bar->items()[4]->label()->text(), "CR");

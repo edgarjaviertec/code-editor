@@ -747,7 +747,7 @@ void MainWindow::popUpLanguageMenu(ui::PointF position)
     if (!document)
         return;
     m_indentationMenu = std::make_unique<ui::Menu>();
-    const std::pair<const char *, const char *> languages[] = {{"", "Texto sin formato"}, {"c", "C"}, {"cpp", "C++"}};
+    const std::pair<const char *, const char *> languages[] = {{"", "Texto sin formato"}, {"c", "C"}, {"cpp", "C++"}, {"html", "HTML"}};
     for (const auto &[id, name] : languages) {
         const std::string language = id;
         const std::size_t item = m_indentationMenu->addItem(
@@ -846,7 +846,10 @@ void MainWindow::updateStatus()
     const std::string width = std::to_string(document->indentation().tabSize);
     state.indentation = document->indentation().insertSpaces ? "Espacios: " + width : "Ancho de tabulación: " + width;
     const std::string language(document->language());
-    state.language = language == "cpp" ? "C++" : language == "c" ? "C" : "Texto sin formato";
+    state.language = language == "cpp"    ? "C++"
+                     : language == "c"    ? "C"
+                     : language == "html" ? "HTML"
+                                          : "Texto sin formato";
     switch (document->file().lineEnding) {
     case editor::LineEnding::Lf: state.lineEnding = "LF"; break;
     case editor::LineEnding::Crlf: state.lineEnding = "CRLF"; break;

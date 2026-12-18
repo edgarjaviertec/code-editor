@@ -20,7 +20,7 @@ struct EditorTheme {
     ui::Color gutterText;
     ui::Color selection;
     /// Uno por estilo semántico del motor (`editor::SyntaxStyle`); el cero es el texto.
-    ui::Color styles[10];
+    ui::Color styles[15];
 
     /// El tema de ahora, con el color de acento para la selección.
     static EditorTheme current();

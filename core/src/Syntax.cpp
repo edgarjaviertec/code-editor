@@ -136,12 +136,17 @@ std::string_view Syntax::languageForExtension(std::string_view extension)
     static constexpr std::string_view cpp[] = {
         ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++", ".ipp", ".tpp", ".inl",
     };
-    return std::find(std::begin(cpp), std::end(cpp), extension) != std::end(cpp) ? "cpp" : "";
+    if (std::find(std::begin(cpp), std::end(cpp), extension) != std::end(cpp))
+        return "cpp";
+    return extension == ".html" || extension == ".htm" ? "html" : "";
 }
 
 void Syntax::setLanguage(std::string_view id)
 {
-    const Language language = id == "c" ? Language::C : id == "cpp" ? Language::Cpp : Language::Plain;
+    const Language language = id == "c"      ? Language::C
+                              : id == "cpp"  ? Language::Cpp
+                              : id == "html" ? Language::Html
+                                             : Language::Plain;
     if (language == m_language)
         return;
     m_language = language;
@@ -150,7 +155,23 @@ void Syntax::setLanguage(std::string_view id)
 
 std::string_view Syntax::language() const
 {
-    return m_language == Language::C ? "c" : m_language == Language::Cpp ? "cpp" : "";
+    switch (m_language) {
+    case Language::C: return "c";
+    case Language::Cpp: return "cpp";
+    case Language::Html: return "html";
+    case Language::Plain: break;
+    }
+    return "";
+}
+
+Syntax::State Syntax::initialState() const
+{
+    return {m_language == Language::Html ? Mode::Markup : Mode::Code, 0};
+}
+
+Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    return incoming.mode == Mode::Markup ? highlightMarkup(text, incoming, spans) : highlightCode(text, incoming, spans);
 }
 
 void Syntax::clear()
@@ -208,8 +229,11 @@ void Syntax::invalidate(int firstLine, int removed, int added)
     m_lastChanged = std::max(m_lastChanged, firstLine + added - 1);
 }
 
-Syntax::State Syntax::highlight(std::string_view text, State state, std::vector<SyntaxSpan> *spans) const
+Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
+    // El subestado del modo Code; un estado de otro modo empieza como texto normal.
+    std::uint8_t state = incoming.mode == Mode::Code ? incoming.sub : std::uint8_t{CodeNormal};
+    const auto code = [](std::uint8_t sub) { return State{Mode::Code, sub}; };
     const auto size = text.size();
     const bool cpp = m_language == Language::Cpp;
     const bool continued = !text.empty() && text.back() == '\\';
@@ -223,18 +247,18 @@ Syntax::State Syntax::highlight(std::string_view text, State state, std::vector<
             i = next(text, i);
         return i;
     };
-    const auto scanQuote = [&](std::size_t start, std::size_t &i, char quote) {
+    const auto scanQuote = [&](std::size_t start, std::size_t &i, char quote) -> std::uint8_t {
         while (i < size) {
             if (text[i] == quote) {
                 add(spans, start, ++i, SyntaxStyle::String);
-                return State::Normal;
+                return CodeNormal;
             }
             if (text[i] == '\\') {
                 add(spans, start, i, SyntaxStyle::String);
                 const auto escape = i++;
                 if (i == size) {
                     add(spans, escape, i, SyntaxStyle::Escape);
-                    return quote == '"' ? State::DoubleQuote : State::SingleQuote;
+                    return quote == '"' ? DoubleQuote : SingleQuote;
                 }
                 i = next(text, i);
                 add(spans, escape, i, SyntaxStyle::Escape);
@@ -244,20 +268,20 @@ Syntax::State Syntax::highlight(std::string_view text, State state, std::vector<
             }
         }
         add(spans, start, i, SyntaxStyle::String);
-        return State::Normal;
+        return CodeNormal;
     };
 
     std::size_t i = 0;
-    if (state == State::LineComment) {
+    if (state == LineComment) {
         add(spans, 0, size, SyntaxStyle::Comment);
-        return continued ? State::LineComment : State::Normal;
+        return code(continued ? LineComment : CodeNormal);
     }
-    if (state == State::DoubleQuote || state == State::SingleQuote) {
-        state = scanQuote(0, i, state == State::DoubleQuote ? '"' : '\'');
-        if (state != State::Normal)
-            return state;
+    if (state == DoubleQuote || state == SingleQuote) {
+        state = scanQuote(0, i, state == DoubleQuote ? '"' : '\'');
+        if (state != CodeNormal)
+            return code(state);
     }
-    if (state == State::Normal && i == 0) {
+    if (state == CodeNormal && i == 0) {
         i = skipSpace(0);
         if (i < size && text[i] == '#') {
             const auto start = i;
@@ -278,25 +302,25 @@ Syntax::State Syntax::highlight(std::string_view text, State state, std::vector<
         }
     }
 
-    while (i < size || state == State::BlockComment) {
+    while (i < size || state == BlockComment) {
         const auto start = i;
-        if (state == State::BlockComment || text.substr(i, 2) == "/*") {
-            const auto close = text.find("*/", i + (state == State::BlockComment ? 0 : 2));
+        if (state == BlockComment || text.substr(i, 2) == "/*") {
+            const auto close = text.find("*/", i + (state == BlockComment ? 0 : 2));
             if (close == text.npos) {
                 add(spans, start, size, SyntaxStyle::Comment);
-                return State::BlockComment;
+                return code(BlockComment);
             }
             i = close + 2;
             add(spans, start, i, SyntaxStyle::Comment);
-            state = State::Normal;
+            state = CodeNormal;
         } else if (text.substr(i, 2) == "//") {
             add(spans, i, size, SyntaxStyle::Comment);
-            return continued ? State::LineComment : State::Normal;
+            return code(continued ? LineComment : CodeNormal);
         } else if (text[i] == '"' || text[i] == '\'') {
             const char quote = text[i++];
             state = scanQuote(start, i, quote);
-            if (state != State::Normal)
-                return state;
+            if (state != CodeNormal)
+                return code(state);
         } else if (digit(text[i]) || (text[i] == '.' && i + 1 < size && digit(text[i + 1]))) {
             i = numberEnd(text, i, cpp);
             add(spans, start, i, SyntaxStyle::Number);
@@ -318,14 +342,106 @@ Syntax::State Syntax::highlight(std::string_view text, State state, std::vector<
             i = next(text, i);
         }
     }
-    return State::Normal;
+    return code(CodeNormal);
+}
+
+/// HTML por líneas: etiquetas, atributos, cadenas de atributo, comentarios, CDATA y entidades.
+/// Adaptado de highlightMarkup de text-editor. Una etiqueta, un comentario o una cadena de atributo
+/// pueden seguir abiertos en la línea siguiente, y eso es lo que devuelve.
+Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    const auto markup = [](std::uint8_t sub) { return State{Mode::Markup, sub}; };
+    std::uint8_t state = incoming.mode == Mode::Markup ? incoming.sub : std::uint8_t{MarkupNormal};
+    const auto size = text.size();
+    // Un nombre sigue mientras haya letras, cifras o alguno de estos signos.
+    const auto nameContinues = [&](std::size_t at, std::string_view signs) {
+        return identifier(text, at, false) || signs.find(text[at]) != signs.npos;
+    };
+
+    std::size_t i = 0;
+    while (i < size) {
+        if (state == MarkupComment || state == MarkupCData) {
+            const std::string_view close = state == MarkupComment ? "-->" : "]]>";
+            const auto end = text.find(close, i);
+            const auto stop = end == text.npos ? size : end + close.size();
+            add(spans, i, stop, state == MarkupComment ? SyntaxStyle::Comment : SyntaxStyle::String);
+            if (end == text.npos)
+                return markup(state);
+            i = stop;
+            state = MarkupNormal;
+            continue;
+        }
+        if (state == MarkupDoubleQuote || state == MarkupSingleQuote) {
+            const auto end = text.find(state == MarkupDoubleQuote ? '"' : '\'', i);
+            const auto stop = end == text.npos ? size : end + 1;
+            add(spans, i, stop, SyntaxStyle::String);
+            if (end == text.npos)
+                return markup(state);
+            i = stop;
+            state = MarkupTag;
+            continue;
+        }
+
+        const char c = text[i];
+        if (state == MarkupTag) {
+            if (c == '>' || ((c == '/' || c == '?') && i + 1 < size && text[i + 1] == '>')) {
+                const std::size_t length = c == '>' ? 1 : 2;
+                add(spans, i, i + length, SyntaxStyle::Tag);
+                i += length;
+                state = MarkupNormal;
+            } else if (c == '"' || c == '\'') {
+                state = c == '"' ? MarkupDoubleQuote : MarkupSingleQuote;
+                add(spans, i, i + 1, SyntaxStyle::String);
+                ++i;
+            } else if (identifier(text, i, true) || c == ':') {
+                auto end = next(text, i);
+                while (end < size && nameContinues(end, "-:."))
+                    end = next(text, end);
+                add(spans, i, end, SyntaxStyle::Attribute);
+                i = end;
+            } else {
+                i = next(text, i);
+            }
+            continue;
+        }
+
+        if (text.substr(i, 4) == "<!--") {
+            state = MarkupComment;
+            add(spans, i, i + 4, SyntaxStyle::Comment);
+            i += 4;
+        } else if (text.substr(i, 9) == "<![CDATA[") {
+            state = MarkupCData;
+            add(spans, i, i + 9, SyntaxStyle::String);
+            i += 9;
+        } else if (c == '<' && i + 1 < size
+                   && (identifier(text, i + 1, true) || text[i + 1] == '/' || text[i + 1] == '!' || text[i + 1] == '?')) {
+            auto end = i + 1;
+            while (end < size && nameContinues(end, "/!?-:."))
+                end = next(text, end);
+            add(spans, i, end, SyntaxStyle::Tag);
+            i = end;
+            state = MarkupTag;
+        } else if (c == '&') {
+            const auto end = text.find(';', i);
+            // Una entidad cabe en doce unidades UTF-16, como en text-editor.
+            if (end != text.npos && end > i && Unicode::utf16Length(text.substr(i, end - i)) < 12) {
+                add(spans, i, end + 1, SyntaxStyle::Escape);
+                i = end + 1;
+            } else {
+                ++i;
+            }
+        } else {
+            i = next(text, i);
+        }
+    }
+    return markup(state);
 }
 
 void Syntax::updateStates(const TextBuffer &buffer, int line)
 {
     while (m_firstDirty <= line) {
         const int index = m_firstDirty;
-        const auto incoming = index == 0 ? State::Normal : m_states[index - 1].outgoing;
+        const auto incoming = index == 0 ? initialState() : m_states[index - 1].outgoing;
         const int known = static_cast<int>(m_states.size());
         if (index == known) {
             m_states.push_back({incoming, highlight(buffer.line(index), incoming, nullptr)});
@@ -352,7 +468,7 @@ std::span<const SyntaxSpan> Syntax::spanView(const TextBuffer &buffer, int line)
     }
     // La entrada de la línea visible depende de la anterior; esta se resalta una sola vez al pintarla.
     updateStates(buffer, line - 1);
-    const auto incoming = line == 0 ? State::Normal : m_states[line - 1].outgoing;
+    const auto incoming = line == 0 ? initialState() : m_states[line - 1].outgoing;
     constexpr std::size_t cachedLines = 256;
     if (m_spans.empty())
         m_spans.resize(cachedLines);

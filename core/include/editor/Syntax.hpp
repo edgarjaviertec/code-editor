@@ -15,6 +15,9 @@ class TextBuffer;
 
 enum class SyntaxStyle : std::uint32_t {
     Keyword = 1, Type, Constant, String, Escape, Number, Comment, Preprocessor, Function,
+    Tag, Attribute, Variable, Property, Key,
+    /// Cantidad de estilos con el cero (texto normal); las vistas dimensionan su paleta con él.
+    Count,
 };
 
 /// Intervalo en bytes UTF-8 de una línea.
@@ -33,7 +36,7 @@ public:
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
     void setLanguage(std::string_view id);
-    /// El identificador del lenguaje actual: "" (texto plano), "c" o "cpp".
+    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp" o "html".
     std::string_view language() const;
     /// Número de líneas completas sustituidas desde firstLine, incluida la línea donde se edita.
     void invalidate(int firstLine, int removed, int added);
@@ -43,24 +46,40 @@ public:
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
 
 private:
-    enum class Language { Plain, C, Cpp };
-    enum class State : std::uint8_t {
-        Normal, BlockComment, DoubleQuote, SingleQuote, LineComment, Unknown,
+    enum class Language { Plain, C, Cpp, Html };
+
+    /// Cómo se lee el texto: cada modo interpreta su propio subestado, que es lo que una línea deja
+    /// abierto para la siguiente (un comentario, una cadena o una etiqueta). El modo viaja en el
+    /// estado para que un lenguaje pueda incrustar a otro sin cambiar el resto del motor.
+    enum class Mode : std::uint8_t { Code, Markup, Unknown };
+    struct State {
+        Mode mode = Mode::Code;
+        std::uint8_t sub = 0;
+        friend bool operator==(const State &, const State &) = default;
     };
+    static constexpr State unknownState{Mode::Unknown, 0};
+
+    /// Subestados del modo Code (C y C++).
+    enum CodeSub : std::uint8_t { CodeNormal, BlockComment, DoubleQuote, SingleQuote, LineComment };
+    /// Subestados del modo Markup (HTML).
+    enum MarkupSub : std::uint8_t { MarkupNormal, MarkupComment, MarkupTag, MarkupDoubleQuote, MarkupSingleQuote, MarkupCData };
 
     struct LineState {
-        State incoming = State::Unknown;
-        State outgoing = State::Normal;
+        State incoming = unknownState;
+        State outgoing;
     };
 
     struct CachedSpans {
         int line = -1;
         std::uint64_t generation = 0;
-        State incoming = State::Unknown;
+        State incoming = unknownState;
         std::vector<SyntaxSpan> spans;
     };
 
+    State initialState() const;
     State highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    State highlightCode(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    State highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     void updateStates(const TextBuffer &buffer, int line);
 
     Language m_language = Language::Plain;

@@ -19,13 +19,14 @@ struct Palette {
     uint32_t string;
     uint32_t function;
     uint32_t preprocessor;
+    uint32_t variable;
 };
 
 // One Light y One Dark, como los define su autor.
 constexpr Palette lightPalette{0xFFFFFF, 0x323238, 0xA0A1A7, 0xA626A4, 0x0184BC, 0x986801,
-                               0x50A14F, 0x4078F2, 0xC18401};
+                               0x50A14F, 0x4078F2, 0xC18401, 0xE45649};
 constexpr Palette darkPalette{0x232325, 0xE6E6E6, 0x7F848E, 0xC678DD, 0x56B6C2, 0xD19A66,
-                              0x98C379, 0x61AFEF, 0xE5C07B};
+                              0x98C379, 0x61AFEF, 0xE5C07B, 0xE06C75};
 
 }
 
@@ -55,6 +56,13 @@ EditorTheme EditorTheme::current()
     t.styles[7] = ui::Color::rgb(p.comment);
     t.styles[8] = ui::Color::rgb(p.preprocessor);
     t.styles[9] = ui::Color::rgb(p.function);
+    // Etiqueta y variable en rojo, atributo en la constante y clave en la función. La propiedad (CSS)
+    // no existe en text-editor y usa el color del tipo.
+    t.styles[10] = ui::Color::rgb(p.variable);
+    t.styles[11] = ui::Color::rgb(p.constant);
+    t.styles[12] = ui::Color::rgb(p.variable);
+    t.styles[13] = ui::Color::rgb(p.type);
+    t.styles[14] = ui::Color::rgb(p.function);
     return t;
 }
 

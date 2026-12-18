@@ -412,6 +412,11 @@ struct MacTextTests {
         let formatted = stateView.statusState()
         check(formatted.lineEnding == "CRLF" && formatted.encoding == "UTF-8 BOM" && formatted.language == "C++",
               "la barra refleja el formato elegido")
+        // HTML: la barra lo nombra y el tema tiene un color por cada estilo del motor (15 con el texto).
+        check(try engine.setLanguage("html", in: state) && stateView.statusState().language == "HTML", "lenguaje HTML")
+        check(EditorTheme.light.styles.count == 15 && EditorTheme.dark.styles.count == 15, "un color por estilo")
+        check(EditorTheme.light.styles[10] != EditorTheme.light.text && EditorTheme.dark.styles[11] != EditorTheme.dark.text,
+              "etiqueta y atributo se distinguen del texto")
         check(ClosureMenuItem("x", checked: true) {}.state == .on, "elemento de menú con marca")
         // Codificaciones: la lista del motor, elegir una al guardar y recargar un archivo con otra.
         check(engine.encodings.count == 7 && engine.encodings[0].id == "UTF-8" && engine.encodings[0].supportsBom
