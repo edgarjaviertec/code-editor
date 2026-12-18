@@ -1,27 +1,59 @@
 import AppKit
 
-/// NSOutlineView identifica sus filas por referencia: hay un objeto por nodo.
+/// Una pestaña de la ventana, tal como la lista la barra.
+struct OpenDocument: Equatable {
+    let id: UInt64
+    let title: String
+    let modified: Bool
+    /// El de la pestaña que se está viendo.
+    let active: Bool
+}
+
+/// NSOutlineView identifica sus filas por referencia: hay un objeto por fila.
 private final class Item {
-    var row: ProjectRow
+    enum Kind {
+        case section(String)
+        case document(OpenDocument)
+        case node(ProjectRow)
+    }
+    var kind: Kind
     var children: [Item] = []
 
-    init(_ row: ProjectRow) {
-        self.row = row
+    init(_ kind: Kind) {
+        self.kind = kind
+    }
+
+    var node: ProjectRow? {
+        if case .node(let row) = kind { return row }
+        return nil
+    }
+    var isSection: Bool {
+        if case .section = kind { return true }
+        return false
     }
 }
 
-/// Árbol de carpetas de la ventana. Cada pestaña tiene su vista del mismo proyecto.
+/// Archivos abiertos y carpetas de la ventana. Cada pestaña tiene su vista del mismo proyecto.
 final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     var openFile: ((URL) -> Void)?
     /// El divisor que la contiene la pliega o la despliega.
     var onVisibility: ((Bool) -> Void)?
+    var selectDocument: ((UInt64) -> Void)?
+    var closeDocument: ((UInt64) -> Void)?
+    var documents: [OpenDocument] = [] {
+        // Se asigna en cada tecla: solo se recarga si algo cambió.
+        didSet { if documents != oldValue { refreshRows() } }
+    }
     var project: ProjectWorkspace? {
         didSet { refreshRows() }
     }
     let outline = NSOutlineView()
     private let scroll = NSScrollView()
     private var items: [UInt64: Item] = [:]
-    private var roots: [Item] = []
+    private var documentItems: [UInt64: Item] = [:]
+    private let openSection = Item(.section("Archivos abiertos"))
+    private let folderSection = Item(.section("Carpetas"))
+    private var sections: [Item] = []
     private var restoring = false
 
     override init(frame: NSRect) {
@@ -119,7 +151,9 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         restoring = true
         rebuild()
         outline.reloadData()
-        expand(roots)
+        sections.forEach { outline.expandItem($0) }
+        expand(folderSection.children)
+        selectActive()
         if let project = project {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: project.scrollOffset - scroll.contentInsets.top))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -129,12 +163,21 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     /// El modelo da las filas visibles en orden, con su profundidad.
     private func rebuild() {
+        var openItems: [UInt64: Item] = [:]
+        openSection.children = documents.map { document in
+            let item = documentItems[document.id] ?? Item(.document(document))
+            item.kind = .document(document)
+            openItems[document.id] = item
+            return item
+        }
+        documentItems = openItems
+
         var kept: [UInt64: Item] = [:]
         var parents: [Item] = []
-        roots = []
+        var roots: [Item] = []
         for row in project?.rows ?? [] {
-            let item = items[row.id] ?? Item(row)
-            item.row = row
+            let item = items[row.id] ?? Item(.node(row))
+            item.kind = .node(row)
             item.children = []
             kept[row.id] = item
             parents.removeLast(max(0, parents.count - row.depth))
@@ -142,11 +185,24 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             parents.append(item)
         }
         items = kept
+        folderSection.children = roots
+        sections = [openSection, folderSection].filter { !$0.children.isEmpty }
+    }
+
+    /// La selección marca la pestaña activa, no la última fila pulsada.
+    private func selectActive() {
+        guard let active = documents.first(where: \.active), let item = documentItems[active.id] else {
+            outline.deselectAll(nil)
+            return
+        }
+        let row = outline.row(forItem: item)
+        if row >= 0 { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
     }
 
     private func expand(_ list: [Item]) {
-        for item in list where item.row.directory {
-            if item.row.expanded {
+        for item in list {
+            guard let row = item.node, row.directory else { continue }
+            if row.expanded {
                 outline.expandItem(item)
                 expand(item.children)
             } else {
@@ -161,24 +217,46 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         }
     }
 
-    private var clicked: ProjectRow? {
-        (outline.item(atRow: outline.clickedRow) as? Item)?.row
+    private var clickedItem: Item? {
+        outline.item(atRow: outline.clickedRow) as? Item
     }
 
     @objc private func clickAction() {
-        if let row = clicked { activate(row.id) }
+        switch clickedItem?.kind {
+        case .document(let document):
+            selectDocument?(document.id)
+        case .node(let row):
+            activate(row.id)
+            selectActive()
+        default:
+            break
+        }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        (item as? Item)?.children.count ?? roots.count
+        (item as? Item)?.children.count ?? sections.count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        (item as? Item)?.children[index] ?? roots[index]
+        (item as? Item)?.children[index] ?? sections[index]
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? Item)?.row.directory == true
+        guard let item = item as? Item else { return false }
+        return item.isSection || item.node?.directory == true
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
+        (item as? Item)?.isSection == true
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        (item as? Item)?.isSection == false
+    }
+
+    // El título queda arriba de su fila: el resto del alto es el margen inferior.
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        (item as? Item)?.isSection == true ? 28 : 24
     }
 
     // El triángulo pide el cambio al modelo, que es quien expande después de leer.
@@ -187,27 +265,62 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
-        forward(item)
+        // Las secciones quedan siempre abiertas.
+        (item as? Item)?.isSection == true ? false : forward(item)
     }
 
     private func forward(_ item: Any) -> Bool {
         if restoring { return true }
         // Más tarde: recargar el árbol desde su propio delegado no es seguro.
-        if let id = (item as? Item)?.row.id {
+        if let id = (item as? Item)?.node?.id {
             DispatchQueue.main.async { [weak self] in self?.activate(id) }
         }
         return false
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
-        guard let row = (item as? Item)?.row else { return nil }
-        let identifier = NSUserInterfaceItemIdentifier("row")
-        let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
-            ?? makeCell(identifier)
-        cell.textField?.stringValue = row.name + (row.error.isEmpty ? "" : "  ⚠︎")
-        cell.imageView?.image = NSImage(systemSymbolName: row.directory ? "folder" : "doc.text",
-                                        accessibilityDescription: row.directory ? "Carpeta" : "Archivo")
-        cell.toolTip = row.error.isEmpty ? row.url.path : row.error
+        guard let item = item as? Item else { return nil }
+        switch item.kind {
+        case .section(let title):
+            let identifier = NSUserInterfaceItemIdentifier("section")
+            let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+                ?? makeSection(identifier)
+            cell.textField?.stringValue = title
+            return cell
+        case .document(let document):
+            let identifier = NSUserInterfaceItemIdentifier("document")
+            let cell = outline.makeView(withIdentifier: identifier, owner: self) as? DocumentCell
+                ?? DocumentCell(identifier)
+            cell.show(document)
+            // Más tarde: cerrar destruye la ventana que contiene este botón.
+            cell.onClose = { [weak self] in
+                DispatchQueue.main.async { self?.closeDocument?(document.id) }
+            }
+            return cell
+        case .node(let row):
+            let identifier = NSUserInterfaceItemIdentifier("row")
+            let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+                ?? makeCell(identifier)
+            cell.textField?.stringValue = row.name + (row.error.isEmpty ? "" : "  ⚠︎")
+            cell.imageView?.image = NSImage(systemSymbolName: row.directory ? "folder" : "doc.text",
+                                            accessibilityDescription: row.directory ? "Carpeta" : "Archivo")
+            cell.toolTip = row.error.isEmpty ? row.url.path : row.error
+            return cell
+        }
+    }
+
+    private func makeSection(_ identifier: NSUserInterfaceItemIdentifier) -> NSTableCellView {
+        let cell = NSTableCellView()
+        cell.identifier = identifier
+        let text = NSTextField(labelWithString: "")
+        text.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(text)
+        cell.textField = text
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -4)
+        ])
         return cell
     }
 
@@ -236,7 +349,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let row = clicked, row.directory else { return }
+        guard let row = clickedItem?.node, row.directory else { return }
         func add(_ title: String, _ action: Selector) {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
@@ -252,5 +365,82 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     @objc private func removeAction(_ sender: NSMenuItem) {
         if let node = sender.representedObject as? UInt64 { project?.removeRoot(node) }
+    }
+}
+
+/// Un archivo abierto: a la izquierda, la «×» o, si tiene cambios, un punto hasta que pasa el ratón.
+private final class DocumentCell: NSTableCellView {
+    var onClose: (() -> Void)?
+    private let close = NSButton()
+    private var modified = false
+    private var hovered = false
+
+    init(_ identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        close.isBordered = false
+        close.imagePosition = .imageOnly
+        close.contentTintColor = .secondaryLabelColor
+        close.target = self
+        close.action = #selector(closeAction)
+        close.refusesFirstResponder = true
+        close.setAccessibilityLabel("Cerrar archivo")
+        let image = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Archivo")!)
+        let text = NSTextField(labelWithString: "")
+        text.lineBreakMode = .byTruncatingMiddle
+        for view in [close, image, text] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        imageView = image
+        textField = text
+        NSLayoutConstraint.activate([
+            close.leadingAnchor.constraint(equalTo: leadingAnchor),
+            close.centerYAnchor.constraint(equalTo: centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 14),
+            image.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 2),
+            image.centerYAnchor.constraint(equalTo: centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: 18),
+            text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
+            text.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            text.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("La fila se crea solo desde código") }
+
+    func show(_ document: OpenDocument) {
+        textField?.stringValue = document.title
+        modified = document.modified
+        hovered = false
+        update()
+    }
+
+    private func update() {
+        let dot = modified && !hovered
+        let size = NSImage.SymbolConfiguration(pointSize: dot ? 6 : 9, weight: .semibold)
+        close.image = NSImage(systemSymbolName: dot ? "circle.fill" : "xmark",
+                              accessibilityDescription: dot ? "Con cambios" : "Cerrar")?
+            .withSymbolConfiguration(size)
+        close.isEnabled = !dot
+    }
+
+    @objc private func closeAction() { onClose?() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp,
+                                                               .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        update()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        update()
     }
 }

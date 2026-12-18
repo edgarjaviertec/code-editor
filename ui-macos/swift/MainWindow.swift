@@ -132,6 +132,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.title = url?.lastPathComponent ?? "Sin título"
         window.isDocumentEdited = (try? engine.isModified(id)) ?? false
         (window.initialFirstResponder as? CodeCanvasView)?.needsDisplay = true
+        updateDocumentLists()
     }
 
     /// Las pestañas nativas se reordenan y separan sin avisar: se vuelcan al motor.
@@ -162,6 +163,18 @@ final class MainWindow: NSObject, NSWindowDelegate {
         // Las raíces se van con la ventana lógica que desaparece.
         projects = projects.filter { used.contains($0.key) }
         for id in windows.keys { bindSidebar(id) }
+        updateDocumentLists()
+    }
+
+    /// Cada barra lista las pestañas de su grupo, en el orden en que se ven.
+    private func updateDocumentLists() {
+        for (id, window) in windows {
+            split(of: id)?.sidebar.documents = (window.tabbedWindows ?? [window]).compactMap { tab in
+                document(of: tab).map {
+                    OpenDocument(id: $0, title: tab.title, modified: tab.isDocumentEdited, active: $0 == id)
+                }
+            }
+        }
     }
 
     private func split(of id: UInt64) -> EditorSplit? {
@@ -233,10 +246,12 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let find = FindBar(engine: engine, document: id, canvas: canvas)
         let split = EditorSplit(page: EditorPage(scroll: scroll, find: find))
         split.sidebar.openFile = { [weak self] url in self?.files.open([url]) }
+        split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
+        split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
-        window.contentMinSize = NSSize(width: 430, height: 200)
+        window.contentMinSize = NSSize(width: 490, height: 200)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
         return window
@@ -288,7 +303,8 @@ private final class EditorSplit: NSSplitViewController {
         side.canCollapse = true
         side.isCollapsed = true
         let content = NSSplitViewItem(viewController: pageController)
-        content.minimumThickness = 220
+        // Lo mínimo para que la búsqueda quepa en dos filas.
+        content.minimumThickness = 330
         addSplitViewItem(side)
         addSplitViewItem(content)
         sidebar.onVisibility = { [weak self] visible in self?.show(visible) }
@@ -352,6 +368,7 @@ private final class EditorBody: NSView {
 
     override func layout() {
         super.layout()
+        find.arrange(width: bounds.width)
         let height = find.isHidden ? 0 : find.fittingSize.height
         find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
         scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))

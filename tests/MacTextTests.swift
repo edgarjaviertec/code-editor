@@ -42,24 +42,30 @@ struct MacTextTests {
         project.isSidebarVisible = true
         try project.addRoot(folder.appendingPathComponent("A"))
         try project.addRoot(folder.appendingPathComponent("B"))
-        check(visible && sidebar.outline.numberOfRows == 2, "dos raíces contraídas")
+        check(visible && sidebar.outline.numberOfRows == 3, "título y dos raíces contraídas")
         let a = project.rows[0].id, b = project.rows[1].id
         sidebar.activate(a)
         sidebar.activate(b)
         project.removeRoot(b)
         try project.addRoot(folder.appendingPathComponent("B"))
         check(wait { project.rows.count == 4 }, "llega A")
-        check(sidebar.outline.numberOfRows == 4, "el árbol nativo muestra las mismas filas")
+        check(sidebar.outline.numberOfRows == 5, "el árbol nativo muestra las mismas filas")
         check(project.rows.map { $0.name.precomposedStringWithCanonicalMapping } == ["A", "sub", "ñ.txt", "B"],
               "la lectura retirada no alcanza a la B nueva")
         check(!project.rows[3].expanded, "B vuelve contraída")
         sidebar.activate(project.rows[2].id)
         check(opened == ["ñ.txt"], "el archivo se abre por su identificador")
         // El triángulo del sistema pasa por el modelo.
-        sidebar.outline.collapseItem(sidebar.outline.item(atRow: 0))
-        check(wait { project.rows.count == 2 } && sidebar.outline.numberOfRows == 2, "contraer oculta los hijos")
+        sidebar.outline.collapseItem(sidebar.outline.item(atRow: 1))
+        check(wait { project.rows.count == 2 } && sidebar.outline.numberOfRows == 3, "contraer oculta los hijos")
         sidebar.activate(9999)
         check(opened.count == 1, "un identificador que ya no está no hace nada")
+
+        // Los archivos abiertos van arriba, con la pestaña activa seleccionada.
+        sidebar.documents = [OpenDocument(id: 1, title: "uno", modified: true, active: false),
+                             OpenDocument(id: 2, title: "dos", modified: false, active: true)]
+        check(sidebar.outline.numberOfRows == 6, "dos secciones")
+        check(sidebar.outline.selectedRow == 2, "la activa queda marcada")
 
         // Separar una pestaña: el proyecto se queda donde había más, o donde no es clave.
         let split = ProjectWorkspace.assignWindows([(owners: [1], isKey: true), (owners: [1], isKey: false)],
