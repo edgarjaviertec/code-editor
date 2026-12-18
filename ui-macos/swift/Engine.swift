@@ -161,12 +161,64 @@ final class Engine {
         var bom: Bool
         var crlf: Bool
         var language: String
+        /// Un identificador de `Encoding.all`: "UTF-8", "WINDOWS-1252"…
+        var encoding: String
+    }
+
+    /// Una codificación que el motor sabe leer y escribir.
+    struct Encoding: Equatable {
+        let id: String
+        let label: String
+        let shortName: String
+        /// Solo UTF-8 y UTF-16 admiten marca de orden de bytes.
+        var supportsBom: Bool { id.hasPrefix("UTF-") }
+    }
+
+    /// Las siete, en orden de menú.
+    lazy var encodings: [Encoding] = (0..<ce_encoding_count()).compactMap { index in
+        var value = CEEncodingInfo()
+        guard ce_encoding_at(index, &value) == Int32(CE_OK) else { return nil }
+        return Encoding(id: string(value.id), label: string(value.label), shortName: string(value.short_name))
     }
 
     func info(of document: UInt64) throws -> DocumentInfo {
         var value = CEDocumentInfo()
         try check(ce_document_info(handle, document, &value))
-        return DocumentInfo(bom: value.bom != 0, crlf: value.crlf != 0, language: string(value.language))
+        return DocumentInfo(bom: value.bom != 0, crlf: value.crlf != 0, language: string(value.language),
+                            encoding: string(value.encoding))
+    }
+
+    /// Eligen cómo se guarda; dejan el documento modificado. false si ya valía eso.
+    func setCrlf(_ crlf: Bool, in document: UInt64) throws -> Bool {
+        try changed(ce_set_crlf(handle, document, crlf ? 1 : 0))
+    }
+
+    func setBom(_ bom: Bool, in document: UInt64) throws -> Bool {
+        try changed(ce_set_bom(handle, document, bom ? 1 : 0))
+    }
+
+    /// "" (texto plano), "c" o "cpp"; cualquier otro es texto plano.
+    func setLanguage(_ language: String, in document: UInt64) throws -> Bool {
+        var utf8 = Array(language.utf8)
+        return try utf8.withUnsafeMutableBufferPointer { buffer in
+            try changed(ce_set_language(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count)))
+        }
+    }
+
+    /// La codificación con la que se guardará; deja el documento modificado. false si ya valía eso.
+    func setEncoding(_ id: String, in document: UInt64) throws -> Bool {
+        var utf8 = Array(id.utf8)
+        return try utf8.withUnsafeMutableBufferPointer { buffer in
+            try changed(ce_set_encoding(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count)))
+        }
+    }
+
+    /// Vuelve a leer el archivo con esa codificación. Pide ruta y que no haya cambios sin guardar.
+    func reopen(_ document: UInt64, encoding id: String) throws {
+        var utf8 = Array(id.utf8)
+        try utf8.withUnsafeMutableBufferPointer { buffer in
+            try check(ce_reopen_with_encoding(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count)))
+        }
     }
 
     private func check(_ code: Int32) throws {

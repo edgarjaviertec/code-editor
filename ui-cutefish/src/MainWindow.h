@@ -42,6 +42,14 @@ public:
     /// El menú de sangría de Sublime, para la barra de estado y para Visualización.
     void fillIndentationMenu(ui::Menu &menu);
     void checkIndentationMenu(ui::Menu &menu);
+    /// Los menús de la barra de estado: lenguaje, fin de línea y codificación. Abren en la posición de su pieza.
+    void popUpLanguageMenu(ui::PointF position);
+    void popUpLineEndingMenu(ui::PointF position);
+    void popUpEncodingMenu(ui::PointF position);
+    /// Vuelve a leer el documento actual con esa codificación; avisa si no puede.
+    void reopenWithEncoding(const std::string &encoding);
+    /// Aplica el cambio de formato más tarde, porque el menú que lo lanza sigue abierto, y refresca la ventana.
+    void changeFormat(std::function<void(editor::Document &)> action);
     void chooseFolder();
     void openFind();
     void openPalette();
@@ -87,6 +95,7 @@ private:
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
     StatusBar *m_status = nullptr;
+    /// El menú abierto desde la barra de estado, de sangría, lenguaje, fin de línea o codificación.
     std::unique_ptr<ui::Menu> m_indentationMenu;
     FindBar *m_findBar = nullptr;
     FilePalette *m_palette = nullptr;

@@ -122,6 +122,18 @@ StatusBar::StatusBar()
         if (onIndentationClicked)
             onIndentationClicked(m_indentation->mapToWindow({0, 0}));
     };
+    m_language->onClicked = [this] {
+        if (onLanguageClicked)
+            onLanguageClicked(m_language->mapToWindow({0, 0}));
+    };
+    m_lineEnding->onClicked = [this] {
+        if (onLineEndingClicked)
+            onLineEndingClicked(m_lineEnding->mapToWindow({0, 0}));
+    };
+    m_encoding->onClicked = [this] {
+        if (onEncodingClicked)
+            onEncodingClicked(m_encoding->mapToWindow({0, 0}));
+    };
 }
 
 StatusItem *StatusBar::addItem()

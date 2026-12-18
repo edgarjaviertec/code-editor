@@ -271,7 +271,6 @@ TEST(FileIOTest, RoundTrip)
 
     const std::vector<std::pair<std::string, FileError>> rejected = {
         {std::string("a\0b", 3), FileError::Binary},
-        {"\xC0\xAF", FileError::InvalidUtf8},
         {"a\r\nb\n", FileError::MixedLineEndings},
     };
     for (const auto &[bytes, reason] : rejected) {
@@ -280,6 +279,15 @@ TEST(FileIOTest, RoundTrip)
         FileIO::read(folder.path / "mala", ec);
         EXPECT_EQ(ec, reason);
     }
+    // Bytes que no son UTF-8: sin elegir se abren como Windows-1252; pidiendo UTF-8 se rechazan.
+    put(folder.path / "mala", "\xC0\xAF");
+    std::error_code invalid;
+    EXPECT_EQ(FileIO::read(folder.path / "mala", invalid, "UTF-8").utf8, "");
+    EXPECT_EQ(invalid, FileError::InvalidUtf8);
+    const editor::FileData legacy = FileIO::read(folder.path / "mala", invalid);
+    EXPECT_FALSE(invalid);
+    EXPECT_EQ(legacy.encoding, "WINDOWS-1252");
+    EXPECT_EQ(legacy.utf8, "\xC3\x80\xC2\xAF");
     std::error_code ec;
     FileIO::read(folder.path, ec);
     EXPECT_EQ(ec, FileError::NotRegularFile);
@@ -295,6 +303,144 @@ TEST(FileIOTest, RoundTrip)
     struct stat info {};
     ASSERT_EQ(::stat(script.c_str(), &info), 0);
     EXPECT_EQ(info.st_mode & 07777, 0751u);
+}
+
+TEST(FileIOTest, ChosenFormatIsSavedAndMarksModified)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "formato.c";
+    put(file, "a\nb\n");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    editor::Document &document = *engine.document(id);
+    EXPECT_FALSE(document.modified());
+    EXPECT_EQ(document.language(), "c");
+
+    // Elegir el fin de línea y el BOM deja el documento modificado sin tocar el texto.
+    ASSERT_TRUE(document.setCrlf(true));
+    EXPECT_FALSE(document.setCrlf(true));
+    EXPECT_TRUE(document.modified());
+    // Volver al valor guardado lo deja limpio otra vez.
+    ASSERT_TRUE(document.setCrlf(false));
+    EXPECT_FALSE(document.modified());
+
+    ASSERT_TRUE(document.setCrlf(true));
+    ASSERT_TRUE(document.setBom(true));
+    ASSERT_TRUE(engine.saveAs(id, file, ec, true)) << ec.message();
+    EXPECT_EQ(get(file), "\xEF\xBB\xBF" "a\r\nb\r\n");
+    EXPECT_FALSE(document.modified());
+
+    // El lenguaje elegido no es una modificación y cambia el resaltado.
+    ASSERT_TRUE(document.setLanguage("cpp"));
+    EXPECT_FALSE(document.setLanguage("cpp"));
+    EXPECT_EQ(document.language(), "cpp");
+    EXPECT_FALSE(document.modified());
+    ASSERT_TRUE(document.setLanguage("desconocido"));
+    EXPECT_EQ(document.language(), "");
+}
+
+TEST(FileIOTest, ReadsAndWritesEachEncoding)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    // «Canción – año €» tal como la guarda cada codificación.
+    const std::string utf8 = "Canci\xC3\xB3n \xE2\x80\x93 a\xC3\xB1o \xE2\x82\xAC\n";
+    const std::vector<std::pair<std::string, std::string>> samples = {
+        {"WINDOWS-1252", "Canci\xF3n \x96 a\xF1o \x80\n"},
+        {"MACINTOSH", "Canci\x97n \xD0 a\x96o \xDB\n"},
+        {"UTF-16LE", std::string("\xFF\xFE", 2) + std::string("C\0a\0n\0c\0i\0\xF3\0n\0 \0\x13\x20 \0a\0\xF1\0o\0 \0\xAC\x20\n\0", 32)},
+        {"UTF-16BE", std::string("\xFE\xFF", 2) + std::string("\0C\0a\0n\0c\0i\0\xF3\0n\0 \x20\x13\0 \0a\0\xF1\0o\0 \x20\xAC\0\n", 32)},
+        {"UTF-8", utf8},
+    };
+    for (const auto &[encoding, bytes] : samples) {
+        const fs::path in = folder.path / "entrada";
+        const fs::path out = folder.path / "salida";
+        put(in, bytes);
+        fs::remove(out);
+        EditorEngine engine;
+        std::error_code ec;
+        const auto id = engine.openFile(in, ec);
+        ASSERT_FALSE(ec) << encoding << ": " << ec.message();
+        if (encoding == "MACINTOSH") {
+            // Sus bytes también son Windows-1252 válido: no se distinguen solos y se elige con «reabrir».
+            EXPECT_EQ(engine.document(id)->file().encoding, "WINDOWS-1252");
+            ASSERT_TRUE(engine.reopen(id, encoding, ec)) << ec.message();
+        }
+        EXPECT_EQ(engine.document(id)->file().encoding, encoding);
+        EXPECT_EQ(engine.document(id)->buffer().text({{0, 0}, {1, 0}}), utf8) << encoding;
+        EXPECT_FALSE(engine.document(id)->modified());
+        ASSERT_TRUE(engine.saveAs(id, out, ec)) << encoding << ": " << ec.message();
+        EXPECT_EQ(get(out), bytes) << encoding;
+    }
+}
+
+TEST(FileIOTest, SaveWithAnotherEncodingAndUnencodable)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "texto.txt";
+    put(file, "a\xC3\xB1o \xE2\x82\xAC\n");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_FALSE(ec);
+    editor::Document &document = *engine.document(id);
+
+    // Latin-1 no tiene euro: no se escribe nada y el archivo queda como estaba.
+    ASSERT_TRUE(document.setEncoding("ISO-8859-1"));
+    EXPECT_TRUE(document.modified());
+    EXPECT_FALSE(engine.saveAs(id, file, ec, true));
+    EXPECT_EQ(ec, FileError::Unencodable);
+    EXPECT_EQ(get(file), "a\xC3\xB1o \xE2\x82\xAC\n");
+
+    // Windows-1252 sí: se guarda y el documento queda limpio.
+    ASSERT_TRUE(document.setEncoding("windows-1252"));
+    ASSERT_TRUE(engine.saveAs(id, file, ec, true)) << ec.message();
+    EXPECT_EQ(get(file), "a\xF1o \x80\n");
+    EXPECT_FALSE(document.modified());
+
+    // Pasar a UTF-16 pone la marca; a una codificación sin ella, la quita.
+    ASSERT_TRUE(document.setEncoding("UTF-16LE"));
+    EXPECT_TRUE(document.file().bom);
+    ASSERT_TRUE(document.setEncoding("ISO-8859-15"));
+    EXPECT_FALSE(document.file().bom);
+    EXPECT_FALSE(document.setBom(true));
+    EXPECT_FALSE(document.setEncoding("GB18030"));
+}
+
+TEST(FileIOTest, ReopenWithEncoding)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "viejo.txt";
+    // Windows-1252 que además es UTF-8 válido: se abre mal como UTF-8 y se corrige reabriendo.
+    put(file, "\xC3\xB1");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_FALSE(ec);
+    editor::Document &document = *engine.document(id);
+    EXPECT_EQ(document.buffer().line(0), "\xC3\xB1");
+
+    ASSERT_TRUE(engine.reopen(id, "WINDOWS-1252", ec)) << ec.message();
+    EXPECT_EQ(document.buffer().line(0), "\xC3\x83\xC2\xB1");
+    EXPECT_EQ(document.file().encoding, "WINDOWS-1252");
+    EXPECT_FALSE(document.modified());
+
+    // Con cambios sin guardar no se recarga; un documento sin ruta, tampoco.
+    ASSERT_TRUE(document.insertText("x"));
+    EXPECT_FALSE(engine.reopen(id, "UTF-8", ec));
+    EXPECT_EQ(ec, FileError::Unsaved);
+    EXPECT_FALSE(engine.reopen(engine.newDocument(""), "UTF-8", ec));
+    EXPECT_EQ(ec, FileError::NoPath);
+    ASSERT_TRUE(document.undo());
+    EXPECT_FALSE(engine.reopen(id, "GB18030", ec));
+    EXPECT_EQ(ec, FileError::Undecodable);
+    ASSERT_TRUE(engine.reopen(id, "UTF-8", ec)) << ec.message();
+    EXPECT_EQ(document.buffer().line(0), "\xC3\xB1");
 }
 
 TEST(FileIOTest, KeepsAttributesAndAcl)

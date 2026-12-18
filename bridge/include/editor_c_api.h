@@ -108,8 +108,24 @@ int ce_modified(const CEEngine *engine, CEDocument id, int *out);
 int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
 /* Cómo se guarda el documento y su lenguaje de resaltado, por la extensión de su ruta:
    "" (texto plano), "c" o "cpp". «language» es una vista estática, válida siempre. */
-typedef struct { int bom; int crlf; CEBytes language; } CEDocumentInfo;
+typedef struct { int bom; int crlf; CEBytes language; CEBytes encoding; } CEDocumentInfo;
 int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out);
+/* Eligen cómo se guarda y cómo se resalta. No son ediciones, pero dejan el documento modificado
+   (salvo el lenguaje). CE_NO_CHANGE si ya valía eso; el lenguaje desconocido es texto plano. */
+int ce_set_crlf(CEEngine *engine, CEDocument id, int crlf);
+int ce_set_bom(CEEngine *engine, CEDocument id, int bom);
+int ce_set_language(CEEngine *engine, CEDocument id, CEBytes language);
+/* Las codificaciones que se saben leer y escribir: UTF-8, UTF-16 LE y BE, Windows-1252, ISO-8859-1,
+   ISO-8859-15 y Mac Roman. Las vistas son estáticas. «id» es el valor para las funciones de abajo. */
+typedef struct { CEBytes id; CEBytes label; CEBytes short_name; } CEEncodingInfo;
+size_t ce_encoding_count(void);
+int ce_encoding_at(size_t index, CEEncodingInfo *out);
+/* La codificación con la que se guardará; también ajusta la marca de orden de bytes. CE_INVALID_ARGUMENT si
+   no se conoce, CE_NO_CHANGE si ya valía. Deja el documento modificado. */
+int ce_set_encoding(CEEngine *engine, CEDocument id, CEBytes encoding);
+/* Vuelve a leer el archivo del documento con esa codificación (vacía: la deduce), sin cambios sin guardar
+   y con ruta. Reinicia el texto, las selecciones y el historial; detalle del fallo en ce_error_message. */
+int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding);
 /* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
 int ce_error_message(const CEEngine *engine, CEBytes *out);
 /* E/S en tres pasos: preparar y terminar en el hilo del motor; ejecutar en

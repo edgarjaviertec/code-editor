@@ -8,6 +8,7 @@ add_library(editor_core STATIC
     src/Searcher.cpp
     src/Syntax.cpp
     src/TabModel.cpp
+    src/TextCodec.cpp
     src/TextBuffer.cpp
     src/UndoStack.cpp
     src/Unicode.cpp
@@ -22,3 +23,8 @@ find_path(PCRE2_INCLUDE_DIR NAMES pcre2.h REQUIRED)
 find_library(PCRE2_LIBRARY NAMES pcre2-8 REQUIRED)
 target_include_directories(editor_core PRIVATE "${PCRE2_INCLUDE_DIR}")
 target_link_libraries(editor_core PRIVATE "${PCRE2_LIBRARY}")
+
+# macOS trae iconv aparte de libc; en glibc ya está en la biblioteca estándar.
+if(APPLE)
+    target_link_libraries(editor_core PRIVATE iconv)
+endif()

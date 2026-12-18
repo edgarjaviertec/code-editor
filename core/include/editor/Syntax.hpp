@@ -33,6 +33,8 @@ public:
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
     void setLanguage(std::string_view id);
+    /// El identificador del lenguaje actual: "" (texto plano), "c" o "cpp".
+    std::string_view language() const;
     /// Número de líneas completas sustituidas desde firstLine, incluida la línea donde se edita.
     void invalidate(int firstLine, int removed, int added);
     void clear();

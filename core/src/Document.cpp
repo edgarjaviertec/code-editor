@@ -3,6 +3,7 @@
 // Borrado por palabras adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #include "editor/Document.hpp"
 #include "editor/Searcher.hpp"
+#include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 
 #include <algorithm>
@@ -186,6 +187,56 @@ void Document::setFile(FileInfo file)
         m_syntax.setLanguage(Syntax::languageForExtension(extension));
     }
     m_file = std::move(file);
+}
+
+bool Document::setCrlf(bool crlf)
+{
+    if (m_file.crlf == crlf)
+        return false;
+    m_file.crlf = crlf;
+    return true;
+}
+
+bool Document::setBom(bool bom)
+{
+    if (m_file.bom == bom || (bom && !TextCodec::supportsBom(m_file.encoding)))
+        return false;
+    m_file.bom = bom;
+    return true;
+}
+
+bool Document::setEncoding(std::string_view id)
+{
+    const std::string_view canonical = TextCodec::canonical(id);
+    if (canonical.empty() || canonical == m_file.encoding)
+        return false;
+    const bool hadBom = TextCodec::supportsBom(m_file.encoding);
+    m_file.encoding = std::string(canonical);
+    if (!TextCodec::supportsBom(canonical))
+        m_file.bom = false;
+    else if (!hadBom)
+        m_file.bom = canonical != "UTF-8";
+    return true;
+}
+
+void Document::reload(std::string_view utf8, FileInfo file)
+{
+    const std::string language(m_syntax.language());
+    const std::uint64_t revision = m_revision + 1;
+    *this = Document(utf8);
+    m_revision = revision;
+    m_syntax.setLanguage(language);
+    m_savedBom = file.bom;
+    m_savedCrlf = file.crlf;
+    m_savedEncoding = file.encoding;
+    m_file = std::move(file);
+}
+
+bool Document::setLanguage(std::string_view id)
+{
+    const std::string before(m_syntax.language());
+    m_syntax.setLanguage(id);
+    return before != m_syntax.language();
 }
 
 void Document::setSelections(Selections next)

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace editor {
@@ -20,6 +21,12 @@ enum class FileError {
     Conflict,
     AlreadyOpen,
     NoPath,
+    /// Los bytes no son válidos en la codificación elegida.
+    Undecodable,
+    /// Algún carácter no existe en la codificación elegida.
+    Unencodable,
+    /// Recargar descartaría cambios sin guardar.
+    Unsaved,
 };
 
 std::error_code make_error_code(FileError error);
@@ -30,6 +37,8 @@ struct FileData {
     std::string utf8;
     bool bom;
     bool crlf;
+    /// Con la que se leyó o se escribirá: uno de los identificadores de `TextCodec`.
+    std::string encoding = "UTF-8";
 };
 
 struct FileStamp {
@@ -43,7 +52,8 @@ struct FileIO {
     static fs::path key(const fs::path &path, std::error_code &ec);
     /// Vacío sin error si el archivo no existe.
     static std::optional<FileStamp> stamp(const fs::path &path, std::error_code &ec);
-    static FileData read(const fs::path &path, std::error_code &ec);
+    /// Sin «encoding» la deduce de los bytes: marca de orden de bytes, patrón UTF-16, UTF-8 válido y, si no, Windows-1252.
+    static FileData read(const fs::path &path, std::error_code &ec, std::string_view encoding = {});
     /// «expected» es el sello que debe tener el destino; vacío exige que no exista.
     /// Escribe en un temporal del mismo directorio y reemplaza el destino real.
     static bool write(const FileData &data, std::optional<FileStamp> expected, std::error_code &ec);

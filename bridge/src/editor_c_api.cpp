@@ -4,6 +4,7 @@
 #include "editor/EditorEngine.hpp"
 #include "editor/FileIndex.hpp"
 #include "editor/Searcher.hpp"
+#include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
 #include "editor/Workspace.hpp"
@@ -347,10 +348,80 @@ int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out)
     if (!document)
         return CE_NOT_FOUND;
     const auto &file = document->file();
-    const std::string_view language = editor::Syntax::languageForExtension(file.path.extension().string());
+    const std::string_view language = document->language();
+    // La codificación es siempre uno de los identificadores estáticos de la lista.
+    const std::string_view encoding = editor::TextCodec::canonical(file.encoding);
     *out = {file.bom ? 1 : 0, file.crlf ? 1 : 0,
-            {reinterpret_cast<const uint8_t *>(language.data()), language.size()}};
+            {reinterpret_cast<const uint8_t *>(language.data()), language.size()},
+            {reinterpret_cast<const uint8_t *>(encoding.data()), encoding.size()}};
     return CE_OK;
+}
+
+int ce_set_crlf(CEEngine *engine, CEDocument id, int crlf)
+{
+    return edit(engine, id, [crlf](editor::Document &document) { return document.setCrlf(crlf != 0); });
+}
+
+int ce_set_bom(CEEngine *engine, CEDocument id, int bom)
+{
+    return edit(engine, id, [bom](editor::Document &document) { return document.setBom(bom != 0); });
+}
+
+int ce_set_language(CEEngine *engine, CEDocument id, CEBytes language)
+{
+    if (!language.data && language.size)
+        return CE_INVALID_ARGUMENT;
+    const std::string_view name(reinterpret_cast<const char *>(language.data), language.size);
+    return edit(engine, id, [name](editor::Document &document) { return document.setLanguage(name); });
+}
+
+namespace {
+CEBytes view(std::string_view text)
+{
+    return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+}
+}
+
+size_t ce_encoding_count(void)
+{
+    return editor::TextCodec::encodings().size();
+}
+
+int ce_encoding_at(size_t index, CEEncodingInfo *out)
+{
+    const auto list = editor::TextCodec::encodings();
+    if (!out || index >= list.size())
+        return CE_INVALID_ARGUMENT;
+    *out = {view(list[index].id), view(list[index].label), view(list[index].shortName)};
+    return CE_OK;
+}
+
+int ce_set_encoding(CEEngine *engine, CEDocument id, CEBytes encoding)
+{
+    if (!encoding.data && encoding.size)
+        return CE_INVALID_ARGUMENT;
+    const std::string_view name(reinterpret_cast<const char *>(encoding.data), encoding.size);
+    if (!editor::TextCodec::isSupported(name))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [name](editor::Document &document) { return document.setEncoding(name); });
+}
+
+int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding)
+{
+    if (!engine || (!encoding.data && encoding.size))
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!engine->engine.document(id))
+            return CE_NOT_FOUND;
+        engine->error.clear();
+        std::error_code ec;
+        const std::string_view name(reinterpret_cast<const char *>(encoding.data), encoding.size);
+        if (!engine->engine.reopen(id, name, ec))
+            return fail(engine, ec);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
 }
 
 int ce_error_message(const CEEngine *engine, CEBytes *out)

@@ -280,6 +280,27 @@ int main(void)
             CHECK(ce_document_info(engine, doc, &info) == CE_OK);
             CHECK(info.bom == 0 && info.crlf == 0 && info.language.size == 0);
             CHECK(ce_document_info(engine, doc, NULL) == CE_INVALID_ARGUMENT);
+            CHECK(ce_set_crlf(engine, doc, 1) == CE_OK && ce_set_crlf(engine, doc, 1) == CE_NO_CHANGE);
+            CHECK(ce_set_bom(engine, doc, 1) == CE_OK && ce_set_bom(engine, doc, 1) == CE_NO_CHANGE);
+            CHECK(ce_set_language(engine, doc, bytes("cpp", 3)) == CE_OK);
+            CHECK(ce_set_language(engine, doc, bytes("cpp", 3)) == CE_NO_CHANGE);
+            CHECK(ce_document_info(engine, doc, &info) == CE_OK);
+            CHECK(info.bom == 1 && info.crlf == 1 && info.language.size == 3);
+            CHECK(ce_set_language(engine, doc, bytes(NULL, 3)) == CE_INVALID_ARGUMENT);
+            /* Codificaciones: la lista, elegir una, y recargar solo con ruta y sin cambios. */
+            {
+                CEEncodingInfo encoding = {{0}};
+                CHECK(ce_encoding_count() == 7);
+                CHECK(ce_encoding_at(0, &encoding) == CE_OK && encoding.id.size == 5 && encoding.id.data[0] == 'U');
+                CHECK(ce_encoding_at(7, &encoding) == CE_INVALID_ARGUMENT);
+                CHECK(ce_document_info(engine, doc, &info) == CE_OK && info.encoding.size == 5);
+                CHECK(ce_set_encoding(engine, doc, bytes("UTF-16LE", 8)) == CE_OK);
+                CHECK(ce_set_encoding(engine, doc, bytes("UTF-16LE", 8)) == CE_NO_CHANGE);
+                CHECK(ce_set_encoding(engine, doc, bytes("GB18030", 7)) == CE_INVALID_ARGUMENT);
+                CHECK(ce_document_info(engine, doc, &info) == CE_OK && info.encoding.size == 8 && info.bom == 1);
+                CHECK(ce_reopen_with_encoding(engine, doc, bytes("UTF-8", 5)) != CE_OK);
+                CHECK(ce_reopen_with_encoding(engine, 12345, bytes("UTF-8", 5)) == CE_NOT_FOUND);
+            }
             CHECK(ce_document_info(engine, 12345, &info) == CE_NOT_FOUND);
         }
         CHECK(ce_set_indentation(engine, 12345, indentation) == CE_NOT_FOUND);

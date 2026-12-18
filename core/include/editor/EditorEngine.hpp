@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 
@@ -20,6 +21,8 @@ struct FileRequest {
     DocumentId id = 0;
     /// El texto a escribir; al abrir solo cuenta su ruta.
     FileData data{{}, {}, false, false};
+    /// Al abrir, la codificación a usar; vacía la deduce de los bytes.
+    std::string encoding;
     std::optional<FileStamp> expected;
     bool overwrite = false;
     std::uint64_t checkpoint = 0;
@@ -48,6 +51,9 @@ public:
     std::optional<DocumentId> findOpen(const fs::path &path) const;
     /// Devuelve el ya abierto si lo hay; 0 y «ec» si no se puede leer.
     DocumentId openFile(const fs::path &path, std::error_code &ec);
+    /// Vuelve a leer el archivo del documento con otra codificación, sin tocar el hilo de la E/S: el documento
+    /// debe tener ruta y no tener cambios sin guardar. Reinicia el texto, las selecciones y el historial.
+    bool reopen(DocumentId id, std::string_view encoding, std::error_code &ec);
     /// Sin «overwrite» no pisa un archivo ajeno ni uno cambiado desde que se leyó.
     bool saveAs(DocumentId id, const fs::path &path, std::error_code &ec, bool overwrite = false);
     TabModel &tabs() { return m_tabs; }

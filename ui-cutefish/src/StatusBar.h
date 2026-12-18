@@ -68,6 +68,10 @@ public:
     std::function<void()> onZoomClicked;
     /// Pulsar la sangría, con la posición de la pieza en la ventana, abre su menú.
     std::function<void(ui::PointF windowPosition)> onIndentationClicked;
+    /// Lo mismo para el lenguaje, el fin de línea y la codificación.
+    std::function<void(ui::PointF windowPosition)> onLanguageClicked;
+    std::function<void(ui::PointF windowPosition)> onLineEndingClicked;
+    std::function<void(ui::PointF windowPosition)> onEncodingClicked;
 
     /// Posición, zoom, sangría, lenguaje, fin de línea y codificación, en ese orden.
     const std::vector<StatusItem *> &items() const { return m_items; }

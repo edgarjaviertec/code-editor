@@ -108,6 +108,15 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    /// Tras recargar el documento del disco: el texto y las selecciones son otros.
+    func documentReplaced() {
+        desiredX = nil
+        widest = 0
+        reload()
+        selectionChanged()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
     private func reloadSelections() {
         if let state = try? engine.selections(of: document) {
             selections = state.items
@@ -556,7 +565,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         default: state.language = "Texto sin formato"
         }
         state.lineEnding = info?.crlf == true ? "CRLF" : "LF"
-        state.encoding = info?.bom == true ? "UTF-8 BOM" : "UTF-8"
+        let name = engine.encodings.first { $0.id == info?.encoding }?.shortName ?? "UTF-8"
+        state.encoding = info?.bom == true ? name + " BOM" : name
         return state
     }
 

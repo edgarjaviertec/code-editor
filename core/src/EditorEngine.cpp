@@ -91,7 +91,7 @@ FileRequest EditorEngine::prepareSave(DocumentId id, const fs::path &path, bool 
     const TextBuffer &buffer = target->buffer();
     const int last = buffer.lineCount() - 1;
     const TextRange all{{0, 0}, {last, static_cast<int>(buffer.line(last).size())}};
-    request.data = {fs::absolute(path, request.error), buffer.text(all), file.bom, file.crlf};
+    request.data = {fs::absolute(path, request.error), buffer.text(all), file.bom, file.crlf, file.encoding};
     request.checkpoint = target->checkpoint();
     return request;
 }
@@ -111,7 +111,7 @@ FileResult EditorEngine::perform(const FileRequest &request)
         // El sello se toma antes de leer: un cambio durante la lectura dará conflicto al guardar.
         result.stamp = FileIO::stamp(path, result.error);
         if (!result.error)
-            result.data = FileIO::read(path, result.error);
+            result.data = FileIO::read(path, result.error, request.encoding);
         return result;
     }
 
@@ -147,7 +147,8 @@ DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
             return 0;
         }
         auto opened = std::make_unique<Document>(result.data.utf8);
-        opened->setFile({request.data.path, result.stamp, result.data.bom, result.data.crlf});
+        opened->setFile({request.data.path, result.stamp, result.data.bom, result.data.crlf, result.data.encoding});
+        opened->markFormatSaved(result.data.bom, result.data.crlf, result.data.encoding);
         m_documents.emplace(m_lastId + 1, std::move(opened));
         return ++m_lastId;
     }
@@ -167,7 +168,37 @@ DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
     target->setFile(std::move(file));
     // Solo queda limpio lo que se escribió, no lo tecleado mientras tanto.
     target->markClean(request.checkpoint);
+    // Solo se escribió el formato de la petición, no uno elegido mientras tanto.
+    target->markFormatSaved(request.data.bom, request.data.crlf, request.data.encoding);
     return request.id;
+}
+
+bool EditorEngine::reopen(DocumentId id, std::string_view encoding, std::error_code &ec)
+{
+    ec.clear();
+    Document *target = document(id);
+    if (!target) {
+        ec = std::make_error_code(std::errc::no_such_file_or_directory);
+        return false;
+    }
+    const FileInfo &file = target->file();
+    if (file.path.empty()) {
+        ec = FileError::NoPath;
+        return false;
+    }
+    if (target->modified()) {
+        ec = FileError::Unsaved;
+        return false;
+    }
+    const fs::path path = file.path;
+    const std::optional<FileStamp> stamp = FileIO::stamp(path, ec);
+    if (ec)
+        return false;
+    FileData data = FileIO::read(path, ec, encoding);
+    if (ec)
+        return false;
+    target->reload(data.utf8, {path, stamp, data.bom, data.crlf, data.encoding});
+    return true;
 }
 
 bool EditorEngine::close(DocumentId id, bool discard)

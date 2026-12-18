@@ -262,11 +262,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         status.onIndentationClicked = { [weak canvas] item in
             // Las acciones del menú van al lienzo, que ha de tener el foco.
             canvas?.window?.makeFirstResponder(canvas)
-            // La pieza queda al borde inferior: el menú sale hacia arriba, pegado a la barra y a su derecha.
-            let menu = makeIndentationMenu()
-            let left = max(-item.convert(item.bounds.origin, to: nil).x, item.bounds.width - menu.size.width)
-            menu.popUp(positioning: nil, at: NSPoint(x: left, y: item.bounds.height + menu.size.height), in: item)
+            popUpAbove(makeIndentationMenu(), from: item)
         }
+        status.onLanguageClicked = { [weak self] item in self?.popUpLanguageMenu(for: id, from: item) }
+        status.onLineEndingClicked = { [weak self] item in self?.popUpLineEndingMenu(for: id, from: item) }
+        status.onEncodingClicked = { [weak self] item in self?.popUpEncodingMenu(for: id, from: item) }
         canvas.onStateChanged = { [weak canvas, weak status] in
             if let canvas = canvas { status?.apply(canvas.statusState()) }
         }
@@ -283,6 +283,85 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
         return window
+    }
+
+    // MARK: - Menús de la barra de estado
+
+    /// Aplica el cambio, y si lo hubo refresca la pestaña y la barra.
+    private func change(_ id: UInt64, _ action: () throws -> Bool) {
+        do {
+            if try action() { refresh(id) }
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    private func popUpLanguageMenu(for id: UInt64, from item: NSView) {
+        let current = (try? engine.info(of: id).language) ?? ""
+        let menu = NSMenu()
+        for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++")] {
+            menu.addItem(ClosureMenuItem(name, checked: language == current) { [weak self] in
+                guard let self = self else { return }
+                self.change(id) { try self.engine.setLanguage(language, in: id) }
+            })
+        }
+        popUpAbove(menu, from: item)
+    }
+
+    private func popUpLineEndingMenu(for id: UInt64, from item: NSView) {
+        let crlf = (try? engine.info(of: id).crlf) ?? false
+        let menu = NSMenu()
+        for (useCrlf, name) in [(false, "Unix (LF)"), (true, "Windows (CRLF)")] {
+            menu.addItem(ClosureMenuItem(name, checked: useCrlf == crlf) { [weak self] in
+                guard let self = self else { return }
+                self.change(id) { try self.engine.setCrlf(useCrlf, in: id) }
+            })
+        }
+        popUpAbove(menu, from: item)
+    }
+
+    private func popUpEncodingMenu(for id: UInt64, from item: NSView) {
+        guard let info = try? engine.info(of: id) else { return }
+        let hasPath = ((try? engine.path(of: id)) ?? "") != ""
+        // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
+        let canReopen = hasPath && ((try? engine.isModified(id)) == false)
+        let menu = NSMenu()
+        let reopen = NSMenu()
+        let save = NSMenu()
+        for encoding in engine.encodings {
+            reopen.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding, enabled: canReopen) { [weak self] in
+                self?.reopen(id, as: encoding)
+            })
+            save.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding) { [weak self] in
+                guard let self = self else { return }
+                self.change(id) { try self.engine.setEncoding(encoding.id, in: id) }
+            })
+        }
+        let reopenItem = NSMenuItem(title: "Reabrir con codificación", action: nil, keyEquivalent: "")
+        reopenItem.submenu = reopen
+        reopenItem.isEnabled = canReopen
+        let saveItem = NSMenuItem(title: "Guardar con codificación", action: nil, keyEquivalent: "")
+        saveItem.submenu = save
+        menu.addItem(reopenItem)
+        menu.addItem(saveItem)
+        menu.addItem(.separator())
+        let supportsBom = engine.encodings.first { $0.id == info.encoding }?.supportsBom ?? false
+        menu.addItem(ClosureMenuItem("Marca de orden de bytes (BOM)", checked: info.bom, enabled: supportsBom) { [weak self] in
+            guard let self = self else { return }
+            self.change(id) { try self.engine.setBom(!info.bom, in: id) }
+        })
+        popUpAbove(menu, from: item)
+    }
+
+    private func reopen(_ id: UInt64, as encoding: Engine.Encoding) {
+        do {
+            try engine.reopen(id, encoding: encoding.id)
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+        (windows[id]?.initialFirstResponder as? CodeCanvasView)?.documentReplaced()
+        refresh(id)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

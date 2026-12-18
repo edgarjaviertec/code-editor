@@ -148,6 +148,11 @@ void Syntax::setLanguage(std::string_view id)
     clear();
 }
 
+std::string_view Syntax::language() const
+{
+    return m_language == Language::C ? "c" : m_language == Language::Cpp ? "cpp" : "";
+}
+
 void Syntax::clear()
 {
     m_states.clear();

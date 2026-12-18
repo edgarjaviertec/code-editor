@@ -19,6 +19,8 @@ struct FileInfo {
     std::optional<FileStamp> stamp;
     bool bom = false;
     bool crlf = false;
+    /// Con la que se lee y se escribe: un identificador de `TextCodec`.
+    std::string encoding = "UTF-8";
 };
 
 /// Cómo se sangra un documento, con los valores por defecto de Sublime Text:
@@ -85,7 +87,32 @@ public:
     void setFile(FileInfo file);
     std::span<const SyntaxSpan> syntaxSpans(int line) const { return m_syntax.spanView(m_buffer, line); }
 
-    bool modified() const { return !m_undo.isClean(); }
+    /// Cambiar el BOM o el fin de línea también deja el documento modificado, aunque el texto sea el mismo.
+    bool modified() const
+    {
+        return !m_undo.isClean() || m_file.bom != m_savedBom || m_file.crlf != m_savedCrlf
+            || m_file.encoding != m_savedEncoding;
+    }
+    /// Fin de línea (LF o CRLF) y BOM con los que se guardará. No son ediciones: no entran en el historial.
+    /// Devuelven false si ya valía eso.
+    bool setCrlf(bool crlf);
+    bool setBom(bool bom);
+    /// Elige la codificación con la que se guardará: una de `TextCodec::encodings()`. Pasar a una sin marca de orden
+    /// de bytes la quita; UTF-16 la pone, como es costumbre en Windows. Devuelve false si ya valía o no se conoce.
+    bool setEncoding(std::string_view id);
+    /// El formato que acaba de escribirse o leerse del disco: respecto a él se calcula `modified()`.
+    void markFormatSaved(bool bom, bool crlf, std::string_view encoding)
+    {
+        m_savedBom = bom;
+        m_savedCrlf = crlf;
+        m_savedEncoding = encoding;
+    }
+    /// Sustituye todo el contenido, con selecciones e historial nuevos, por el recién leído del disco.
+    /// Conserva el lenguaje elegido; el documento queda limpio.
+    void reload(std::string_view utf8, FileInfo file);
+    /// El lenguaje de resaltado: por la extensión del archivo, o el que se elija. "" es texto plano, además de "c" y "cpp".
+    std::string_view language() const { return m_syntax.language(); }
+    bool setLanguage(std::string_view id);
     /// Marca el estado actual como el guardado.
     void markClean() { m_undo.setClean(); }
     /// Para marcar después como guardado el texto de ahora, aunque se siga editando.
@@ -104,6 +131,9 @@ private:
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
     FileInfo m_file;
+    bool m_savedBom = false;
+    bool m_savedCrlf = false;
+    std::string m_savedEncoding = "UTF-8";
     Indentation m_indentation;
     mutable Syntax m_syntax;
 };

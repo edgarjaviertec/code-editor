@@ -1,4 +1,5 @@
 #include "editor/FileIO.hpp"
+#include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 
 #include <cerrno>
@@ -17,8 +18,6 @@
 namespace editor {
 namespace {
 
-constexpr std::string_view byteOrderMark = "\xEF\xBB\xBF";
-
 class Category : public std::error_category {
 public:
     const char *name() const noexcept override { return "editor.file"; }
@@ -32,6 +31,9 @@ public:
         case FileError::Conflict: return "El archivo cambió en el disco o ya existe";
         case FileError::AlreadyOpen: return "El destino ya está abierto en otro documento";
         case FileError::NoPath: return "El documento todavía no tiene ruta";
+        case FileError::Undecodable: return "El archivo no es válido en esa codificación";
+        case FileError::Unencodable: return "Hay caracteres que la codificación elegida no puede representar";
+        case FileError::Unsaved: return "El documento tiene cambios sin guardar";
         }
         return "Error desconocido";
     }
@@ -167,7 +169,7 @@ std::optional<FileStamp> FileIO::stamp(const fs::path &path, std::error_code &ec
     return result;
 }
 
-FileData FileIO::read(const fs::path &path, std::error_code &ec)
+FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_view encoding)
 {
     ec.clear();
     FileData data{path, {}, false, false};
@@ -198,16 +200,35 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec)
         bytes.append(chunk, static_cast<std::size_t>(count));
     }
 
-    std::string_view text = bytes;
-    data.bom = text.starts_with(byteOrderMark);
+    std::string chosen;
+    if (encoding.empty()) {
+        chosen = TextCodec::detect(bytes, &data.bom);
+    } else {
+        chosen = std::string(TextCodec::canonical(encoding));
+        if (chosen.empty()) {
+            ec = FileError::Undecodable;
+            return data;
+        }
+        data.bom = bytes.starts_with(TextCodec::bomBytes(chosen)) && TextCodec::supportsBom(chosen);
+    }
+    data.encoding = chosen;
+    std::string_view raw = bytes;
     if (data.bom)
-        text.remove_prefix(byteOrderMark.size());
-    if (text.find('\0') != std::string_view::npos) {
+        raw.remove_prefix(TextCodec::bomBytes(chosen).size());
+    // UTF-16 tiene ceros en el texto normal: en él solo cuenta un cero ya decodificado.
+    const bool wide = chosen.starts_with("UTF-16");
+    if (!wide && raw.find('\0') != std::string_view::npos) {
         ec = FileError::Binary;
         return data;
     }
-    if (!Unicode::isValid(text)) {
-        ec = FileError::InvalidUtf8;
+    const std::optional<std::string> decoded = TextCodec::toUtf8(raw, chosen);
+    if (!decoded) {
+        ec = chosen == "UTF-8" ? FileError::InvalidUtf8 : FileError::Undecodable;
+        return data;
+    }
+    const std::string_view text = *decoded;
+    if (text.find('\0') != std::string_view::npos) {
+        ec = FileError::Binary;
         return data;
     }
 
@@ -236,6 +257,24 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec)
 bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std::error_code &ec)
 {
     ec.clear();
+    // Antes de tocar el disco: un carácter sin equivalente deja el archivo como estaba.
+    std::string text;
+    text.reserve(data.utf8.size());
+    for (const char c : data.utf8) {
+        if (data.crlf && c == '\n')
+            text += '\r';
+        text += c;
+    }
+    const std::optional<std::string> encoded = TextCodec::fromUtf8(text, data.encoding);
+    if (!encoded) {
+        ec = FileError::Unencodable;
+        return false;
+    }
+    std::string bytes;
+    if (data.bom)
+        bytes = TextCodec::bomBytes(data.encoding);
+    bytes += *encoded;
+
     const fs::path target = realTarget(data.path, ec);
     if (ec)
         return false;
@@ -253,14 +292,6 @@ bool FileIO::write(const FileData &data, std::optional<FileStamp> expected, std:
     if (exists && ::access(target.c_str(), W_OK) != 0) {
         ec = systemError();
         return false;
-    }
-
-    std::string bytes(data.bom ? byteOrderMark : std::string_view());
-    bytes.reserve(bytes.size() + data.utf8.size());
-    for (const char c : data.utf8) {
-        if (data.crlf && c == '\n')
-            bytes += '\r';
-        bytes += c;
     }
 
     fs::path temporary;

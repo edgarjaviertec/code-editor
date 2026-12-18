@@ -210,6 +210,45 @@ TEST_F(CutefishTest, IndentationLikeSublime)
     EXPECT_TRUE(asked);
 }
 
+TEST_F(CutefishTest, StatusBarFormatMenus)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *bar = driver->find<StatusBar>("statusBar");
+    ASSERT_NE(bar, nullptr);
+    editor::Document &document = *engine.document(window.currentDocument());
+
+    // Cada pieza pide su menú con su posición en la ventana.
+    std::string asked;
+    bar->onLanguageClicked = [&](ui::PointF) { asked += "L"; };
+    bar->onLineEndingClicked = [&](ui::PointF) { asked += "E"; };
+    bar->onEncodingClicked = [&](ui::PointF) { asked += "C"; };
+    bar->items()[3]->onClicked();
+    bar->items()[4]->onClicked();
+    bar->items()[5]->onClicked();
+    EXPECT_EQ(asked, "LEC");
+
+    // Elegir un formato cambia lo que muestra la barra y deja el documento modificado.
+    EXPECT_FALSE(document.modified());
+    ASSERT_TRUE(document.setCrlf(true));
+    ASSERT_TRUE(document.setBom(true));
+    ASSERT_TRUE(document.setLanguage("cpp"));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[3]->label()->text(), "C++");
+    EXPECT_EQ(bar->items()[4]->label()->text(), "CRLF");
+    EXPECT_EQ(bar->items()[5]->label()->text(), "UTF-8 BOM");
+    EXPECT_TRUE(document.modified());
+
+    // La barra usa el nombre corto de la codificación elegida, con la marca si la lleva.
+    ASSERT_TRUE(document.setEncoding("WINDOWS-1252"));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[5]->label()->text(), "Windows-1252");
+    ASSERT_TRUE(document.setEncoding("UTF-16LE"));
+    window.updateStatus();
+    EXPECT_EQ(bar->items()[5]->label()->text(), "UTF-16 LE BOM");
+}
+
 TEST_F(CutefishTest, TypeSelectAndScroll)
 {
     MainWindow &window = files.newWindow();

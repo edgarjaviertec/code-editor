@@ -382,6 +382,39 @@ struct MacTextTests {
         bar.onIndentationClicked = { _ in asked = true }
         bar.items.indentation.onClick?(bar.items.indentation)
         check(asked, "pulsar la sangría pide su menú")
+        var clicks = ""
+        bar.onLanguageClicked = { _ in clicks += "L" }
+        bar.onLineEndingClicked = { _ in clicks += "E" }
+        bar.onEncodingClicked = { _ in clicks += "C" }
+        for item in [bar.items.language, bar.items.lineEnding, bar.items.encoding] { item.onClick?(item) }
+        check(clicks == "LEC", "lenguaje, fin de línea y codificación abren su menú")
+        // Los cambios de formato dejan el documento modificado, y el lenguaje cambia el resaltado.
+        check(try engine.setCrlf(true, in: state) && !(try engine.setCrlf(true, in: state)), "fin de línea CRLF")
+        check(try engine.isModified(state), "cambiar el fin de línea modifica el documento")
+        check(try engine.setBom(true, in: state), "BOM")
+        check(try engine.setLanguage("cpp", in: state) && (try engine.info(of: state).language) == "cpp", "lenguaje C++")
+        let formatted = stateView.statusState()
+        check(formatted.lineEnding == "CRLF" && formatted.encoding == "UTF-8 BOM" && formatted.language == "C++",
+              "la barra refleja el formato elegido")
+        check(ClosureMenuItem("x", checked: true) {}.state == .on, "elemento de menú con marca")
+        // Codificaciones: la lista del motor, elegir una al guardar y recargar un archivo con otra.
+        check(engine.encodings.count == 7 && engine.encodings[0].id == "UTF-8" && engine.encodings[0].supportsBom
+              && !engine.encodings[3].supportsBom, "las siete codificaciones del motor")
+        check(try engine.setEncoding("WINDOWS-1252", in: state), "guardar con Windows-1252")
+        check(stateView.statusState().encoding == "Windows-1252", "la barra muestra el nombre corto")
+        check(try engine.setEncoding("UTF-16LE", in: state) && stateView.statusState().encoding == "UTF-16 LE BOM",
+              "UTF-16 lleva la marca")
+        let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("codificacion-\(getpid()).txt")
+        try Data([0x61, 0xF1, 0x6F]).write(to: legacy)
+        let reopened = try engine.open(legacy)
+        check(try engine.info(of: reopened).encoding == "WINDOWS-1252", "bytes no UTF-8: Windows-1252")
+        check(try engine.line(0, in: reopened) == "año", "se lee la ñ")
+        try engine.reopen(reopened, encoding: "ISO-8859-1")
+        check(try engine.info(of: reopened).encoding == "ISO-8859-1", "reabrir con otra codificación")
+        check(try engine.setEncoding("ISO-8859-1", in: reopened) == false, "ya valía")
+        let wrongReopen: Bool = { do { try engine.reopen(reopened, encoding: "GB18030"); return false } catch { return true } }()
+        check(wrongReopen, "codificación desconocida falla")
+        try? FileManager.default.removeItem(at: legacy)
         check(makeIndentationMenu().items.count == 15, "el menú de sangría tiene todas sus órdenes")
 
         // Archivo grande: desplazarse no copia todo el documento.

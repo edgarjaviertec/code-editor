@@ -11,6 +11,7 @@
 #include "base/url.h"
 #include "editor/Document.hpp"
 #include "editor/Syntax.hpp"
+#include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
 #include "ui/button.h"
@@ -305,6 +306,9 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         checkIndentationMenu(*m_indentationMenu);
         m_indentationMenu->popup(&m_window, position);
     };
+    m_status->onLanguageClicked = [this](ui::PointF position) { popUpLanguageMenu(position); };
+    m_status->onLineEndingClicked = [this](ui::PointF position) { popUpLineEndingMenu(position); };
+    m_status->onEncodingClicked = [this](ui::PointF position) { popUpEncodingMenu(position); };
 
     // Último hijo del marco: queda por encima de lo demás.
     m_palette = m_frame->addChild<FilePalette>(m_workspace);
@@ -724,6 +728,96 @@ void MainWindow::checkIndentationMenu(ui::Menu &menu)
         menu.setItemChecked(static_cast<std::size_t>(1 + width), indentation.tabSize == width);
 }
 
+void MainWindow::changeFormat(std::function<void(editor::Document &)> action)
+{
+    post([this, action = std::move(action)] {
+        editor::Document *document = m_files.engine().document(m_current);
+        if (!document)
+            return;
+        action(*document);
+        // El lenguaje cambia el resaltado; el formato, la marca de modificado de la pestaña.
+        m_canvas->indentationChanged(false);
+        sync();
+    });
+}
+
+void MainWindow::popUpLanguageMenu(ui::PointF position)
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return;
+    m_indentationMenu = std::make_unique<ui::Menu>();
+    const std::pair<const char *, const char *> languages[] = {{"", "Texto sin formato"}, {"c", "C"}, {"cpp", "C++"}};
+    for (const auto &[id, name] : languages) {
+        const std::string language = id;
+        const std::size_t item = m_indentationMenu->addItem(
+            name, [this, language] { changeFormat([language](editor::Document &d) { d.setLanguage(language); }); });
+        m_indentationMenu->setItemChecked(item, document->language() == language);
+    }
+    m_indentationMenu->popup(&m_window, position);
+}
+
+void MainWindow::popUpLineEndingMenu(ui::PointF position)
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return;
+    m_indentationMenu = std::make_unique<ui::Menu>();
+    const std::pair<bool, const char *> endings[] = {{false, "Unix (LF)"}, {true, "Windows (CRLF)"}};
+    for (const auto &[crlf, name] : endings) {
+        const bool useCrlf = crlf;
+        const std::size_t item = m_indentationMenu->addItem(
+            name, [this, useCrlf] { changeFormat([useCrlf](editor::Document &d) { d.setCrlf(useCrlf); }); });
+        m_indentationMenu->setItemChecked(item, document->file().crlf == useCrlf);
+    }
+    m_indentationMenu->popup(&m_window, position);
+}
+
+void MainWindow::popUpEncodingMenu(ui::PointF position)
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return;
+    m_indentationMenu = std::make_unique<ui::Menu>();
+    ui::Menu *reopen = m_indentationMenu->addSubmenu("Reabrir con codificación");
+    // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
+    const bool canReopen = !document->file().path.empty() && !document->modified();
+    m_indentationMenu->setItemEnabled(0, canReopen);
+    ui::Menu *save = m_indentationMenu->addSubmenu("Guardar con codificación");
+    for (const editor::TextCodec::EncodingInfo &info : editor::TextCodec::encodings()) {
+        const std::string id(info.id);
+        const bool current = document->file().encoding == id;
+        const std::size_t reopenItem = reopen->addItem(std::string(info.label), [this, id] { reopenWithEncoding(id); });
+        reopen->setItemChecked(reopenItem, current);
+        const std::size_t saveItem = save->addItem(std::string(info.label), [this, id] {
+            changeFormat([id](editor::Document &d) { d.setEncoding(id); });
+        });
+        save->setItemChecked(saveItem, current);
+    }
+    m_indentationMenu->addSeparator();
+    const bool bom = document->file().bom;
+    const std::size_t item = m_indentationMenu->addItem(
+        "Marca de orden de bytes (BOM)", [this, bom] { changeFormat([bom](editor::Document &d) { d.setBom(!bom); }); });
+    m_indentationMenu->setItemEnabled(item, editor::TextCodec::supportsBom(document->file().encoding));
+    m_indentationMenu->setItemChecked(item, bom);
+    m_indentationMenu->popup(&m_window, position);
+}
+
+void MainWindow::reopenWithEncoding(const std::string &encoding)
+{
+    // Más tarde: el menú que lo lanza sigue abierto hasta que vuelve.
+    post([this, encoding] {
+        const editor::DocumentId id = m_current;
+        std::error_code ec;
+        if (!m_files.engine().reopen(id, encoding, ec)) {
+            report("No se pudo reabrir con otra codificación", ec.message());
+            return;
+        }
+        m_canvas->indentationChanged(true);
+        sync();
+    });
+}
+
 void MainWindow::updateStatus()
 {
     const editor::Document *document = m_files.engine().document(m_current);
@@ -749,10 +843,15 @@ void MainWindow::updateStatus()
     state.zoomPercent = static_cast<int>(std::lround(m_canvas->zoom() * 100));
     const std::string width = std::to_string(document->indentation().tabSize);
     state.indentation = document->indentation().insertSpaces ? "Espacios: " + width : "Ancho de tabulación: " + width;
-    const std::string language(editor::Syntax::languageForExtension(document->file().path.extension().string()));
+    const std::string language(document->language());
     state.language = language == "cpp" ? "C++" : language == "c" ? "C" : "Texto sin formato";
     state.lineEnding = document->file().crlf ? "CRLF" : "LF";
-    state.encoding = std::string("UTF-8") + (document->file().bom ? " BOM" : "");
+    std::string encoding = document->file().encoding;
+    for (const editor::TextCodec::EncodingInfo &info : editor::TextCodec::encodings()) {
+        if (info.id == document->file().encoding)
+            encoding = std::string(info.shortName);
+    }
+    state.encoding = encoding + (document->file().bom ? " BOM" : "");
     m_status->setState(state);
 }
 

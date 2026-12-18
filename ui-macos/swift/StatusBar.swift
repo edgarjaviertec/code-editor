@@ -108,14 +108,20 @@ final class StatusBar: NSView {
 
     /// Pulsar el zoom lo restablece.
     var onZoomClicked: () -> Void = {}
-    /// Pulsar la sangría abre su menú bajo la pieza.
+    /// Pulsar la sangría, el lenguaje, el fin de línea o la codificación abre su menú; recibe la pieza.
     var onIndentationClicked: (NSView) -> Void = { _ in }
+    var onLanguageClicked: (NSView) -> Void = { _ in }
+    var onLineEndingClicked: (NSView) -> Void = { _ in }
+    var onEncodingClicked: (NSView) -> Void = { _ in }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         [position, zoom, indentation, language, lineEnding, encoding].forEach(addSubview)
         zoom.onClick = { [weak self] _ in self?.onZoomClicked() }
         indentation.onClick = { [weak self] item in self?.onIndentationClicked(item) }
+        language.onClick = { [weak self] item in self?.onLanguageClicked(item) }
+        lineEnding.onClick = { [weak self] item in self?.onLineEndingClicked(item) }
+        encoding.onClick = { [weak self] item in self?.onEncodingClicked(item) }
         setAccessibilityRole(.group)
     }
 
@@ -163,6 +169,30 @@ final class StatusBar: NSView {
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
+}
+
+/// Un elemento de menú que ejecuta un cierre, con marca opcional.
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, checked: Bool = false, enabled: Bool = true, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+        state = checked ? .on : .off
+        isEnabled = enabled
+    }
+
+    required init(coder: NSCoder) { fatalError("El elemento se crea solo desde código") }
+
+    @objc private func run() { handler() }
+}
+
+/// Abre el menú sobre la pieza de la barra, que está en el borde inferior: hacia arriba, pegado a la barra
+/// y con su borde derecho en el de la pieza, sin salirse de la ventana por la izquierda.
+func popUpAbove(_ menu: NSMenu, from item: NSView) {
+    let left = max(-item.convert(item.bounds.origin, to: nil).x, item.bounds.width - menu.size.width)
+    menu.popUp(positioning: nil, at: NSPoint(x: left, y: item.bounds.height + menu.size.height), in: item)
 }
 
 /// El menú de sangría, como Ver › Indentación de Sublime Text. Sus acciones van al lienzo que tenga el foco.
