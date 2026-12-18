@@ -8,13 +8,20 @@
 #include "editor/Document.hpp"
 #include "editor/Version.hpp"
 #include "ui/button.h"
+#include "ui/color_provider.h"
 #include "ui/drag.h"
 #include "ui/event.h"
 #include "ui/keys.h"
 #include "ui/file_drop_area.h"
+#include "ui/frame_client.h"
+#include "ui/header_button.h"
 #include "ui/label.h"
 #include "ui/layout.h"
+#include "ui/menu.h"
 #include "ui/scroll_view.h"
+#include "ui/sidebar_divider.h"
+#include "ui/painter.h"
+#include "ui/theme.h"
 #include "ui/window_header.h"
 
 #include <algorithm>
@@ -27,21 +34,47 @@ constexpr const char *tabMimeType = "application/x-code-editor-tab";
 
 }
 
-/// La barra lateral y el editor, uno al lado del otro.
-class MainWindow::Body : public ui::View {
+/// La barra lateral a toda la altura; la cabecera va encima y el editor, a su lado.
+class MainWindow::Frame : public ui::View {
 public:
+    static constexpr double kHeader = 40;
+    /// Lo que necesita la búsqueda para caber en dos filas.
+    static constexpr double kMinimumEditor = 360;
+
     ProjectSidebar *sidebar = nullptr;
     ui::Column *editor = nullptr;
+    ui::WindowHeader *header = nullptr;
+    ui::View *headerContent = nullptr;
+    ui::SidebarDivider *divider = nullptr;
+    double sidebarWidth = 220;
+    /// El ancho con que se dibuja: cero si la barra está oculta.
+    double side = 0;
+    std::function<void()> onSideChanged;
 
 protected:
     void layout() override
     {
         const double width = geometry().width;
         const double height = geometry().height;
-        // En ventanas estrechas la barra cede sitio al texto.
-        const double side = sidebar->isVisible() ? std::min(220.0, width * 0.4) : 0;
+        // En ventanas estrechas la barra cede sitio al editor.
+        side = sidebar->isVisible() ? std::min(sidebarWidth, std::max(0.0, width - kMinimumEditor)) : 0;
         sidebar->setGeometry({0, 0, side, height});
-        editor->setGeometry({side, 0, std::max(0.0, width - side), height});
+        editor->setGeometry({side, kHeader, std::max(0.0, width - side), std::max(0.0, height - kHeader)});
+        header->setGeometry({0, 0, width, kHeader});
+        headerContent->requestLayout();
+        divider->setVisible(sidebar->isVisible());
+        divider->setSidebarWidth(side);
+        divider->setGeometry({side - ui::SidebarDivider::kWidth / 2, 0, ui::SidebarDivider::kWidth, height});
+        if (onSideChanged)
+            onSideChanged();
+        requestPaint();
+    }
+
+    // La ventana es translúcida con la barra a la vista: el resto va opaco.
+    void paint(ui::Painter &painter) override
+    {
+        painter.fillRect({side, 0, std::max(0.0, geometry().width - side), geometry().height},
+                         ui::Theme::current().background);
     }
 };
 
@@ -53,12 +86,9 @@ public:
     {
         tabBar = addChild<ui::WindowTabBar>();
         tabBar->setName("editor:tabs");
-        m_newTab = addChild<ui::Button>("+");
+        m_newTab = addChild<ui::HeaderButton>("add", 32);
         m_newTab->setName("editor:newTab");
         m_newTab->onClicked = [this] { m_owner.m_files.newTab(m_owner); };
-        m_project = addChild<ui::Button>("Proyecto");
-        m_project->setName("editor:toggleSidebar");
-        m_project->onClicked = [this] { m_owner.toggleSidebar(); };
     }
 
     ui::WindowTabBar *tabBar;
@@ -69,10 +99,26 @@ protected:
         const double width = geometry().width;
         const double height = geometry().height;
         const double bar = tabBar->sizeHint().height;
-        const double project = m_project->sizeHint().width;
-        m_project->setGeometry({0, (height - bar) / 2, project, bar});
-        tabBar->setGeometry({project + 6, (height - bar) / 2, std::max(0.0, width - project - 86), bar});
-        m_newTab->setGeometry({std::max(0.0, width - 74), (height - bar) / 2, 32, bar});
+        // Las pestañas empiezan donde el editor, sin pisar los botones de la ventana.
+        const Frame &frame = *m_owner.m_frame;
+        const double left = std::max(frame.header->leadingInset() + 6, frame.side + 6);
+        // Pasado el «+» queda un tramo libre para mover la ventana.
+        const double right = width - (4 + 32 + 40);
+        tabBar->setGeometry({left, (height - bar) / 2, std::max(0.0, right - left), bar});
+        placeNewTab();
+    }
+
+public:
+    /// Las pestañas se deslizan al abrirse o cerrarse y el «+» las sigue cuadro a cuadro.
+    void followTrack()
+    {
+        requestLayout();
+        ui::Window *window = this->window();
+        if (!window)
+            return;
+        if (!m_follower || m_follower->window() != window)
+            m_follower = std::make_unique<TrackFollower>(window, this);
+        m_follower->kick();
     }
 
     bool canDrop(const ui::DropOffer &offer) const override
@@ -125,9 +171,51 @@ protected:
     }
 
 private:
+    /// Reparte el cuadro después de que la barra se movió: el «+» sale al final.
+    class TrackFollower final : public ui::FrameClient {
+    public:
+        TrackFollower(ui::Window *window, Header *header)
+            : ui::FrameClient(window)
+            , m_header(header)
+        {
+        }
+
+        void kick()
+        {
+            // Más que lo que tarda la barra en deslizarse y asentarse.
+            m_framesLeft = 40;
+            startTicking();
+        }
+
+    protected:
+        void tick(uint64_t) override
+        {
+            const double width = m_header->tabBar->trackWidth();
+            m_header->requestLayout();
+            // Se reinicia para que el próximo cuadro llegue después de la barra.
+            stopTicking();
+            if (--m_framesLeft > 0 || width != m_lastWidth)
+                startTicking();
+            m_lastWidth = width;
+        }
+
+    private:
+        Header *m_header;
+        int m_framesLeft = 0;
+        double m_lastWidth = -1;
+    };
+
+    /// Con muchas pestañas la barra se desplaza por dentro y el «+» queda en su extremo.
+    void placeNewTab()
+    {
+        const double track = std::min(tabBar->trackWidth(), tabBar->geometry().width);
+        const double height = geometry().height;
+        m_newTab->setGeometry({tabBar->geometry().x + track + 4, (height - 32) / 2, 32, 32});
+    }
+
     MainWindow &m_owner;
-    ui::Button *m_newTab;
-    ui::Button *m_project;
+    ui::HeaderButton *m_newTab;
+    std::unique_ptr<TrackFollower> m_follower;
     bool m_incoming = false;
 };
 
@@ -135,7 +223,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     : m_files(files)
     , m_id(id)
 {
-    m_window.setMinimumSize({320, 200});
+    // Con la barra lateral al mínimo (140) el editor aún conserva su mínimo.
+    m_window.setMinimumSize({500, 200});
     m_window.resize({640, 428});
 
     auto root = std::make_unique<ui::FileDropArea>();
@@ -148,25 +237,38 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         m_files.open(paths, *this);
     };
 
-    auto *column = root->addChild<ui::Column>();
-    auto *windowHeader = column->addChild<ui::WindowHeader>();
-    windowHeader->setLayoutHints({.fillWidth = true});
+    m_frame = root->addChild<Frame>();
+    m_sidebar = m_frame->addChild<ProjectSidebar>(m_workspace);
+    auto *editing = m_frame->addChild<ui::Column>();
+    auto *windowHeader = m_frame->addChild<ui::WindowHeader>(Frame::kHeader);
+    windowHeader->setContentUnderButtons(true);
+    m_frame->sidebar = m_sidebar;
+    m_frame->editor = editing;
+    m_frame->header = windowHeader;
     auto *header = windowHeader->setContent<Header>(*this);
+    m_frame->headerContent = header;
     m_tabBar = header->tabBar;
+    m_header = header;
+    m_frame->divider = m_frame->addChild<ui::SidebarDivider>(140, 400, 220);
+    m_frame->divider->setName("editor:sidebarDivider");
+    m_frame->divider->onResized = m_frame->divider->onFinished = [this](double width) {
+        m_frame->sidebarWidth = width;
+        m_frame->requestLayout();
+    };
+    m_frame->onSideChanged = [this] { updateBackdrop(); };
 
-    m_body = column->addChild<Body>();
-    m_body->setLayoutHints({.fillWidth = true, .fillHeight = true});
-    m_sidebar = m_body->addChild<ProjectSidebar>(m_workspace);
-    m_body->sidebar = m_sidebar;
     m_sidebar->setVisible(false);
-    m_sidebar->onAddFolder = [this] { chooseFolder(); };
+    m_sidebar->onSelectDocument = [this](editor::DocumentId id) {
+        post([this, id] { selectDocument(id); });
+    };
+    m_sidebar->onCloseDocument = [this](editor::DocumentId id) {
+        post([this, id] { requestClose(id); });
+    };
     m_sidebar->onOpenFile = [this](const std::string &path) {
         // Más tarde: abrir puede cambiar la ventana desde la que se pulsa.
         post([this, path] { m_files.open({path}, *this); });
     };
     m_sidebar->onError = [this](const std::string &message) { report("No se pudo agregar la carpeta", message); };
-    auto *editing = m_body->addChild<ui::Column>();
-    m_body->editor = editing;
 
     auto *scroll = editing->addChild<ui::ScrollView>();
     scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
@@ -219,6 +321,109 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier | ui::ShiftModifier, 's', [this] { m_files.saveAs(m_current); });
     shortcut(ui::ControlModifier, 'w', [this] { requestClose(m_current); });
     shortcut(ui::ControlModifier, 'q', [this] { m_files.quit(); });
+    buildMenu();
+}
+
+MainWindow::~MainWindow()
+{
+    // La ventana no es dueña del menú y este se destruye antes que ella.
+    m_window.setMainMenu(nullptr);
+}
+
+/// El menú que muestra la barra del escritorio. Sus atajos solo se anuncian:
+/// los atienden la ventana y el editor.
+void MainWindow::buildMenu()
+{
+    m_menu = std::make_unique<ui::Menu>();
+    const uint32_t control = ui::ControlModifier;
+    const uint32_t shift = ui::ControlModifier | ui::ShiftModifier;
+
+    const auto add = [this](ui::Menu *menu, const std::string &text, std::function<void()> action,
+                            const std::string &key = {}, uint32_t modifiers = 0) {
+        const std::size_t index = menu->addItem(text, [this, action = std::move(action)] {
+            // Con un diálogo abierto, la ventana no admite órdenes.
+            if (!m_dialog && !m_chooser.isOpen())
+                post(action);
+        });
+        if (!key.empty())
+            menu->setItemKeyEquivalent(index, key, modifiers);
+    };
+    // Las órdenes de edición son las mismas teclas que ya entiende el editor.
+    const auto edit = [this, &add](ui::Menu *menu, const std::string &text, char key, uint32_t modifiers) {
+        add(menu, text, [this, key, modifiers] {
+            ui::KeyEvent event;
+            event.key = ui::key::letter(key);
+            event.modifiers = modifiers;
+            m_canvas->setFocus();
+            m_canvas->keyPress(event);
+        }, std::string(1, key), modifiers);
+    };
+
+    ui::Menu *application = m_menu->addSubmenu(EDITOR_DISPLAY_NAME);
+    application->setRole(ui::MenuRole::Application);
+    add(application, std::string("Salir de ") + EDITOR_DISPLAY_NAME, [this] { m_files.quit(); }, "q", control);
+
+    ui::Menu *file = m_menu->addSubmenu("Archivo");
+    add(file, "Nueva pestaña", [this] { m_files.newTab(*this); }, "t", control);
+    add(file, "Nueva ventana", [this] { m_files.newWindow().show(); }, "n", control);
+    file->addSeparator();
+    add(file, "Abrir…", [this] { chooseFiles(); }, "o", control);
+    add(file, "Abrir carpeta…", [this] { chooseFolder(); }, "o", shift);
+    file->addSeparator();
+    add(file, "Guardar", [this] { m_files.save(m_current); }, "s", control);
+    add(file, "Guardar como…", [this] { m_files.saveAs(m_current); }, "s", shift);
+    file->addSeparator();
+    add(file, "Cerrar pestaña", [this] { requestClose(m_current); }, "w", control);
+
+    ui::Menu *editing = m_menu->addSubmenu("Edición");
+    edit(editing, "Deshacer", 'z', control);
+    edit(editing, "Rehacer", 'z', shift);
+    editing->addSeparator();
+    edit(editing, "Cortar", 'x', control);
+    edit(editing, "Copiar", 'c', control);
+    edit(editing, "Pegar", 'v', control);
+    edit(editing, "Seleccionar todo", 'a', control);
+    editing->addSeparator();
+    add(editing, "Buscar…", [this] { m_findBar->open(); }, "f", control);
+    edit(editing, "Seleccionar siguiente coincidencia", 'd', control);
+
+    ui::Menu *view = m_menu->addSubmenu("Visualización");
+    add(view, "Mostrar u ocultar barra lateral", [this] { toggleSidebar(); }, "b", control);
+    view->addSeparator();
+    const auto zoom = [this, &add, view, control](const std::string &text, char key) {
+        add(view, text, [this, key, control] {
+            ui::KeyEvent event;
+            event.key = key;
+            event.modifiers = control;
+            m_canvas->keyPress(event);
+        }, std::string(1, key), control);
+    };
+    zoom("Aumentar tamaño del texto", '+');
+    zoom("Reducir tamaño del texto", '-');
+    zoom("Restablecer tamaño del texto", '0');
+
+    ui::Menu *windows = m_menu->addSubmenu("Ventana");
+    windows->setRole(ui::MenuRole::Windows);
+    add(windows, "Minimizar", [this] { m_window.minimize(); });
+    add(windows, "Zoom", [this] { m_window.setMaximized(!m_window.states().maximized); });
+    windows->addSeparator();
+    add(windows, "Mover pestaña a una ventana nueva", [this] { moveCurrentTabToNewWindow(); });
+    windows->onAboutToShow = [this, windows] { windows->setItemEnabled(3, m_tabs.size() > 1); };
+
+    m_window.setMainMenu(m_menu.get());
+}
+
+void MainWindow::moveCurrentTabToNewWindow()
+{
+    if (m_tabs.size() < 2)
+        return;
+    const editor::DocumentId document = m_current;
+    MainWindow &other = m_files.newEmptyWindow();
+    other.m_window.resize(m_window.size());
+    m_files.engine().tabs().move(document, other.m_id, 0);
+    sync();
+    other.sync();
+    other.show();
 }
 
 void MainWindow::show()
@@ -274,6 +479,9 @@ void MainWindow::sync()
         m_current = m_tabs.empty() ? 0 : m_tabs[std::max(0, m_tabBar->currentIndex())];
     if (m_current != 0)
         selectDocument(m_current);
+    else
+        updateDocuments();
+    m_header->followTrack();
 }
 
 void MainWindow::selectDocument(editor::DocumentId id)
@@ -286,6 +494,32 @@ void MainWindow::selectDocument(editor::DocumentId id)
     m_canvas->setDocument(id);
     m_findBar->setDocument(id);
     m_window.setTitle(title(id) + " — " + EDITOR_DISPLAY_NAME + " " + editor::version::display());
+    updateDocuments();
+}
+
+void MainWindow::updateDocuments()
+{
+    std::vector<OpenDocument> documents;
+    for (const editor::DocumentId id : m_tabs) {
+        const editor::Document *document = m_files.engine().document(id);
+        documents.push_back({id, title(id), document && document->modified(), id == m_current});
+    }
+    m_sidebar->setDocuments(std::move(documents));
+}
+
+// El desenfoque del escritorio va solo detrás de la barra, como en el gestor de archivos.
+void MainWindow::updateBackdrop()
+{
+    const double side = m_frame->side;
+    if (side <= 0) {
+        m_window.setBackgroundColor(std::nullopt);
+        m_window.setBackgroundBlur({}, 0);
+        return;
+    }
+    const double radius = ui::Theme::current().windowRadius;
+    m_window.setBackgroundColor(ui::ColorId::TranslucentWindowBackground);
+    m_window.setBackgroundBlur({0, 0, std::min(m_window.size().width, side + radius), m_window.size().height},
+                               radius);
 }
 
 void MainWindow::requestClose(editor::DocumentId id)
@@ -303,6 +537,7 @@ void MainWindow::moveTab(int from, int to)
     m_tabBar->moveTab(from, to);
     m_tabs.erase(m_tabs.begin() + from);
     m_tabs.insert(m_tabs.begin() + to, id);
+    m_header->followTrack();
 }
 
 void MainWindow::detachTab(int index, ui::PointF position)
@@ -373,7 +608,7 @@ void MainWindow::chooseFiles()
 void MainWindow::toggleSidebar()
 {
     m_sidebar->setVisible(!m_sidebar->isVisible());
-    m_body->requestLayout();
+    m_frame->requestLayout();
 }
 
 void MainWindow::chooseFolder()
@@ -383,14 +618,19 @@ void MainWindow::chooseFolder()
     m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
     m_chooser.onAccepted = [this](const std::vector<std::string> &paths, const std::string &) {
         post([this, paths] {
-            if (!m_sidebar->isVisible())
-                toggleSidebar();
             for (const std::string &path : paths)
-                m_sidebar->addRoot(path);
+                addFolder(path);
         });
     };
     m_chooser.onRejected = {};
     m_chooser.open();
+}
+
+void MainWindow::addFolder(const std::string &path)
+{
+    if (!m_sidebar->isVisible())
+        toggleSidebar();
+    m_sidebar->addRoot(path);
 }
 
 void MainWindow::chooseSavePath(const std::string &suggested, std::function<void(const std::string &)> answer)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/thread_pool.h"
+#include "editor/TabModel.hpp"
 #include "editor/Workspace.hpp"
 #include "ui/view.h"
 
@@ -9,14 +10,24 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace cutefish::ui {
-class Button;
 class ListView;
 class Menu;
 }
 
-/// Árbol de carpetas de una ventana. Lee cada carpeta en segundo plano.
+/// Una pestaña de la ventana, tal como la lista la barra.
+struct OpenDocument {
+    editor::DocumentId id = 0;
+    std::string title;
+    bool modified = false;
+    /// El de la pestaña que se está viendo.
+    bool active = false;
+    bool operator==(const OpenDocument &) const = default;
+};
+
+/// Archivos abiertos y carpetas de una ventana. Lee cada carpeta en segundo plano.
 class ProjectSidebar final : public cutefish::ui::View {
 public:
     explicit ProjectSidebar(editor::Workspace &workspace);
@@ -27,8 +38,10 @@ public:
     void addRoot(const std::string &path);
     void refreshFolder(editor::NodeId id);
     void removeRoot(editor::NodeId id);
+    void setDocuments(std::vector<OpenDocument> documents);
 
-    std::function<void()> onAddFolder;
+    std::function<void(editor::DocumentId id)> onSelectDocument;
+    std::function<void(editor::DocumentId id)> onCloseDocument;
     std::function<void(const std::string &path)> onOpenFile;
     std::function<void(const std::string &message)> onError;
 
@@ -38,6 +51,11 @@ protected:
 
 private:
     class Row;
+    struct Entry {
+        enum class Kind { Section, Document, Node } kind;
+        std::size_t index = 0;
+        const char *title = "";
+    };
     struct Load {
         cutefish::base::Job job;
         std::shared_ptr<std::atomic_bool> cancel;
@@ -50,7 +68,8 @@ private:
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
 
     editor::Workspace &m_workspace;
-    cutefish::ui::Button *m_add;
+    std::vector<OpenDocument> m_documents;
+    std::vector<Entry> m_entries;
     cutefish::ui::ListView *m_list;
     std::map<editor::NodeId, Load> m_loads;
     std::unique_ptr<cutefish::ui::Menu> m_menu;

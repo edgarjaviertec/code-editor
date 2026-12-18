@@ -2,21 +2,39 @@
 
 #include "CodeCanvas.h"
 #include "editor/Document.hpp"
-#include "editor/Searcher.hpp"
 #include "ui/button.h"
-#include "ui/check_box.h"
+#include "ui/color_provider.h"
 #include "ui/event.h"
+#include "ui/header_button.h"
+#include "ui/icon.h"
 #include "ui/keys.h"
 #include "ui/label.h"
-#include "ui/text_field.h"
+#include "ui/navigation_buttons.h"
+#include "ui/painter.h"
+#include "ui/row_combo_box.h"
+#include "ui/search_field.h"
+#include "ui/theme.h"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <utility>
 
 namespace {
 
-class FindField final : public ui::TextField {
+constexpr double kMargin = 10;
+constexpr double kRow = 32;
+constexpr double kGap = 8;
+// Lo menos que se deja al campo de búsqueda al repartir la fila.
+constexpr double kMinimumField = 90;
+// Por debajo de este ancho no cabe todo en una fila.
+constexpr double kOneRow = 660;
+
+class FindField final : public ui::SearchField {
 public:
+    FindField() : ui::SearchField("Buscar en el documento") {}
+
     std::function<void(bool)> navigate;
 
 protected:
@@ -26,59 +44,192 @@ protected:
             navigate(event.modifiers & ui::ShiftModifier);
             return true;
         }
-        return TextField::keyPress(event);
+        return SearchField::keyPress(event);
     }
 };
 
+void registerGlyphs()
+{
+    static bool done = false;
+    if (std::exchange(done, true))
+        return;
+    ui::Icon::registerGlyph("editor-case",
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M1 12.5 4.25 3.5h.5L8 12.5M2.2 9.3h4.6M14.5 7v5.5M14.5 9.7a2.3 2.5 0 1 0 0 .1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    ui::Icon::registerGlyph("editor-selection",
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3h9v4H6zM1 9h9v4H1z"/><path d="M1 3h3v2H1zM12 11h3v2h-3z" opacity=".5"/></svg>)");
 }
+
+}
+
+/// Un botón que queda marcado con el color de acento.
+class FindBar::Toggle final : public ui::View {
+public:
+    Toggle(const std::string &glyph, const std::string &tip)
+    {
+        m_icon = addChild<ui::Icon>(glyph, 16);
+        setToolTip(tip);
+    }
+
+    std::function<void()> onToggled;
+    bool isChecked() const { return m_checked; }
+    void setChecked(bool checked)
+    {
+        m_checked = checked;
+        layout();
+        requestPaint();
+    }
+    ui::SizeF sizeHint() const override { return {kRow, kRow}; }
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        const ui::Theme &theme = ui::Theme::current();
+        m_icon->setColor(!isEnabled() ? theme.disabledText : m_checked ? theme.highlightedText : theme.text);
+        m_icon->setGeometry({(geometry().width - 16) / 2, (geometry().height - 16) / 2, 16, 16});
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        const ui::Theme &theme = ui::Theme::current();
+        painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular},
+                                m_checked ? theme.highlight : theme.text.withAlpha(0.06));
+    }
+
+    void enabledChanged() override
+    {
+        layout();
+        requestPaint();
+    }
+
+    void pointerPress(const ui::PointerEvent &) override {}
+
+    void pointerRelease(const ui::PointerEvent &event) override
+    {
+        if (!isEnabled() || event.button != ui::MouseButton::Left || !localRect().contains(event.position))
+            return;
+        setChecked(!m_checked);
+        if (onToggled)
+            onToggled();
+    }
+
+private:
+    ui::Icon *m_icon;
+    bool m_checked = false;
+};
 
 FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     : m_engine(engine), m_canvas(canvas)
 {
+    registerGlyphs();
     setName("editor:find");
     setLayoutHints({.fillWidth = true});
-    setMargins({10, 6, 10, 6});
-    setSpacing(4);
 
-    auto *commands = addChild<ui::Row>();
-    commands->setLayoutHints({.fillWidth = true});
-    commands->setSpacing(4);
-    auto *field = commands->addChild<FindField>();
+    auto *field = addChild<FindField>();
     field->setName("editor:findQuery");
-    field->setPlaceholder("Buscar en el documento");
-    field->setLayoutHints({.fillWidth = true});
+    // Su color de fábrica es el del panel y no se distinguiría.
+    field->setFill(ui::Theme::current().text.withAlpha(0.06));
     field->navigate = [this](bool backwards) { run(backwards, false); };
     m_query = field;
+    m_query->onTextChanged = [this] { updateCount(); };
 
-    const auto addButton = [commands](const char *text, const char *name, const char *tooltip,
-                                      std::function<void()> action) {
-        auto *button = commands->addChild<ui::Button>(text);
-        button->setName(name);
-        button->setToolTip(tooltip);
-        button->onClicked = std::move(action);
-    };
-    addButton("↑", "editor:findPrevious", "Coincidencia anterior", [this] { run(true, false); });
-    addButton("↓", "editor:findNext", "Coincidencia siguiente", [this] { run(false, false); });
-    addButton("Todas", "editor:findAll", "Seleccionar todas las coincidencias", [this] { findAll(); });
-    addButton("×", "editor:findClose", "Cerrar búsqueda", [this] { close(); });
-
-    auto *options = addChild<ui::Row>();
-    options->setSpacing(8);
-    m_matchCase = options->addChild<ui::CheckBox>("Mayúsc.");
-    m_matchCase->setToolTip("Distinguir mayúsculas y minúsculas");
-    m_wholeWords = options->addChild<ui::CheckBox>("Palabra");
-    m_wholeWords->setToolTip("Buscar palabras completas");
-    m_regex = options->addChild<ui::CheckBox>("Regex");
-    m_regex->setName("editor:findRegex");
-    m_inSelection = options->addChild<ui::CheckBox>("Selección");
-    m_inSelection->setName("editor:findInSelection");
-    m_inSelection->setToolTip("Buscar solo en la selección inicial");
     m_status = addChild<ui::Label>("");
     m_status->setName("editor:findStatus");
-    m_status->setLayoutHints({.fillWidth = true});
     m_status->setElide(ui::Label::Elide::Right);
-    m_query->onTextChanged = [this] { m_status->setText(""); };
+
+    // En el orden de modes() más abajo.
+    m_mode = addChild<ui::RowComboBox>(std::vector<std::string>{
+        "Contiene", "Palabra completa", "Empieza por", "Termina en", "Expresión regular"});
+    m_mode->setName("editor:findMode");
+    m_mode->setCurrentIndex(0);
+    m_mode->onActivated = [this](int) {
+        updateCount();
+        requestLayout();
+    };
+
+    m_matchCase = addChild<Toggle>("editor-case", "Distinguir mayúsculas");
+    m_matchCase->setName("editor:findCase");
+    m_matchCase->onToggled = [this] { updateCount(); };
+    m_inSelection = addChild<Toggle>("editor-selection", "Buscar solo en la selección");
+    m_inSelection->setName("editor:findInSelection");
+    m_inSelection->onToggled = [this] { updateCount(); };
+
+    m_arrows = addChild<ui::NavigationButtons>();
+    m_arrows->back()->setName("editor:findPrevious");
+    m_arrows->back()->setToolTip("Coincidencia anterior");
+    m_arrows->back()->onClicked = [this] { run(true, false); };
+    m_arrows->forward()->setName("editor:findNext");
+    m_arrows->forward()->setToolTip("Coincidencia siguiente");
+    m_arrows->forward()->onClicked = [this] { run(false, false); };
+
+    m_all = addChild<ui::Button>("Todas");
+    m_all->setName("editor:findAll");
+    m_all->setToolTip("Seleccionar todas las coincidencias");
+    m_all->onClicked = [this] { findAll(); };
+    m_done = addChild<ui::Button>("Listo");
+    m_done->setName("editor:findClose");
+    m_done->onClicked = [this] { close(); };
     setVisible(false);
+}
+
+double FindBar::heightForWidth(double width) const
+{
+    return kMargin * 2 + (width < kOneRow ? kRow * 2 + kGap : kRow);
+}
+
+ui::SizeF FindBar::sizeHint() const
+{
+    return {0, heightForWidth(geometry().width)};
+}
+
+void FindBar::layout()
+{
+    const double width = geometry().width;
+    const bool narrow = width < kOneRow;
+    double right = width - kMargin;
+    const auto fromRight = [&right](ui::View *view, double y) {
+        const ui::SizeF size = view->sizeHint();
+        right -= size.width;
+        view->setGeometry({right, y + std::round((kRow - size.height) / 2), size.width, size.height});
+        right -= kGap;
+    };
+    const double first = kMargin;
+    const double second = narrow ? kMargin + kRow + kGap : kMargin;
+
+    fromRight(m_done, first);
+    if (narrow) {
+        fromRight(m_arrows, first);
+    } else {
+        fromRight(m_all, first);
+        fromRight(m_arrows, first);
+        fromRight(m_inSelection, first);
+        fromRight(m_matchCase, first);
+        fromRight(m_mode, first);
+    }
+    const ui::SizeF status = m_status->sizeHint();
+    // El contador se ve completo; el campo cede hasta su ancho mínimo.
+    const double statusWidth = std::min(status.width, std::max(0.0, right - kMargin - kGap - kMinimumField));
+    right -= statusWidth;
+    m_status->setGeometry({right, first + std::round((kRow - status.height) / 2), statusWidth, status.height});
+    right -= kGap;
+    m_query->setGeometry({kMargin, first, std::max(0.0, right - kMargin), kRow});
+
+    if (narrow) {
+        // La segunda fila va a la izquierda, como en el Mac.
+        double left = kMargin;
+        for (ui::View *view : std::initializer_list<ui::View *>{m_mode, m_matchCase, m_inSelection, m_all}) {
+            const ui::SizeF size = view->sizeHint();
+            view->setGeometry({left, second + std::round((kRow - size.height) / 2), size.width, size.height});
+            left += size.width + kGap;
+        }
+    }
+}
+
+// Fondo y línea superior para separarla del texto.
+void FindBar::paint(ui::Painter &painter)
+{
+    painter.fillRect(localRect(), ui::Theme::current().secondBackground);
+    painter.fillRect({0, 0, geometry().width, 1}, ui::color(ui::ColorId::HeaderSeparator));
 }
 
 void FindBar::setDocument(editor::DocumentId document)
@@ -101,8 +252,9 @@ void FindBar::open()
         m_scopeRevision = document->revision();
         m_inSelection->setChecked(false);
         m_inSelection->setEnabled(m_scope.has_value());
-        m_status->setText("");
         setVisible(true);
+        m_status->setColor(ui::Theme::current().disabledText);
+        updateCount();
     }
     m_query->setFocus();
     m_query->selectAll();
@@ -128,41 +280,82 @@ bool FindBar::keyPress(const ui::KeyEvent &event)
     return true;
 }
 
+editor::Searcher::Options FindBar::options() const
+{
+    const int mode = m_mode->currentIndex();
+    return {
+        .caseSensitive = m_matchCase->isChecked(),
+        .wholeWords = mode == 1,
+        .regularExpression = mode == 4,
+        .wordStart = mode == 2,
+        .wordEnd = mode == 3,
+    };
+}
+
+std::optional<editor::TextRange> FindBar::scope() const
+{
+    return m_inSelection->isChecked() ? m_scope : std::nullopt;
+}
+
+void FindBar::setStatus(const std::string &text)
+{
+    m_status->setText(text);
+    requestLayout();
+}
+
+void FindBar::updateCount()
+{
+    const auto *document = m_engine.document(m_document);
+    if (!document || m_query->text().empty()) {
+        setStatus("");
+        return;
+    }
+    if (scope() && document->revision() != m_scopeRevision) {
+        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
+        return;
+    }
+    try {
+        const editor::Searcher query(m_query->text(), options());
+        if (!query.valid()) {
+            setStatus("Patrón inválido");
+            return;
+        }
+        const std::size_t count = document->countMatches(query, scope());
+        setStatus(count == 0 ? "Sin coincidencias"
+                             : count == 1 ? "1 coincidencia" : std::to_string(count) + " coincidencias");
+    } catch (const editor::SearchCancelled &) {
+        setStatus("Búsqueda cancelada");
+    } catch (...) {
+        setStatus("No se pudo completar la búsqueda");
+    }
+}
+
 void FindBar::run(bool backwards, bool all)
 {
     auto *document = m_engine.document(m_document);
     if (!document)
         return;
     if (m_query->text().empty()) {
-        m_status->setText("Escribe qué quieres buscar");
+        setStatus("Escribe qué quieres buscar");
         return;
     }
-    const auto scope = m_inSelection->isChecked() ? m_scope : std::nullopt;
-    if (scope && document->revision() != m_scopeRevision) {
-        m_status->setText("El documento cambió. Vuelve a abrir la búsqueda.");
+    if (scope() && document->revision() != m_scopeRevision) {
+        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
         return;
     }
     try {
-        const editor::Searcher query(m_query->text(), {
-            .caseSensitive = m_matchCase->isChecked(),
-            .wholeWords = m_wholeWords->isChecked(),
-            .regularExpression = m_regex->isChecked(),
-        });
-        if (!query.valid()) {
-            m_status->setText("Patrón de búsqueda inválido");
-            return;
-        }
-        const bool found = all ? document->selectAllMatches(query, scope) > 0
-                               : document->findNext(query, backwards, scope);
-        m_status->setText(found ? "" : "Sin coincidencias");
+        const editor::Searcher query(m_query->text(), options());
+        const bool found = query.valid()
+            && (all ? document->selectAllMatches(query, scope()) > 0 : document->findNext(query, backwards, scope()));
+        updateCount();
         if (found) {
             if (all)
                 close();
             m_canvas.selectionChanged();
         }
     } catch (const editor::SearchCancelled &) {
-        m_status->setText("Búsqueda cancelada");
+        setStatus("Búsqueda cancelada");
     } catch (...) {
-        m_status->setText("No se pudo completar la búsqueda");
+        setStatus("No se pudo completar la búsqueda");
     }
 }

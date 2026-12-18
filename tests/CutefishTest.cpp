@@ -11,6 +11,7 @@
 #include "ui/keys.h"
 #include "ui/label.h"
 #include "ui/list_view.h"
+#include "ui/row_combo_box.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/test_input.h"
@@ -335,13 +336,15 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     ASSERT_TRUE(Driver::waitFor([&] { return bar->isVisible(); }));
     driver->layout();
     driver->typeText("(");
-    ASSERT_TRUE(driver->click("editor:findRegex"));
+    auto *mode = driver->find<ui::RowComboBox>("editor:findMode");
+    ASSERT_NE(mode, nullptr);
+    mode->setCurrentIndex(4);
     const auto before = document.selections();
     ASSERT_TRUE(driver->click("editor:findAll"));
     EXPECT_EQ(document.selections(), before);
     auto *status = driver->find<ui::Label>("editor:findStatus");
     ASSERT_NE(status, nullptr);
-    EXPECT_EQ(status->text(), "Patrón de búsqueda inválido");
+    EXPECT_EQ(status->text(), "Patrón inválido");
     driver->typeKey(ui::key::Escape);
     EXPECT_FALSE(bar->isVisible());
 }
@@ -486,10 +489,11 @@ TEST_F(CutefishTest, ProjectSidebarLoadsAndRecyclesRows)
     driver->layout();
     auto *list = driver->find<ui::ListView>("editor:projectList");
     ASSERT_NE(list, nullptr);
-    list->scrollToRow(5000);
+    // La fila 0 es el título «Carpetas».
+    list->scrollToRow(5001);
     driver->layout();
     // El clic cae en una fila reciclada y abre lo que muestra ahora.
-    ASSERT_TRUE(driver->clickText("    f104999"));
+    ASSERT_TRUE(driver->clickText("f104999"));
     EXPECT_EQ(opened, std::vector<std::string>{"f104999"});
     sidebar->activate(9999999);
     EXPECT_EQ(opened.size(), 1u);

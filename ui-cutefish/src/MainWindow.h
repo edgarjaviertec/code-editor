@@ -16,10 +16,15 @@ class FileActions;
 class FindBar;
 class ProjectSidebar;
 
+namespace cutefish::ui {
+class Menu;
+}
+
 /// Una ventana lógica: sus pestañas son las que el motor le asigna.
 class MainWindow {
 public:
     MainWindow(FileActions &files, editor::WindowId id);
+    ~MainWindow();
 
     void show();
     ui::Window &window() { return m_window; }
@@ -30,6 +35,8 @@ public:
     /// La barra lateral es de la ventana: sus carpetas no viajan con las pestañas.
     void toggleSidebar();
     void chooseFolder();
+    /// Agrega la carpeta a la barra y la muestra.
+    void addFolder(const std::string &path);
     editor::DocumentId currentDocument() const { return m_current; }
     std::string title(editor::DocumentId id) const;
     /// Pone las pestañas como dice el motor.
@@ -45,9 +52,13 @@ public:
 
 private:
     class Header;
-    class Body;
+    class Frame;
 
     void chooseFiles();
+    void buildMenu();
+    void moveCurrentTabToNewWindow();
+    void updateDocuments();
+    void updateBackdrop();
     void moveTab(int from, int to);
     void detachTab(int index, ui::PointF position);
     void answerDialog(int choice);
@@ -66,10 +77,12 @@ private:
     ui::WindowTabBar *m_tabBar = nullptr;
     CodeCanvas *m_canvas = nullptr;
     FindBar *m_findBar = nullptr;
-    Body *m_body = nullptr;
+    Frame *m_frame = nullptr;
+    Header *m_header = nullptr;
     ProjectSidebar *m_sidebar = nullptr;
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::DialogWindow> m_dialog;
+    std::unique_ptr<cutefish::ui::Menu> m_menu;
     std::function<void(int)> m_answer;
 };

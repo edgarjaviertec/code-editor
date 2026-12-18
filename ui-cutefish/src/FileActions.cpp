@@ -110,6 +110,11 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
 {
     const editor::WindowId targetId = target.id();
     for (const std::string &path : paths) {
+        std::error_code ignored;
+        if (std::filesystem::is_directory(path, ignored)) {
+            target.addFolder(path);
+            continue;
+        }
         const editor::DocumentId current = target.currentDocument();
         const editor::DocumentId blank = isBlank(current) ? current : 0;
         run(m_engine.prepareOpen(path), [this, path, targetId, blank](editor::FileResult result) {

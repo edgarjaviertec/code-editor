@@ -1,114 +1,196 @@
 #include "ProjectSidebar.h"
 
-#include "ui/button.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
+#include "ui/icon.h"
 #include "ui/label.h"
 #include "ui/list_view.h"
 #include "ui/menu.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
+#include "ui/window.h"
 
 #include <algorithm>
 #include <utility>
 
 namespace ui = cutefish::ui;
 
-/// Una fila reciclable: se vuelve a enlazar con otro nodo al desplazar.
+namespace {
+
+// Margen lateral y alto de fila de la barra del gestor de archivos de Cutefish.
+constexpr double kInset = 9;
+constexpr double kRowHeight = 32;
+// Deja libre la línea de los botones de la ventana.
+constexpr double kTop = 40;
+// Ancho pulsable de la «×», a la izquierda de cada archivo abierto.
+constexpr double kCloseWidth = 24;
+
+const char *fileGlyph = "editor-file";
+
+void registerGlyphs()
+{
+    static bool done = false;
+    if (std::exchange(done, true))
+        return;
+    ui::Icon::registerGlyph(fileGlyph,
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5L12.5 5v8.5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 .5-1zM9 1.5V5h3.5" stroke="currentColor" stroke-linejoin="round"/></svg>)");
+}
+
+}
+
+/// Una fila reciclable: título de sección, archivo abierto o nodo del árbol.
 class ProjectSidebar::Row : public ui::View {
 public:
     explicit Row(ProjectSidebar &sidebar)
         : m_sidebar(sidebar)
     {
         setName("editor:projectRow");
+        m_lead = addChild<ui::Icon>("", 12);
+        m_icon = addChild<ui::Icon>("", 16);
         m_label = addChild<ui::Label>();
         m_label->setElide(ui::Label::Elide::Middle);
     }
 
-    void bind(const editor::TreeRow &row)
+    void bind(const Entry &entry)
     {
-        m_id = row.id;
-        m_depth = row.depth;
-        const std::string marker = !row.directory ? "    " : row.expanded ? "▾ " : "▸ ";
-        m_label->setText(marker + row.path.filename().string() + (row.error ? "  ⚠" : ""));
-        setToolTip(row.error ? row.error.message() : row.path.string());
+        m_entry = entry;
+        std::string text;
+        std::string tip;
+        if (entry.kind == Entry::Kind::Section) {
+            text = entry.title;
+        } else if (entry.kind == Entry::Kind::Document) {
+            const OpenDocument &document = m_sidebar.m_documents[entry.index];
+            text = tip = document.title;
+        } else {
+            const editor::TreeRow &row = m_sidebar.m_workspace.rows()[entry.index];
+            text = row.path.filename().string() + (row.error ? "  ⚠" : "");
+            tip = row.error ? row.error.message() : row.path.string();
+        }
+        m_label->setText(text);
+        setToolTip(tip);
         place();
         requestPaint();
     }
 
-    bool acceptsPointer() const override { return true; }
+    bool acceptsPointer() const override { return m_entry.kind != Entry::Kind::Section; }
 
 protected:
     void layout() override { place(); }
 
     void paint(ui::Painter &painter) override
     {
-        if (!m_hovered)
+        if (m_entry.kind != Entry::Kind::Document)
             return;
-        ui::Color color = ui::Theme::current().text;
-        color.a = 24;
-        painter.fillRect(localRect(), color);
+        const ui::Theme &theme = ui::Theme::current();
+        const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
+        if (document.active) {
+            painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
+                                    {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.06));
+        }
+        // Con cambios, un punto hasta que el ratón pasa por encima.
+        if (document.modified && !m_hovered) {
+            painter.drawRoundedRect({kInset + 9, geometry().height / 2 - 3, 6, 6},
+                                    {3, 0, ui::Corners::Circular}, theme.disabledText);
+        }
     }
 
-    void pointerEnter() override
-    {
-        m_hovered = true;
-        requestPaint();
-    }
-
-    void pointerLeave() override
-    {
-        m_hovered = false;
-        requestPaint();
-    }
+    void pointerEnter() override { hover(true); }
+    void pointerLeave() override { hover(false); }
 
     void pointerPress(const ui::PointerEvent &event) override
     {
-        if (event.button == ui::MouseButton::Right)
-            m_sidebar.showMenu(m_id, *this, event.position);
+        if (event.button == ui::MouseButton::Right && m_entry.kind == Entry::Kind::Node)
+            m_sidebar.showMenu(m_sidebar.m_workspace.rows()[m_entry.index].id, *this, event.position);
     }
 
     void pointerRelease(const ui::PointerEvent &event) override
     {
         const bool inside = event.position.x >= 0 && event.position.y >= 0
             && event.position.x < geometry().width && event.position.y < geometry().height;
-        if (event.button == ui::MouseButton::Left && inside)
-            m_sidebar.activate(m_id);
+        if (event.button != ui::MouseButton::Left || !inside)
+            return;
+        if (m_entry.kind == Entry::Kind::Node) {
+            m_sidebar.activate(m_sidebar.m_workspace.rows()[m_entry.index].id);
+        } else if (m_entry.kind == Entry::Kind::Document) {
+            const editor::DocumentId id = m_sidebar.m_documents[m_entry.index].id;
+            const auto &action = event.position.x < kInset + kCloseWidth ? m_sidebar.onCloseDocument
+                                                                         : m_sidebar.onSelectDocument;
+            if (action)
+                action(id);
+        }
     }
 
 private:
+    void hover(bool hovered)
+    {
+        m_hovered = hovered;
+        place();
+        requestPaint();
+    }
+
     void place()
     {
-        const double left = 8 + m_depth * 14;
-        const double height = m_label->sizeHint().height;
-        m_label->setGeometry({left, (geometry().height - height) / 2,
-                              std::max(0.0, geometry().width - left - 8), height});
+        const ui::Theme &theme = ui::Theme::current();
+        const double width = geometry().width;
+        const double height = geometry().height;
+        const bool section = m_entry.kind == Entry::Kind::Section;
+        ui::Color color = section ? theme.disabledText : theme.text;
+        double x = kInset + 6;
+
+        m_lead->setVisible(false);
+        m_icon->setVisible(!section);
+        if (m_entry.kind == Entry::Kind::Document) {
+            const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
+            if (document.active)
+                color = theme.highlight;
+            m_lead->setIconName("close");
+            m_lead->setColor(theme.disabledText);
+            m_lead->setVisible(m_hovered || !document.modified);
+            m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
+            x += 18;
+            m_icon->setIconName(fileGlyph);
+        } else if (m_entry.kind == Entry::Kind::Node) {
+            const editor::TreeRow &row = m_sidebar.m_workspace.rows()[m_entry.index];
+            x += row.depth * 12;
+            m_lead->setIconName(row.expanded ? "chevron-down" : "chevron-right");
+            m_lead->setColor(theme.disabledText);
+            m_lead->setVisible(row.directory);
+            m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
+            x += 18;
+            m_icon->setIconName(row.directory ? "folder" : fileGlyph);
+        }
+        if (!section) {
+            m_icon->setColor(color);
+            m_icon->setGeometry({x, (height - 16) / 2, 16, 16});
+            x += 22;
+        }
+        m_label->setColor(color);
+        m_label->setWeight(section ? 700 : 400);
+        const double text = m_label->sizeHint().height;
+        m_label->setGeometry({x, (height - text) / 2, std::max(0.0, width - x - kInset - 4), text});
     }
 
     ProjectSidebar &m_sidebar;
+    ui::Icon *m_lead;
+    ui::Icon *m_icon;
     ui::Label *m_label;
-    editor::NodeId m_id = 0;
-    int m_depth = 0;
+    Entry m_entry{Entry::Kind::Section};
     bool m_hovered = false;
 };
 
 ProjectSidebar::ProjectSidebar(editor::Workspace &workspace)
     : m_workspace(workspace)
 {
+    registerGlyphs();
     setName("editor:sidebar");
-    m_add = addChild<ui::Button>("Agregar carpeta…");
-    m_add->setName("editor:addFolder");
-    m_add->onClicked = [this] {
-        if (onAddFolder)
-            onAddFolder();
-    };
     m_list = addChild<ui::ListView>();
     m_list->setName("editor:projectList");
-    m_list->setRowHeight(26);
+    m_list->setRowHeight(kRowHeight);
+    m_list->setSpacing(3);
     m_list->createItem = [this]() -> std::unique_ptr<ui::View> { return std::make_unique<Row>(*this); };
     m_list->bindItem = [this](ui::View *item, std::size_t index) {
-        if (index < m_workspace.rows().size())
-            static_cast<Row *>(item)->bind(m_workspace.rows()[index]);
+        if (index < m_entries.size())
+            static_cast<Row *>(item)->bind(m_entries[index]);
     };
 }
 
@@ -120,19 +202,23 @@ ProjectSidebar::~ProjectSidebar()
 
 void ProjectSidebar::layout()
 {
-    const double width = geometry().width;
-    const double height = geometry().height;
-    const double button = m_add->sizeHint().height;
-    m_add->setGeometry({6, 6, std::max(0.0, width - 12), button});
-    // El último píxel queda para el borde.
-    m_list->setGeometry({0, button + 12, std::max(0.0, width - 1), std::max(0.0, height - button - 12)});
+    m_list->setGeometry({0, kTop, geometry().width, std::max(0.0, geometry().height - kTop)});
 }
 
-// Fondo y borde propios para que no se confunda con el editor.
+// Translúcida y con un filo, como la del gestor de archivos.
 void ProjectSidebar::paint(ui::Painter &painter)
 {
-    painter.fillRect(localRect(), ui::Theme::current().secondBackground);
+    painter.fillRect(localRect(), ui::Theme::current().background.withAlpha(0.7));
     painter.fillRect({geometry().width - 1, 0, 1, geometry().height}, ui::color(ui::ColorId::HeaderSeparator));
+}
+
+void ProjectSidebar::setDocuments(std::vector<OpenDocument> documents)
+{
+    // Llega en cada tecla: solo se vuelve a enlazar si algo cambió.
+    if (documents == m_documents)
+        return;
+    m_documents = std::move(documents);
+    refreshRows();
 }
 
 const editor::TreeRow *ProjectSidebar::row(editor::NodeId id) const
@@ -233,7 +319,16 @@ void ProjectSidebar::removeRoot(editor::NodeId id)
 
 void ProjectSidebar::refreshRows()
 {
-    m_list->setRowCount(m_workspace.rows().size());
+    m_entries.clear();
+    if (!m_documents.empty())
+        m_entries.push_back({Entry::Kind::Section, 0, "Archivos abiertos"});
+    for (std::size_t i = 0; i < m_documents.size(); ++i)
+        m_entries.push_back({Entry::Kind::Document, i});
+    if (!m_workspace.rows().empty())
+        m_entries.push_back({Entry::Kind::Section, 0, "Carpetas"});
+    for (std::size_t i = 0; i < m_workspace.rows().size(); ++i)
+        m_entries.push_back({Entry::Kind::Node, i});
+    m_list->setRowCount(m_entries.size());
     m_list->reload();
 }
 
