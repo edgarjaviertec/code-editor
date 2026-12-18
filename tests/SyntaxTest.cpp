@@ -485,6 +485,98 @@ TEST(SyntaxTest, JsonTokens)
     compareWithFresh(document, 0, document.buffer().lineCount(), "json");
 }
 
+TEST(SyntaxTest, HtmlScriptAndStyleBlocks)
+{
+    Document document("<script>\nconst x = 1; // c\n</script>\n<style>\na { color: #fff }\n</style>\n<p>hola</p>");
+    document.setFile({"pagina.html"});
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{span(0, 7, SyntaxStyle::Tag), span(7, 1, SyntaxStyle::Tag)}));
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(0, 5, SyntaxStyle::Keyword), span(10, 1, SyntaxStyle::Number), span(13, 4, SyntaxStyle::Comment),
+    }));
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{span(0, 8, SyntaxStyle::Tag), span(8, 1, SyntaxStyle::Tag)}));
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{span(0, 6, SyntaxStyle::Tag), span(6, 1, SyntaxStyle::Tag)}));
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{
+        span(0, 1, SyntaxStyle::Tag), span(4, 5, SyntaxStyle::Property), span(11, 4, SyntaxStyle::Constant),
+    }));
+    EXPECT_EQ(spans(document, 5), (std::vector<SyntaxSpan>{span(0, 7, SyntaxStyle::Tag), span(7, 1, SyntaxStyle::Tag)}));
+    // Tras el bloque vuelve a ser HTML.
+    EXPECT_EQ(spans(document, 6), (std::vector<SyntaxSpan>{
+        span(0, 2, SyntaxStyle::Tag), span(2, 1, SyntaxStyle::Tag), span(7, 3, SyntaxStyle::Tag), span(10, 1, SyntaxStyle::Tag),
+    }));
+
+    // El cierre corta aunque esté dentro de una cadena, como en un navegador, y el bloque puede empezar y
+    // acabar en la misma línea que el resto del HTML.
+    Document inline_("<script>var a = \"</script>\";</SCRIPT>");
+    inline_.setLanguage("html");
+    EXPECT_EQ(spans(inline_, 0), (std::vector<SyntaxSpan>{
+        span(0, 7, SyntaxStyle::Tag), span(7, 1, SyntaxStyle::Tag), span(8, 3, SyntaxStyle::Keyword),
+        span(16, 1, SyntaxStyle::String), span(17, 8, SyntaxStyle::Tag), span(25, 1, SyntaxStyle::Tag),
+        span(28, 8, SyntaxStyle::Tag), span(36, 1, SyntaxStyle::Tag),
+    }));
+    // «</scripting>» no cierra: el nombre debe terminar ahí.
+    Document longer("<script>\nlet a;\n</scripting>\nlet b;");
+    longer.setLanguage("html");
+    EXPECT_EQ(spans(longer, 3), (std::vector<SyntaxSpan>{span(0, 3, SyntaxStyle::Keyword)}));
+}
+
+TEST(SyntaxTest, HtmlScriptTypes)
+{
+    Document document("<script type=\"application/ld+json\">\n{\"a\": 1}\n</script>\n"
+                      "<script type='text/template'>\nconst x = 1;\n</script>\n"
+                      "<script TYPE=\"module\">\nlet y;\n</script>\n"
+                      "<script src=\"a.js\"></script>\n<p>x</p>");
+    document.setLanguage("html");
+    // application/ld+json: JSON.
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{span(1, 3, SyntaxStyle::Key), span(6, 1, SyntaxStyle::Number)}));
+    // Un tipo desconocido se deja como texto.
+    EXPECT_TRUE(spans(document, 4).empty());
+    // module, y sin tipo, es JavaScript.
+    EXPECT_EQ(spans(document, 7), (std::vector<SyntaxSpan>{span(0, 3, SyntaxStyle::Keyword)}));
+    // Un <script src> vacío cierra en la misma línea y lo siguiente es HTML.
+    EXPECT_EQ(spans(document, 9).back(), span(27, 1, SyntaxStyle::Tag));
+    EXPECT_EQ(spans(document, 10).front(), span(0, 2, SyntaxStyle::Tag));
+    EXPECT_EQ(spans(document, 10).back(), span(7, 1, SyntaxStyle::Tag));
+    // <script/> no abre un bloque.
+    Document selfClosed("<script/>\nlet a;");
+    selfClosed.setLanguage("html");
+    EXPECT_TRUE(spans(selfClosed, 1).empty());
+}
+
+TEST(SyntaxTest, HtmlEmbeddedRecovery)
+{
+    Document document("<html>\n<style>\n/* a\n b */ p { color: red; }\n</style>\n<script>\nconst t = `x\n${y}`;\n"
+                      "/* n */\n</script>\n<script type=\"application/json\">\n{\"k\": [1, 2]}\n</script>\n<p>fin</p>");
+    document.setFile({"mezcla.html"});
+    compareWithFresh(document, 0, document.buffer().lineCount(), "html");
+
+    // Un bloque sin cerrar pinta el resto del archivo como JavaScript; al cerrarlo, todo vuelve a su sitio.
+    select(document, {9, 0}, {9, 9});
+    ASSERT_TRUE(document.insertText(""));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "html");
+    EXPECT_FALSE(spans(document, 10).empty());
+    ASSERT_TRUE(document.insertText("</script>"));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "html");
+    ASSERT_TRUE(document.undo());
+    compareWithFresh(document, 0, document.buffer().lineCount(), "html");
+
+    std::mt19937 random(2030);
+    constexpr std::string_view edits[] = {
+        "", "<script>", "</script>", "<style>", "</style>", "<script type=\"application/json\">", "`", "${", "}",
+        "/*", "*/", "\n", "\"", "'", ">", "<", "{", "type=\"x\"", "<!--", "-->",
+    };
+    for (int attempt = 0; attempt < 400; ++attempt) {
+        SCOPED_TRACE(attempt);
+        const auto &buffer = document.buffer();
+        const int first = static_cast<int>(random() % buffer.lineCount());
+        const int last = std::min(buffer.lineCount() - 1, first + static_cast<int>(random() % 3));
+        select(document, {first, static_cast<int>(random() % (buffer.line(first).size() + 1))},
+                         {last, static_cast<int>(random() % (buffer.line(last).size() + 1))});
+        document.insertText(edits[random() % std::size(edits)]);
+        if (attempt % 3 == 0)
+            compareWithFresh(document, 0, buffer.lineCount(), "html");
+    }
+}
+
 TEST(SyntaxTest, StyleCountCoversEveryStyle)
 {
     // Las vistas dimensionan su paleta con Count: cada estilo nuevo necesita su color.

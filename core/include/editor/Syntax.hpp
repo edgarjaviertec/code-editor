@@ -57,14 +57,27 @@ private:
         std::uint8_t sub = 0;
         /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos; en JavaScript, la de llaves de cada ${ } abierto.
         std::uint32_t data = 0;
+        /// Subestado del lenguaje incrustado, cuando el modo contiene a otro (JavaScript o CSS dentro de HTML).
+        std::uint8_t inner = 0;
         friend bool operator==(const State &, const State &) = default;
     };
-    static constexpr State unknownState{Mode::Unknown, 0, 0};
+    static constexpr State unknownState{Mode::Unknown, 0, 0, 0};
 
     /// Subestados del modo Code (C y C++).
     enum CodeSub : std::uint8_t { CodeNormal, BlockComment, DoubleQuote, SingleQuote, LineComment };
     /// Subestados del modo Markup (HTML).
-    enum MarkupSub : std::uint8_t { MarkupNormal, MarkupComment, MarkupTag, MarkupDoubleQuote, MarkupSingleQuote, MarkupCData };
+    /// Subestado del modo Markup. Los tres primeros bits son lo que queda abierto; el resto son banderas.
+    /// En MarkupEmbedded el texto es de otro lenguaje (kind) hasta el cierre de </script> o </style>, y el
+    /// estado de ese lenguaje viaja en `State::inner` y `State::data`.
+    enum MarkupSub : std::uint8_t {
+        MarkupNormal, MarkupComment, MarkupTag, MarkupDoubleQuote, MarkupSingleQuote, MarkupCData, MarkupEmbedded,
+        MarkupStateMask = 7,
+        MarkupKindShift = 3, MarkupKindMask = 7 << MarkupKindShift,
+        MarkupPendingTag = 0x40,  // la etiqueta abierta es <script> o <style>: al cerrarla empieza el bloque
+        MarkupAwaitType = 0x80,   // se acaba de leer el atributo type de un <script>
+    };
+    /// El lenguaje de un bloque incrustado, en los bits `MarkupKindMask`.
+    enum EmbeddedKind : std::uint8_t { EmbedNone, EmbedJs, EmbedCss, EmbedJson, EmbedRaw };
     /// Subestado del modo Js: los tres primeros bits son lo que queda abierto y los tres siguientes, cuántas
     /// interpolaciones ${ } hay abiertas dentro de plantillas (hasta 7).
     enum JsSub : std::uint8_t {

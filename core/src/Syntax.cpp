@@ -135,6 +135,36 @@ bool jsIdentChar(char c)
     return jsIdentStart(c) || digit(c);
 }
 
+bool equalsNoCase(std::string_view a, std::string_view lowerB)
+{
+    return a.size() == lowerB.size() && std::equal(a.begin(), a.end(), lowerB.begin(), [](char x, char y) {
+        return (x >= 'A' && x <= 'Z' ? static_cast<char>(x + 'a' - 'A') : x) == y;
+    });
+}
+
+/// El lenguaje de un <script> según su atributo type. Sin type o con un tipo de JavaScript es JavaScript; los
+/// de datos JSON (incluido importmap) se resaltan como JSON; cualquier otro (plantillas, por ejemplo) se deja
+/// como texto, porque no es código que el motor conozca.
+std::uint8_t scriptKindOf(std::string_view type)
+{
+    while (!type.empty() && asciiSpace(type.front()))
+        type.remove_prefix(1);
+    while (!type.empty() && asciiSpace(type.back()))
+        type.remove_suffix(1);
+    constexpr std::string_view javascript[] = {
+        "", "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript",
+        "application/x-javascript", "text/jsx",
+    };
+    for (const auto known : javascript) {
+        if (equalsNoCase(type, known))
+            return 1;
+    }
+    if (equalsNoCase(type, "importmap") || equalsNoCase(type, "speculationrules") || equalsNoCase(type, "application/json")
+        || (type.size() > 5 && equalsNoCase(type.substr(type.size() - 5), "+json")))
+        return 3;
+    return 4;
+}
+
 bool cssIdentStart(char c)
 {
     return letter(c) || c == '-' || static_cast<unsigned char>(c) >= 0x80;
@@ -435,16 +465,68 @@ Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::
 /// pueden seguir abiertos en la línea siguiente, y eso es lo que devuelve.
 Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
-    const auto markup = [](std::uint8_t sub) { return State{Mode::Markup, sub, 0}; };
-    std::uint8_t state = incoming.mode == Mode::Markup ? incoming.sub : std::uint8_t{MarkupNormal};
+    const bool resumed = incoming.mode == Mode::Markup;
+    std::uint8_t state = resumed ? incoming.sub & MarkupStateMask : std::uint8_t{MarkupNormal};
+    std::uint8_t flags = resumed ? incoming.sub & ~MarkupStateMask : 0;
+    std::uint8_t innerSub = resumed ? incoming.inner : 0;
+    std::uint32_t innerData = resumed ? incoming.data : 0;
+    const auto markup = [&](std::uint8_t sub) { return State{Mode::Markup, static_cast<std::uint8_t>(sub | flags), innerData, innerSub}; };
+    const auto kindOf = [&] { return static_cast<std::uint8_t>((flags & MarkupKindMask) >> MarkupKindShift); };
+    const auto setKind = [&](std::uint8_t kind) {
+        flags = static_cast<std::uint8_t>((flags & ~MarkupKindMask) | (kind << MarkupKindShift));
+    };
     const auto size = text.size();
     // Un nombre sigue mientras haya letras, cifras o alguno de estos signos.
     const auto nameContinues = [&](std::size_t at, std::string_view signs) {
         return identifier(text, at, false) || signs.find(text[at]) != signs.npos;
     };
 
+    // El cierre del bloque: </script o </style, sin distinguir mayúsculas y seguido de espacio, «/» o «>».
+    // Un navegador cierra el bloque en el primero que encuentra, aunque esté dentro de una cadena.
+    const auto findClose = [&](std::size_t from, std::string_view name) {
+        for (auto at = text.find("</", from); at != text.npos; at = text.find("</", at + 2)) {
+            if (at + 2 + name.size() > size || !equalsNoCase(text.substr(at + 2, name.size()), name))
+                continue;
+            const auto after = at + 2 + name.size();
+            if (after == size || asciiSpace(text[after]) || text[after] == '/' || text[after] == '>')
+                return at;
+        }
+        return text.npos;
+    };
+
     std::size_t i = 0;
     while (i < size) {
+        if (state == MarkupEmbedded) {
+            const auto kind = kindOf();
+            const auto end = findClose(i, kind == EmbedCss ? "style" : "script");
+            const auto stop = end == text.npos ? size : end;
+            const auto first = spans ? spans->size() : 0;
+            const auto piece = text.substr(i, stop - i);
+            if (kind == EmbedJs) {
+                const auto result = highlightJs(piece, {Mode::Js, innerSub, innerData}, spans);
+                innerSub = result.sub;
+                innerData = result.data;
+            } else if (kind == EmbedCss) {
+                const auto result = highlightCss(piece, {Mode::Css, innerSub, innerData}, spans);
+                innerSub = result.sub;
+                innerData = result.data;
+            } else if (kind == EmbedJson) {
+                highlightJson(piece, spans);
+            }
+            // Los intervalos salen relativos a la pieza: se llevan a la línea entera.
+            if (spans) {
+                for (auto at = first; at < spans->size(); ++at)
+                    (*spans)[at].start += static_cast<int>(i);
+            }
+            if (end == text.npos)
+                return markup(state);
+            i = stop;
+            state = MarkupNormal;
+            setKind(EmbedNone);
+            innerSub = 0;
+            innerData = 0;
+            continue;
+        }
         if (state == MarkupComment || state == MarkupCData) {
             const std::string_view close = state == MarkupComment ? "-->" : "]]>";
             const auto end = text.find(close, i);
@@ -474,7 +556,22 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
                 add(spans, i, i + length, SyntaxStyle::Tag);
                 i += length;
                 state = MarkupNormal;
+                if (flags & MarkupPendingTag) {
+                    // <script> y <style> abren un bloque; <script/> no, como en HTML.
+                    if (c == '>')
+                        state = MarkupEmbedded;
+                    else
+                        setKind(EmbedNone);
+                    flags &= static_cast<std::uint8_t>(~(MarkupPendingTag | MarkupAwaitType));
+                }
             } else if (c == '"' || c == '\'') {
+                if (flags & MarkupAwaitType) {
+                    // El valor de type decide el lenguaje del <script>, si cierra en la misma línea.
+                    const auto close = text.find(c, i + 1);
+                    if (close != text.npos)
+                        setKind(scriptKindOf(text.substr(i + 1, close - i - 1)));
+                    flags &= static_cast<std::uint8_t>(~MarkupAwaitType);
+                }
                 state = c == '"' ? MarkupDoubleQuote : MarkupSingleQuote;
                 add(spans, i, i + 1, SyntaxStyle::String);
                 ++i;
@@ -483,6 +580,10 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
                 while (end < size && nameContinues(end, "-:."))
                     end = next(text, end);
                 add(spans, i, end, SyntaxStyle::Attribute);
+                if (flags & MarkupPendingTag) {
+                    const bool isType = kindOf() != EmbedCss && equalsNoCase(text.substr(i, end - i), "type");
+                    flags = isType ? flags | MarkupAwaitType : flags & static_cast<std::uint8_t>(~MarkupAwaitType);
+                }
                 i = end;
             } else {
                 i = next(text, i);
@@ -504,6 +605,11 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
             while (end < size && nameContinues(end, "/!?-:."))
                 end = next(text, end);
             add(spans, i, end, SyntaxStyle::Tag);
+            const auto name = text.substr(i + 1, end - i - 1);
+            if (equalsNoCase(name, "script") || equalsNoCase(name, "style")) {
+                flags |= MarkupPendingTag;
+                setKind(name.size() == 6 ? EmbedJs : EmbedCss);
+            }
             i = end;
             state = MarkupTag;
         } else if (c == '&') {
