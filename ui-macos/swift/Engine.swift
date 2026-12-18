@@ -156,7 +156,7 @@ final class Engine {
         return string(bytes)
     }
 
-    /// Cómo se guarda el documento y su lenguaje de resaltado: "", "c", "cpp" o "html".
+    /// Cómo se guarda el documento y su lenguaje de resaltado: "", "c", "cpp", "html" o "css".
     /// Cómo termina cada línea en el archivo; en memoria el texto siempre usa LF.
     enum LineEnding: Int, CaseIterable {
         case lf = 0, crlf, cr
@@ -207,7 +207,7 @@ final class Engine {
         try changed(ce_set_bom(handle, document, bom ? 1 : 0))
     }
 
-    /// "" (texto plano), "c", "cpp" o "html"; cualquier otro es texto plano.
+    /// "" (texto plano), "c", "cpp", "html" o "css"; cualquier otro es texto plano.
     func setLanguage(_ language: String, in document: UInt64) throws -> Bool {
         var utf8 = Array(language.utf8)
         return try utf8.withUnsafeMutableBufferPointer { buffer in

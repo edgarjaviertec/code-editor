@@ -107,7 +107,7 @@ int ce_modified(const CEEngine *engine, CEDocument id, int *out);
 /* Prestada; vacía si el documento no tiene archivo. */
 int ce_path(const CEEngine *engine, CEDocument id, CEBytes *out);
 /* Cómo se guarda el documento y su lenguaje de resaltado, por la extensión de su ruta:
-   "" (texto plano), "c", "cpp" o "html". «language» es una vista estática, válida siempre. */
+   "" (texto plano), "c", "cpp", "html" o "css". «language» es una vista estática, válida siempre. */
 /* «line_ending»: 0 LF (Unix), 1 CRLF (Windows) o 2 CR (Mac clásico). */
 typedef struct { int bom; int line_ending; CEBytes language; CEBytes encoding; } CEDocumentInfo;
 int ce_document_info(const CEEngine *engine, CEDocument id, CEDocumentInfo *out);

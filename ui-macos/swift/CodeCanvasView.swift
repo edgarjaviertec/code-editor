@@ -562,6 +562,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         switch info?.language {
         case "cpp": state.language = "C++"
         case "html": state.language = "HTML"
+        case "css": state.language = "CSS"
         case "c": state.language = "C"
         default: state.language = "Texto sin formato"
         }

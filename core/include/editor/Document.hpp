@@ -110,7 +110,7 @@ public:
     /// Sustituye todo el contenido, con selecciones e historial nuevos, por el recién leído del disco.
     /// Conserva el lenguaje elegido; el documento queda limpio.
     void reload(std::string_view utf8, FileInfo file);
-    /// El lenguaje de resaltado: por la extensión del archivo, o el que se elija. "" es texto plano, además de "c", "cpp" y "html".
+    /// El lenguaje de resaltado: por la extensión del archivo, o el que se elija. "" es texto plano, además de "c", "cpp", "html" y "css".
     std::string_view language() const { return m_syntax.language(); }
     bool setLanguage(std::string_view id);
     /// Marca el estado actual como el guardado.

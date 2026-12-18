@@ -97,6 +97,29 @@ bool identifier(std::string_view text, std::size_t at, bool first)
     return (first ? start : continuation).find(text.substr(at, next(text, at) - at), 0).has_value();
 }
 
+bool cssIdentStart(char c)
+{
+    return letter(c) || c == '-' || static_cast<unsigned char>(c) >= 0x80;
+}
+
+bool cssIdentChar(char c)
+{
+    return cssIdentStart(c) || digit(c);
+}
+
+bool hexDigit(char c)
+{
+    return digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+/// Las reglas @ cuyo bloque contiene otras reglas y no declaraciones.
+bool cssContainerRule(std::string_view name)
+{
+    // @-webkit-keyframes y similares llevan prefijo de fabricante.
+    return name == "@media" || name == "@supports" || name == "@layer" || name == "@container" || name == "@document"
+        || name == "@scope" || name == "@starting-style" || name.ends_with("keyframes");
+}
+
 std::size_t numberEnd(std::string_view text, std::size_t at, bool cpp)
 {
     const bool hex = text.substr(at, 2) == "0x" || text.substr(at, 2) == "0X";
@@ -138,7 +161,9 @@ std::string_view Syntax::languageForExtension(std::string_view extension)
     };
     if (std::find(std::begin(cpp), std::end(cpp), extension) != std::end(cpp))
         return "cpp";
-    return extension == ".html" || extension == ".htm" ? "html" : "";
+    if (extension == ".html" || extension == ".htm")
+        return "html";
+    return extension == ".css" ? "css" : "";
 }
 
 void Syntax::setLanguage(std::string_view id)
@@ -146,6 +171,7 @@ void Syntax::setLanguage(std::string_view id)
     const Language language = id == "c"      ? Language::C
                               : id == "cpp"  ? Language::Cpp
                               : id == "html" ? Language::Html
+                              : id == "css"  ? Language::Css
                                              : Language::Plain;
     if (language == m_language)
         return;
@@ -159,6 +185,7 @@ std::string_view Syntax::language() const
     case Language::C: return "c";
     case Language::Cpp: return "cpp";
     case Language::Html: return "html";
+    case Language::Css: return "css";
     case Language::Plain: break;
     }
     return "";
@@ -166,12 +193,18 @@ std::string_view Syntax::language() const
 
 Syntax::State Syntax::initialState() const
 {
-    return {m_language == Language::Html ? Mode::Markup : Mode::Code, 0};
+    return {m_language == Language::Html ? Mode::Markup : m_language == Language::Css ? Mode::Css : Mode::Code, 0, 0};
 }
 
 Syntax::State Syntax::highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
-    return incoming.mode == Mode::Markup ? highlightMarkup(text, incoming, spans) : highlightCode(text, incoming, spans);
+    switch (incoming.mode) {
+    case Mode::Markup: return highlightMarkup(text, incoming, spans);
+    case Mode::Css: return highlightCss(text, incoming, spans);
+    case Mode::Code:
+    case Mode::Unknown: break;
+    }
+    return highlightCode(text, incoming, spans);
 }
 
 void Syntax::clear()
@@ -233,7 +266,7 @@ Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::
 {
     // El subestado del modo Code; un estado de otro modo empieza como texto normal.
     std::uint8_t state = incoming.mode == Mode::Code ? incoming.sub : std::uint8_t{CodeNormal};
-    const auto code = [](std::uint8_t sub) { return State{Mode::Code, sub}; };
+    const auto code = [](std::uint8_t sub) { return State{Mode::Code, sub, 0}; };
     const auto size = text.size();
     const bool cpp = m_language == Language::Cpp;
     const bool continued = !text.empty() && text.back() == '\\';
@@ -350,7 +383,7 @@ Syntax::State Syntax::highlightCode(std::string_view text, State incoming, std::
 /// pueden seguir abiertos en la línea siguiente, y eso es lo que devuelve.
 Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
 {
-    const auto markup = [](std::uint8_t sub) { return State{Mode::Markup, sub}; };
+    const auto markup = [](std::uint8_t sub) { return State{Mode::Markup, sub, 0}; };
     std::uint8_t state = incoming.mode == Mode::Markup ? incoming.sub : std::uint8_t{MarkupNormal};
     const auto size = text.size();
     // Un nombre sigue mientras haya letras, cifras o alguno de estos signos.
@@ -435,6 +468,205 @@ Syntax::State Syntax::highlightMarkup(std::string_view text, State incoming, std
         }
     }
     return markup(state);
+}
+
+/// CSS por líneas. Lo que una línea deja abierto para la siguiente es un comentario, una cadena con «\» al final,
+/// la profundidad de llaves y qué bloques son de declaraciones (propiedades) o de reglas (selectores).
+Syntax::State Syntax::highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const
+{
+    std::uint8_t sub = incoming.mode == Mode::Css ? incoming.sub : std::uint8_t{CssNormal};
+    std::uint32_t data = incoming.mode == Mode::Css ? incoming.data : 0;
+    const auto size = text.size();
+    const auto result = [&] { return State{Mode::Css, sub, data}; };
+    const auto setKind = [&](std::uint8_t kind) { sub = static_cast<std::uint8_t>((sub & ~CssKindMask) | kind); };
+    const auto clearStatement = [&] { sub &= static_cast<std::uint8_t>(~(CssInValue | CssAtPrelude | CssContainer)); };
+    // data: bits 0-4 son la profundidad; el bit 5+n dice si el bloque de nivel n+1 es de declaraciones.
+    constexpr std::uint32_t maxDepth = 24;
+    const auto depth = [&] { return data & 31u; };
+    const auto inDeclaration = [&] { return depth() > 0 && ((data >> (5 + depth() - 1)) & 1u) != 0; };
+    const auto push = [&](bool declarations) {
+        if (depth() >= maxDepth)
+            return;
+        data = declarations ? data | (1u << (5 + depth())) : data & ~(1u << (5 + depth()));
+        ++data;
+    };
+    const auto pop = [&] {
+        if (depth() == 0)
+            return;
+        data &= ~(1u << (5 + depth() - 1));
+        --data;
+    };
+    const auto skipSpace = [&](std::size_t i) {
+        while (i < size && asciiSpace(text[i]))
+            ++i;
+        return i;
+    };
+    // Una cadena sin cerrar termina con la línea, salvo que acabe en «\».
+    const auto scanString = [&](std::size_t start, std::size_t &i, char quote) {
+        while (i < size) {
+            if (text[i] == quote) {
+                add(spans, start, ++i, SyntaxStyle::String);
+                return false;
+            }
+            if (text[i] == '\\') {
+                add(spans, start, i, SyntaxStyle::String);
+                const auto escape = i++;
+                if (i == size) {
+                    add(spans, escape, i, SyntaxStyle::Escape);
+                    return true;
+                }
+                i = next(text, i);
+                add(spans, escape, i, SyntaxStyle::Escape);
+                start = i;
+            } else {
+                i = next(text, i);
+            }
+        }
+        add(spans, start, i, SyntaxStyle::String);
+        return false;
+    };
+
+    // Una línea vacía cierra una cadena que venía con «\» al final.
+    if (size == 0 && (sub & CssKindMask) >= CssDoubleQuote)
+        setKind(CssNormal);
+
+    std::size_t i = 0;
+    bool inBracket = false;
+    while (i < size) {
+        const auto kind = static_cast<std::uint8_t>(sub & CssKindMask);
+        if (kind == CssComment) {
+            const auto close = text.find("*/", i);
+            if (close == text.npos) {
+                add(spans, i, size, SyntaxStyle::Comment);
+                return result();
+            }
+            add(spans, i, close + 2, SyntaxStyle::Comment);
+            i = close + 2;
+            setKind(CssNormal);
+            continue;
+        }
+        if (kind != CssNormal) {
+            if (scanString(i, i, kind == CssDoubleQuote ? '"' : '\''))
+                return result();
+            setKind(CssNormal);
+            continue;
+        }
+
+        const char c = text[i];
+        const bool inValue = (sub & (CssInValue | CssAtPrelude)) != 0;
+        const bool selector = !inValue && !inDeclaration();
+        const auto start = i;
+        if (text.substr(i, 2) == "/*") {
+            add(spans, i, i + 2, SyntaxStyle::Comment);
+            i += 2;
+            setKind(CssComment);
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            if (scanString(start, i, c)) {
+                setKind(c == '"' ? CssDoubleQuote : CssSingleQuote);
+                return result();
+            }
+        } else if (c == '@') {
+            ++i;
+            while (i < size && cssIdentChar(text[i]))
+                ++i;
+            add(spans, start, i, SyntaxStyle::Keyword);
+            clearStatement();
+            sub |= CssAtPrelude;
+            if (cssContainerRule(text.substr(start, i - start)))
+                sub |= CssContainer;
+        } else if (c == '{') {
+            push((sub & CssContainer) == 0);
+            clearStatement();
+            ++i;
+        } else if (c == '}') {
+            pop();
+            clearStatement();
+            ++i;
+        } else if (c == ';') {
+            clearStatement();
+            ++i;
+        } else if (text.substr(i, 10) == "!important") {
+            i += 10;
+            add(spans, start, i, SyntaxStyle::Keyword);
+        } else if (digit(c) || (c == '.' && i + 1 < size && digit(text[i + 1]))
+                   || ((c == '-' || c == '+') && i + 1 < size
+                       && (digit(text[i + 1]) || (text[i + 1] == '.' && i + 2 < size && digit(text[i + 2]))))) {
+            // Un número con su unidad: 10px, -2.5em, 50%, .5s.
+            i += 1;
+            while (i < size && (digit(text[i]) || text[i] == '.'))
+                ++i;
+            while (i < size && (letter(text[i]) || text[i] == '%'))
+                ++i;
+            add(spans, start, i, SyntaxStyle::Number);
+        } else if (c == '#') {
+            ++i;
+            if (selector) {
+                while (i < size && cssIdentChar(text[i]))
+                    ++i;
+                if (i > start + 1)
+                    add(spans, start, i, SyntaxStyle::Function);
+            } else {
+                auto end = i;
+                while (end < size && hexDigit(text[end]))
+                    ++end;
+                const auto length = end - i;
+                if ((length == 3 || length == 4 || length == 6 || length == 8) && (end == size || !cssIdentChar(text[end]))) {
+                    add(spans, start, end, SyntaxStyle::Constant);
+                    i = end;
+                }
+            }
+        } else if (c == '.' && selector && i + 1 < size && cssIdentStart(text[i + 1])) {
+            ++i;
+            while (i < size && cssIdentChar(text[i]))
+                ++i;
+            add(spans, start, i, SyntaxStyle::Attribute);
+        } else if (c == ':') {
+            ++i;
+            if (selector) {
+                // :hover, ::before y :not(...)
+                if (i < size && text[i] == ':')
+                    ++i;
+                const auto name = i;
+                while (i < size && cssIdentChar(text[i]))
+                    ++i;
+                if (i > name)
+                    add(spans, start, i, SyntaxStyle::Type);
+            } else if (inDeclaration() && !inValue) {
+                sub |= CssInValue;
+            }
+        } else if (c == '[' || c == ']') {
+            inBracket = c == '[';
+            ++i;
+        } else if (cssIdentStart(c)) {
+            while (i < size && cssIdentChar(text[i]))
+                ++i;
+            const auto word = text.substr(start, i - start);
+            const auto after = skipSpace(i);
+            if (inValue && text.substr(i, 1) == "(") {
+                add(spans, start, i, SyntaxStyle::Function);
+                // url(sin comillas) puede contener «;» y «:»: se toma entero hasta «)».
+                if (word == "url" || word == "URL") {
+                    const auto content = skipSpace(i + 1);
+                    if (content < size && text[content] != '"' && text[content] != '\'') {
+                        const auto close = text.find(')', content);
+                        const auto end = close == text.npos ? size : close;
+                        add(spans, content, end, SyntaxStyle::String);
+                        i = end;
+                    }
+                }
+            } else if ((sub & CssInValue) && word.starts_with("--")) {
+                add(spans, start, i, SyntaxStyle::Variable);
+            } else if (inDeclaration() && !inValue && after < size && text[after] == ':') {
+                add(spans, start, i, SyntaxStyle::Property);
+            } else if (selector) {
+                add(spans, start, i, inBracket ? SyntaxStyle::Attribute : SyntaxStyle::Tag);
+            }
+        } else {
+            i = next(text, i);
+        }
+    }
+    return result();
 }
 
 void Syntax::updateStates(const TextBuffer &buffer, int line)

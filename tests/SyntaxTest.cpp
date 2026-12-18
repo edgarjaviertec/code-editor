@@ -261,6 +261,99 @@ TEST(SyntaxTest, HtmlExtensionsAndLanguageChange)
     EXPECT_TRUE(spans(document, 0).empty());
 }
 
+TEST(SyntaxTest, CssRules)
+{
+    Document document("a.b:hover > #id, h1 {\n  color: #fff;\n  margin: -2.5em 10px !important;\n"
+                      "  background: url(a;b.png) var(--x);\n}\n@media (min-width: 600px) {\n  p { --y: 1; }\n}\n");
+    document.setFile({"estilo.css"});
+    ASSERT_EQ(document.language(), "css");
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(0, 1, SyntaxStyle::Tag), span(1, 2, SyntaxStyle::Attribute), span(3, 6, SyntaxStyle::Type),
+        span(12, 3, SyntaxStyle::Function), span(17, 2, SyntaxStyle::Tag),
+    }));
+    EXPECT_EQ(spans(document, 1), (std::vector<SyntaxSpan>{
+        span(2, 5, SyntaxStyle::Property), span(9, 4, SyntaxStyle::Constant),
+    }));
+    EXPECT_EQ(spans(document, 2), (std::vector<SyntaxSpan>{
+        span(2, 6, SyntaxStyle::Property), span(10, 6, SyntaxStyle::Number), span(17, 4, SyntaxStyle::Number),
+        span(22, 10, SyntaxStyle::Keyword),
+    }));
+    // url(sin comillas) se toma entero: el «;» de dentro no termina la declaración.
+    EXPECT_EQ(spans(document, 3), (std::vector<SyntaxSpan>{
+        span(2, 10, SyntaxStyle::Property), span(14, 3, SyntaxStyle::Function), span(18, 7, SyntaxStyle::String),
+        span(27, 3, SyntaxStyle::Function), span(31, 3, SyntaxStyle::Variable),
+    }));
+    EXPECT_TRUE(spans(document, 4).empty());
+    // Dentro de @media los bloques con selectores no son de propiedades; el anidado sí.
+    EXPECT_EQ(spans(document, 5), (std::vector<SyntaxSpan>{
+        span(0, 6, SyntaxStyle::Keyword), span(19, 5, SyntaxStyle::Number),
+    }));
+    EXPECT_EQ(spans(document, 6), (std::vector<SyntaxSpan>{
+        span(2, 1, SyntaxStyle::Tag), span(6, 3, SyntaxStyle::Property), span(11, 1, SyntaxStyle::Number),
+    }));
+    EXPECT_TRUE(spans(document, 7).empty());
+    // Tras cerrar todos los bloques se vuelve a leer como selector.
+    document.setSelections({{{{8, 0}, {8, 0}}}, 0});
+    ASSERT_TRUE(document.insertText("h2 { top: 0 }"));
+    EXPECT_EQ(spans(document, 8), (std::vector<SyntaxSpan>{
+        span(0, 2, SyntaxStyle::Tag), span(5, 3, SyntaxStyle::Property), span(10, 1, SyntaxStyle::Number),
+    }));
+}
+
+TEST(SyntaxTest, CssCommentsAndStrings)
+{
+    Document document("/* a\nb */ p { content: \"x\\\n y\"; }\n/* sin cerrar\nq { }");
+    document.setLanguage("css");
+    EXPECT_EQ(spans(document, 0), (std::vector<SyntaxSpan>{
+        span(0, 2, SyntaxStyle::Comment), span(2, 2, SyntaxStyle::Comment),
+    }));
+    EXPECT_EQ(spans(document, 1).front(), span(0, 4, SyntaxStyle::Comment));
+    // Una cadena con «\» al final sigue en la línea siguiente.
+    EXPECT_EQ(spans(document, 1).back().style, static_cast<std::uint32_t>(SyntaxStyle::Escape));
+    EXPECT_EQ(spans(document, 2).front(), span(0, 3, SyntaxStyle::String));
+    // Un comentario sin cerrar pinta el resto del archivo.
+    EXPECT_EQ(spans(document, 3).front().style, static_cast<std::uint32_t>(SyntaxStyle::Comment));
+    EXPECT_EQ(spans(document, 4), (std::vector<SyntaxSpan>{span(0, 5, SyntaxStyle::Comment)}));
+}
+
+TEST(SyntaxTest, CssRecovery)
+{
+    Document document("body {\n  margin: 0;\n}\n/* nota */\n@media print {\n  a:hover { color: red; }\n}\n"
+                      "p::after { content: 'x'; }\n");
+    document.setFile({"web.css"});
+    compareWithFresh(document, 0, document.buffer().lineCount(), "css");
+
+    // Quitar una llave cambia qué es selector y qué propiedad más abajo; ponerla lo restablece.
+    select(document, {0, 5}, {0, 6});
+    ASSERT_TRUE(document.insertText(""));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "css");
+    ASSERT_TRUE(document.insertText("{"));
+    compareWithFresh(document, 0, document.buffer().lineCount(), "css");
+
+    std::mt19937 random(2028);
+    constexpr std::string_view edits[] = {"", "{", "}", ";", ":", "/*", "*/", "\n", "\"", "'", "\\", "@media ", "#fff", "url(", ")"};
+    for (int attempt = 0; attempt < 250; ++attempt) {
+        SCOPED_TRACE(attempt);
+        const auto &buffer = document.buffer();
+        const int first = static_cast<int>(random() % buffer.lineCount());
+        const int last = std::min(buffer.lineCount() - 1, first + static_cast<int>(random() % 3));
+        select(document, {first, static_cast<int>(random() % (buffer.line(first).size() + 1))},
+                         {last, static_cast<int>(random() % (buffer.line(last).size() + 1))});
+        document.insertText(edits[random() % std::size(edits)]);
+        if (attempt % 3 == 0)
+            compareWithFresh(document, 0, buffer.lineCount(), "css");
+    }
+}
+
+TEST(SyntaxTest, CssExtension)
+{
+    EXPECT_EQ(Syntax::languageForExtension(".css"), "css");
+    EXPECT_EQ(Syntax::languageForExtension(".CSS"), "css");
+    // SCSS y Less quedan fuera de la fase.
+    EXPECT_EQ(Syntax::languageForExtension(".scss"), "");
+    EXPECT_EQ(Syntax::languageForExtension(".less"), "");
+}
+
 TEST(SyntaxTest, StyleCountCoversEveryStyle)
 {
     // Las vistas dimensionan su paleta con Count: cada estilo nuevo necesita su color.

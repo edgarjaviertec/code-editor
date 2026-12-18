@@ -36,7 +36,7 @@ public:
     /// Identificador por extensión. Una cadena vacía representa texto plano.
     static std::string_view languageForExtension(std::string_view extension);
     void setLanguage(std::string_view id);
-    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp" o "html".
+    /// El identificador del lenguaje actual: "" (texto plano), "c", "cpp", "html" o "css".
     std::string_view language() const;
     /// Número de líneas completas sustituidas desde firstLine, incluida la línea donde se edita.
     void invalidate(int firstLine, int removed, int added);
@@ -46,23 +46,33 @@ public:
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
 
 private:
-    enum class Language { Plain, C, Cpp, Html };
+    enum class Language { Plain, C, Cpp, Html, Css };
 
     /// Cómo se lee el texto: cada modo interpreta su propio subestado, que es lo que una línea deja
     /// abierto para la siguiente (un comentario, una cadena o una etiqueta). El modo viaja en el
     /// estado para que un lenguaje pueda incrustar a otro sin cambiar el resto del motor.
-    enum class Mode : std::uint8_t { Code, Markup, Unknown };
+    enum class Mode : std::uint8_t { Code, Markup, Css, Unknown };
     struct State {
         Mode mode = Mode::Code;
         std::uint8_t sub = 0;
+        /// Datos del modo que no caben en el subestado: en CSS, la pila de bloques abiertos.
+        std::uint32_t data = 0;
         friend bool operator==(const State &, const State &) = default;
     };
-    static constexpr State unknownState{Mode::Unknown, 0};
+    static constexpr State unknownState{Mode::Unknown, 0, 0};
 
     /// Subestados del modo Code (C y C++).
     enum CodeSub : std::uint8_t { CodeNormal, BlockComment, DoubleQuote, SingleQuote, LineComment };
     /// Subestados del modo Markup (HTML).
     enum MarkupSub : std::uint8_t { MarkupNormal, MarkupComment, MarkupTag, MarkupDoubleQuote, MarkupSingleQuote, MarkupCData };
+    /// Subestado del modo Css: los dos primeros bits son lo que queda abierto (nada, comentario o cadena) y
+    /// el resto son banderas de la sentencia en curso.
+    enum CssSub : std::uint8_t {
+        CssNormal, CssComment, CssDoubleQuote, CssSingleQuote, CssKindMask = 3,
+        CssInValue = 4,     // después de «propiedad:» y hasta «;» o «}»
+        CssAtPrelude = 8,   // entre «@regla» y su «{» o «;»
+        CssContainer = 16,  // la regla @ abre un bloque que contiene otras reglas (@media, @supports…)
+    };
 
     struct LineState {
         State incoming = unknownState;
@@ -80,6 +90,7 @@ private:
     State highlight(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightCode(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     State highlightMarkup(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
+    State highlightCss(std::string_view text, State incoming, std::vector<SyntaxSpan> *spans) const;
     void updateStates(const TextBuffer &buffer, int line);
 
     Language m_language = Language::Plain;

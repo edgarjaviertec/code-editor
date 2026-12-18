@@ -414,6 +414,7 @@ struct MacTextTests {
               "la barra refleja el formato elegido")
         // HTML: la barra lo nombra y el tema tiene un color por cada estilo del motor (15 con el texto).
         check(try engine.setLanguage("html", in: state) && stateView.statusState().language == "HTML", "lenguaje HTML")
+        check(try engine.setLanguage("css", in: state) && stateView.statusState().language == "CSS", "lenguaje CSS")
         check(EditorTheme.light.styles.count == 15 && EditorTheme.dark.styles.count == 15, "un color por estilo")
         check(EditorTheme.light.styles[10] != EditorTheme.light.text && EditorTheme.dark.styles[11] != EditorTheme.dark.text,
               "etiqueta y atributo se distinguen del texto")
