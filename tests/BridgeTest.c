@@ -257,6 +257,29 @@ int main(void)
     }
 
     {
+        /* Sangría como Sublime: por defecto tabulaciones y ancho 4; se deduce, se ajusta y se convierte. */
+        CEDocument doc = 0;
+        CEIndentation indentation = {0};
+        CEBytes line = {0};
+        CHECK(ce_new_document(engine, bytes("a\n\tb\n\tc\n\td\n", 13), &doc) == CE_OK);
+        CHECK(ce_indentation(engine, doc, &indentation) == CE_OK);
+        CHECK(indentation.insert_spaces == 0 && indentation.tab_size == 4);
+        CHECK(ce_detect_indentation(engine, doc) == CE_OK);
+        CHECK(ce_set_indentation(engine, doc, (CEIndentation){1, 99}) == CE_OK);
+        CHECK(ce_indentation(engine, doc, &indentation) == CE_OK);
+        CHECK(indentation.insert_spaces == 1 && indentation.tab_size == 8);
+        CHECK(ce_set_indentation(engine, doc, (CEIndentation){1, 2}) == CE_OK);
+        CHECK(ce_convert_indentation(engine, doc, 1) == CE_OK);
+        CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 3 && line.data[0] == ' ' && line.data[1] == ' ');
+        CHECK(ce_convert_indentation(engine, doc, 1) == CE_NO_CHANGE);
+        CHECK(ce_convert_indentation(engine, doc, 0) == CE_OK);
+        CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 2 && line.data[0] == '\t');
+        CHECK(ce_indentation(engine, doc, NULL) == CE_INVALID_ARGUMENT);
+        CHECK(ce_set_indentation(engine, 12345, indentation) == CE_NOT_FOUND);
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
+    {
         CEDocument doc = 0;
         CEBytes text = {0};
         size_t count = 0, primary = 0;

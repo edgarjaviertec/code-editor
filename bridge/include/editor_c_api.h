@@ -37,6 +37,19 @@ int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
 int ce_newline(CEEngine *engine, CEDocument id, int auto_indent);
 /* Sangra una vez cada línea seleccionada, conservando la orientación de los rangos. */
 int ce_indent(CEEngine *engine, CEDocument id, int unindent);
+/* La sangría de un documento. Por defecto, como Sublime Text: tabulaciones y ancho 4;
+   al crearlo con texto sangrado se deduce del texto. El ancho es el de una tabulación al
+   dibujarla y el de los espacios que inserta la sangría. */
+typedef struct { int insert_spaces; int tab_size; } CEIndentation;
+int ce_indentation(const CEEngine *engine, CEDocument id, CEIndentation *out);
+/* Limita el ancho a 1–8. No es una edición: no entra en el historial. */
+int ce_set_indentation(CEEngine *engine, CEDocument id, CEIndentation indentation);
+/* Vuelve a deducirla del texto; CE_NO_CHANGE si hay muy poco texto sangrado para decidir. */
+int ce_detect_indentation(CEEngine *engine, CEDocument id);
+/* Reescribe la sangría inicial de todas las líneas con espacios o con tabulaciones y deja ese
+   modo como ajuste. Una sola orden en el historial; CE_NO_CHANGE si el texto no cambia
+   (el ajuste sí se actualiza). */
+int ce_convert_indentation(CEEngine *engine, CEDocument id, int to_spaces);
 int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
 /* Borra la selección principal o, si está vacía, desde su cursor hasta «other». */

@@ -194,6 +194,44 @@ int ce_indent(CEEngine *engine, CEDocument id, int unindent)
     });
 }
 
+int ce_indentation(const CEEngine *engine, CEDocument id, CEIndentation *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    *out = {document->indentation().insertSpaces ? 1 : 0, document->indentation().tabSize};
+    return CE_OK;
+}
+
+int ce_set_indentation(CEEngine *engine, CEDocument id, CEIndentation indentation)
+{
+    if (!engine)
+        return CE_INVALID_ARGUMENT;
+    try {
+        editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        document->setIndentation({indentation.insert_spaces != 0, indentation.tab_size});
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_detect_indentation(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.detectIndentation(); });
+}
+
+int ce_convert_indentation(CEEngine *engine, CEDocument id, int to_spaces)
+{
+    return edit(engine, id, [to_spaces](editor::Document &document) {
+        return document.convertIndentation(to_spaces != 0);
+    });
+}
+
 int ce_undo(CEEngine *engine, CEDocument id)
 {
     return edit(engine, id, [](editor::Document &document) { return document.undo(); });

@@ -21,10 +21,22 @@ struct FileInfo {
     bool crlf = false;
 };
 
+/// Cómo se sangra un documento, con los valores por defecto de Sublime Text:
+/// tabulaciones y ancho 4. El ancho es a la vez el de una tabulación al dibujarla
+/// y el de los espacios que inserta una sangría.
+struct Indentation {
+    bool insertSpaces = false;
+    int tabSize = 4;
+    friend bool operator==(const Indentation &, const Indentation &) = default;
+};
+
 /// Texto, selecciones e historial de un documento.
 class Document {
 public:
-    /// «initial» debe ser UTF-8 válido.
+    static constexpr int minTabSize = 1;
+    static constexpr int maxTabSize = 8;
+
+    /// «initial» debe ser UTF-8 válido. Con texto sangrado, detecta la sangría como al abrir en Sublime.
     explicit Document(std::string_view initial);
 
     const TextBuffer &buffer() const { return m_buffer; }
@@ -56,6 +68,16 @@ public:
     bool insertNewline(bool autoIndent);
     /// Aumenta o reduce la sangría una vez por cada línea alcanzada por las selecciones.
     bool indent(bool unindent);
+    const Indentation &indentation() const { return m_indentation; }
+    /// El ancho se limita a 1–8. No es una edición: no entra en el historial.
+    void setIndentation(Indentation next);
+    /// Vuelve a deducir la sangría del texto. Con muy poco texto sangrado no decide:
+    /// conserva el ajuste y devuelve false.
+    bool detectIndentation();
+    /// Reescribe la sangría inicial de todas las líneas con tabulaciones o con espacios al ancho actual
+    /// y deja ese modo como ajuste. Es una sola orden en el historial y conserva las selecciones.
+    /// Devuelve false si el texto no cambia.
+    bool convertIndentation(bool toSpaces);
     bool undo();
     bool redo();
 
@@ -82,6 +104,7 @@ private:
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
     FileInfo m_file;
+    Indentation m_indentation;
     mutable Syntax m_syntax;
 };
 

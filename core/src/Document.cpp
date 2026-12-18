@@ -128,11 +128,55 @@ std::size_t indentLength(const std::string &line)
     return end == std::string::npos ? line.size() : end;
 }
 
+/// Lo que se deduce del texto: tabulaciones si dominan las líneas que empiezan con una;
+/// si no, espacios con el paso de sangría más repetido entre una línea y la anterior.
+std::optional<Indentation> deduceIndentation(const TextBuffer &buffer, Indentation current)
+{
+    constexpr int maxLines = 2000;
+    int tabs = 0;
+    int spaces = 0;
+    int steps[Document::maxTabSize + 1] = {};
+    int previous = 0;
+    for (int i = 0; i < buffer.lineCount() && i < maxLines; ++i) {
+        const std::string &line = buffer.line(i);
+        const auto length = indentLength(line);
+        if (length == line.size())
+            continue;
+        if (line.front() == '\t') {
+            ++tabs;
+            previous = 0;
+            continue;
+        }
+        // La continuación « * » de un comentario no es sangría.
+        if (length > 0 && line[length] == '*')
+            continue;
+        if (length > 0)
+            ++spaces;
+        const int step = static_cast<int>(length) - previous;
+        if (step >= 1 && step <= Document::maxTabSize)
+            ++steps[step];
+        previous = static_cast<int>(length);
+    }
+    if (tabs + spaces < 3)
+        return std::nullopt;
+    if (tabs > spaces)
+        return Indentation{false, current.tabSize};
+    int best = 0;
+    for (int step = 1; step <= Document::maxTabSize; ++step) {
+        if (steps[step] > steps[best])
+            best = step;
+    }
+    if (best == 0)
+        return std::nullopt;
+    return Indentation{true, best};
+}
+
 }
 
 Document::Document(std::string_view initial)
 {
     m_buffer.setText(initial);
+    detectIndentation();
 }
 
 void Document::setFile(FileInfo file)
@@ -420,7 +464,9 @@ bool Document::indent(bool unindent)
         const int last = range.end.line - endsAtLineStart;
         for (int line = std::max(nextLine, range.start.line); line <= last; ++line) {
             if (!unindent) {
-                changes.push_back({{{line, 0}, {line, 0}}, "\t", i});
+                const std::string unit = m_indentation.insertSpaces
+                    ? std::string(static_cast<std::size_t>(m_indentation.tabSize), ' ') : std::string("\t");
+                changes.push_back({{{line, 0}, {line, 0}}, unit, i});
                 continue;
             }
             const auto &text = m_buffer.line(line);
@@ -428,7 +474,7 @@ bool Document::indent(bool unindent)
             if (!text.empty() && text.front() == '\t') {
                 count = 1;
             } else {
-                constexpr int tabWidth = 4;
+                const int tabWidth = m_indentation.tabSize;
                 while (count < tabWidth && static_cast<std::size_t>(count) < text.size() && text[count] == ' ')
                     ++count;
             }
@@ -437,6 +483,45 @@ bool Document::indent(bool unindent)
         }
         nextLine = std::max(nextLine, last + 1);
     }
+    return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
+}
+
+void Document::setIndentation(Indentation next)
+{
+    next.tabSize = std::clamp(next.tabSize, minTabSize, maxTabSize);
+    m_indentation = next;
+}
+
+bool Document::detectIndentation()
+{
+    const auto deduced = deduceIndentation(m_buffer, m_indentation);
+    if (!deduced)
+        return false;
+    m_indentation = *deduced;
+    return true;
+}
+
+bool Document::convertIndentation(bool toSpaces)
+{
+    const int tabSize = m_indentation.tabSize;
+    std::vector<Replacement> changes;
+    for (int line = 0; line < m_buffer.lineCount(); ++line) {
+        const std::string &text = m_buffer.line(line);
+        const auto length = indentLength(text);
+        if (length == 0 || length == text.size())
+            continue;
+        // El ancho visual de la sangría, con las tabulaciones hasta su siguiente parada.
+        int width = 0;
+        for (std::size_t i = 0; i < length; ++i)
+            width += text[i] == '\t' ? tabSize - width % tabSize : 1;
+        const std::string replacement = toSpaces
+            ? std::string(static_cast<std::size_t>(width), ' ')
+            : std::string(static_cast<std::size_t>(width / tabSize), '\t')
+                  + std::string(static_cast<std::size_t>(width % tabSize), ' ');
+        if (text.compare(0, length, replacement) != 0)
+            changes.push_back({{{line, 0}, {line, static_cast<int>(length)}}, replacement, 0});
+    }
+    m_indentation.insertSpaces = toSpaces;
     return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
 }
 
