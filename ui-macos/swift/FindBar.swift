@@ -15,8 +15,12 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     ], trackingMode: .momentary, target: nil, action: nil)
     private lazy var all = button("Todas", label: "Seleccionar todas las coincidencias", action: #selector(allAction))
     private lazy var done = button("Listo", label: "Cerrar búsqueda", action: #selector(closeAction))
+    private let replaceField = NSTextField()
+    private lazy var replaceOne = button("Reemplazar", label: "Reemplazar la coincidencia", action: #selector(replaceOneAction))
+    private lazy var replaceEvery = button("Reemplazar todas", label: "Reemplazar todas las coincidencias", action: #selector(replaceAllAction))
     private let first = NSStackView()
     private let second = NSStackView()
+    private let third = NSStackView()
     private var narrow: Bool?
     /// Los modos del menú, en su orden.
     private static let modes: [(title: String, flags: UInt32)] = [
@@ -75,7 +79,18 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             arrows.setWidth(23, forSegment: segment)
         }
 
-        let rows = NSStackView(views: [first, second])
+        replaceField.placeholderString = "Reemplazar con"
+        replaceField.setAccessibilityLabel("Reemplazar con")
+        replaceField.setAccessibilityIdentifier("editor:replaceField")
+        replaceField.delegate = self
+        replaceField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        replaceField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        replaceField.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        third.spacing = 7
+        [replaceField, replaceOne, replaceEvery].forEach { third.addArrangedSubview($0) }
+        third.isHidden = true
+
+        let rows = NSStackView(views: [first, second, third])
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 8
@@ -88,7 +103,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             rows.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             rows.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             rows.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            first.widthAnchor.constraint(equalTo: rows.widthAnchor)
+            first.widthAnchor.constraint(equalTo: rows.widthAnchor),
+            third.widthAnchor.constraint(equalTo: rows.widthAnchor)
         ])
         arrange(width: 800)
         isHidden = true
@@ -156,7 +172,10 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         return button
     }
 
-    func open() {
+    /// Con «replace» muestra además la fila de reemplazo y deja el foco en la búsqueda.
+    func open(replace: Bool = false) {
+        third.isHidden = !replace
+        if replace { superview?.needsLayout = true }
         if isHidden {
             canvas?.unmarkText()
             let selection = try? engine.selection(of: document)
@@ -187,9 +206,16 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     @objc private func allAction() { findAll() }
     @objc private func closeAction() { close(restoreFocus: true) }
 
+    @objc private func replaceOneAction() { replace(all: false) }
+    @objc private func replaceAllAction() { replace(all: true) }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch NSStringFromSelector(selector) {
         case "insertNewline:", "insertNewlineIgnoringFieldEditor:":
+            if control === replaceField {
+                replace(all: false)
+                return true
+            }
             run(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true, all: false)
             return true
         case "cancelOperation:":
@@ -241,6 +267,34 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         case Int32(CE_INVALID_PATTERN): status.stringValue = "Patrón inválido"
         case Int32(CE_CANCELLED): status.stringValue = "Búsqueda cancelada"
         default: status.stringValue = "No se pudo completar la búsqueda"
+        }
+    }
+
+    private func replace(all: Bool) {
+        guard !query.stringValue.isEmpty else {
+            status.stringValue = "Escribe qué quieres buscar"
+            return
+        }
+        if scopeIsStale {
+            status.stringValue = "El documento cambió. Vuelve a abrir la búsqueda."
+            return
+        }
+        var flags = self.flags
+        if all { flags |= UInt32(CE_FIND_ALL) }
+        do {
+            let replace = { try self.engine.replace(self.query.stringValue, with: self.replaceField.stringValue,
+                                                     flags: flags, scope: self.scope, in: self.document) }
+            let replaced = try canvas?.performEdit(replace) ?? replace()
+            if all {
+                status.stringValue = replaced == 0 ? "Sin coincidencias"
+                    : replaced == 1 ? "1 reemplazo" : "\(replaced) reemplazos"
+                if replaced > 0 { close(restoreFocus: true) }
+            } else {
+                // El motor ya seleccionó la siguiente; la barra puede tener el alcance desfasado.
+                updateCount()
+            }
+        } catch {
+            show(error)
         }
     }
 

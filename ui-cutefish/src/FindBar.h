@@ -14,6 +14,7 @@ class Label;
 class NavigationButtons;
 class RowComboBox;
 class SearchField;
+class TextField;
 }
 
 class CodeCanvas;
@@ -22,11 +23,12 @@ class FindBar final : public cutefish::ui::View {
 public:
     FindBar(editor::EditorEngine &engine, CodeCanvas &canvas);
     void setDocument(editor::DocumentId document);
-    void open();
+    /// Con «replace» muestra también la fila de reemplazo.
+    void open(bool replace = false);
     void findAll();
     void close();
     cutefish::ui::SizeF sizeHint() const override;
-    /// En una fila si cabe; si no, en dos.
+    /// En una fila si cabe; si no, en dos; con reemplazo, una más.
     double heightForWidth(double width) const override;
 
 protected:
@@ -42,6 +44,8 @@ private:
     void setStatus(const std::string &text);
     void updateCount();
     void run(bool backwards, bool all);
+    void replace(bool all);
+    int rowCount(double width) const;
 
     editor::EditorEngine &m_engine;
     CodeCanvas &m_canvas;
@@ -54,6 +58,10 @@ private:
     cutefish::ui::NavigationButtons *m_arrows = nullptr;
     cutefish::ui::Button *m_all = nullptr;
     cutefish::ui::Button *m_done = nullptr;
+    cutefish::ui::TextField *m_replaceField = nullptr;
+    cutefish::ui::Button *m_replaceOne = nullptr;
+    cutefish::ui::Button *m_replaceAll = nullptr;
+    bool m_replaceMode = false;
     std::optional<editor::TextRange> m_scope;
     std::uint64_t m_scopeRevision = 0;
 };

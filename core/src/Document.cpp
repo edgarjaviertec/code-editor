@@ -474,6 +474,48 @@ std::size_t Document::selectAllMatches(const Searcher &query, std::optional<Text
     return count;
 }
 
+std::size_t Document::replaceMatches(const Searcher &query, std::string_view text, bool all,
+                                     std::optional<TextRange> scope)
+{
+    if (!query.valid() || !Unicode::isValid(text))
+        return 0;
+    // Mismo tratamiento de saltos de línea que insertText.
+    std::string normalized;
+    normalized.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\r')
+            normalized += text[i];
+        else if (i + 1 == text.size() || text[i + 1] != '\n')
+            normalized += '\n';
+    }
+    if (all) {
+        const auto count = selectAllMatches(query, scope);
+        if (!count)
+            return 0;
+        std::vector<Replacement> changes;
+        changes.reserve(m_selections.items.size());
+        for (std::size_t i = 0; i < m_selections.items.size(); ++i)
+            changes.push_back({rangeOf(m_selections.items[i]), normalized, i});
+        return applyBatch(std::move(changes), UndoGroup::Kind::Other) ? count : 0;
+    }
+    const auto current = primaryRange();
+    bool isMatch = false;
+    if (current.start.line == current.end.line && current.start != current.end) {
+        for (const auto &hit : query.matchesInLine(m_buffer.line(current.start.line), current.start.line,
+                                                   current.start.column, current.end.column))
+            isMatch = isMatch || (hit.start == current.start && hit.end == current.end);
+    }
+    if (!isMatch) {
+        findNext(query, false, scope);
+        return 0;
+    }
+    keepPrimary();
+    if (!applyBatch({{current, normalized, 0}}, UndoGroup::Kind::Other))
+        return 0;
+    findNext(query, false, scope);
+    return 1;
+}
+
 std::size_t Document::countMatches(const Searcher &query, std::optional<TextRange> scope) const
 {
     if (!query.valid())

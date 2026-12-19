@@ -356,6 +356,18 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                keepingX: keepingX)
     }
 
+    /// Para ediciones que lanza otra vista, como el reemplazo de la barra de búsqueda: relee el texto y avisa
+    /// del cambio aunque la operación falle a medias.
+    func performEdit<T>(_ change: () throws -> T) rethrows -> T {
+        defer {
+            desiredX = nil
+            reload()
+            selectionChanged()
+            onChange()
+        }
+        return try change()
+    }
+
     private func edit(_ change: () throws -> Void) {
         do {
             try change()

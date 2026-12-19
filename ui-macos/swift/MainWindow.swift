@@ -221,10 +221,10 @@ final class MainWindow: NSObject, NSWindowDelegate {
         project.onChange?()
     }
 
-    func openFind() {
+    func openFind(replace: Bool = false) {
         guard let id = currentDocument, let page = split(of: id)?.page else { return }
         page.palette.close(restoreFocus: false)
-        page.find.open()
+        page.find.open(replace: replace)
     }
 
     func openPalette() {

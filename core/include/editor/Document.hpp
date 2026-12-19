@@ -63,6 +63,11 @@ public:
     TextRange primaryRange() const;
     bool findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope = std::nullopt);
     std::size_t selectAllMatches(const Searcher &query, std::optional<TextRange> scope);
+    /// Con «all», reemplaza todas las coincidencias del alcance por el texto literal (sin grupos de captura) en
+    /// un solo paso del historial. Sin «all», si la selección principal es justo una coincidencia la reemplaza y
+    /// selecciona la siguiente; si no, solo selecciona la siguiente. Devuelve cuántas reemplazó. Un reemplazo
+    /// nunca se fusiona con la escritura anterior.
+    std::size_t replaceMatches(const Searcher &query, std::string_view text, bool all, std::optional<TextRange> scope);
     /// Cuenta sin tocar las selecciones.
     std::size_t countMatches(const Searcher &query, std::optional<TextRange> scope) const;
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().

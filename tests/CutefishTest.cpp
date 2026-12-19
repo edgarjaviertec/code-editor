@@ -593,6 +593,38 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     EXPECT_FALSE(bar->isVisible());
 }
 
+TEST_F(CutefishTest, ReplaceFromBarIsOneUndoStep)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("apple banana apple\ncherry apple"));
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->setFocus();
+    driver->typeKey('r', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:replaceField"); }));
+    driver->layout();
+    driver->typeText("apple");
+    ASSERT_TRUE(driver->click("editor:replaceField"));
+    driver->typeText("kiwi");
+    // La primera pulsación selecciona la primera coincidencia; la segunda la reemplaza y pasa a la siguiente.
+    ASSERT_TRUE(driver->click("editor:replaceOne"));
+    EXPECT_EQ(document.buffer().line(0), "apple banana apple");
+    ASSERT_TRUE(driver->click("editor:replaceOne"));
+    EXPECT_EQ(document.buffer().line(0), "kiwi banana apple");
+    ASSERT_TRUE(driver->click("editor:replaceAll"));
+    EXPECT_EQ(document.buffer().line(0), "kiwi banana kiwi");
+    EXPECT_EQ(document.buffer().line(1), "cherry kiwi");
+    EXPECT_FALSE(driver->shows("editor:find"));
+    EXPECT_TRUE(canvas->hasFocus());
+    driver->typeKey('z', ui::ControlModifier);
+    EXPECT_EQ(document.buffer().line(0), "kiwi banana apple");
+    EXPECT_EQ(document.buffer().line(1), "cherry apple");
+}
+
 TEST_F(CutefishTest, SyntaxInDarkTheme)
 {
     MainWindow &window = files.newWindow();

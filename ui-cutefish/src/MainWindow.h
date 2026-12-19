@@ -54,7 +54,7 @@ public:
     /// Aplica el cambio de formato más tarde, porque el menú que lo lanza sigue abierto, y refresca la ventana.
     void changeFormat(std::function<void(editor::Document &)> action);
     void chooseFolder();
-    void openFind();
+    void openFind(bool replace = false);
     void openPalette();
     /// Agrega la carpeta a la barra y la muestra.
     void addFolder(const std::string &path);

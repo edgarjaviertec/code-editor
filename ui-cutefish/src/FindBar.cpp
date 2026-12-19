@@ -13,6 +13,7 @@
 #include "ui/painter.h"
 #include "ui/row_combo_box.h"
 #include "ui/search_field.h"
+#include "ui/text_field.h"
 #include "ui/theme.h"
 
 #include <algorithm>
@@ -169,12 +170,33 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     m_done = addChild<ui::Button>("Listo");
     m_done->setName("editor:findClose");
     m_done->onClicked = [this] { close(); };
+
+    m_replaceField = addChild<ui::TextField>();
+    m_replaceField->setName("editor:replaceField");
+    m_replaceField->setPlaceholder("Reemplazar con");
+    m_replaceField->onAccepted = [this] { replace(false); };
+    m_replaceOne = addChild<ui::Button>("Reemplazar");
+    m_replaceOne->setName("editor:replaceOne");
+    m_replaceOne->setToolTip("Reemplazar la coincidencia");
+    m_replaceOne->onClicked = [this] { replace(false); };
+    m_replaceAll = addChild<ui::Button>("Reemplazar todas");
+    m_replaceAll->setName("editor:replaceAll");
+    m_replaceAll->setToolTip("Reemplazar todas las coincidencias");
+    m_replaceAll->onClicked = [this] { replace(true); };
+    for (ui::View *view : std::initializer_list<ui::View *>{m_replaceField, m_replaceOne, m_replaceAll})
+        view->setVisible(false);
     setVisible(false);
+}
+
+int FindBar::rowCount(double width) const
+{
+    return (width < kOneRow ? 2 : 1) + (m_replaceMode ? 1 : 0);
 }
 
 double FindBar::heightForWidth(double width) const
 {
-    return kMargin * 2 + (width < kOneRow ? kRow * 2 + kGap : kRow);
+    const int rows = rowCount(width);
+    return kMargin * 2 + kRow * rows + kGap * (rows - 1);
 }
 
 ui::SizeF FindBar::sizeHint() const
@@ -223,6 +245,19 @@ void FindBar::layout()
             left += size.width + kGap;
         }
     }
+
+    // La fila de reemplazo es siempre la última; el campo ocupa lo que dejan los dos botones.
+    if (m_replaceMode) {
+        const double third = kMargin + (rowCount(width) - 1) * (kRow + kGap);
+        double edge = width - kMargin;
+        for (ui::View *view : std::initializer_list<ui::View *>{m_replaceAll, m_replaceOne}) {
+            const ui::SizeF size = view->sizeHint();
+            edge -= size.width;
+            view->setGeometry({edge, third + std::round((kRow - size.height) / 2), size.width, size.height});
+            edge -= kGap;
+        }
+        m_replaceField->setGeometry({kMargin, third, std::max(0.0, edge - kMargin), kRow});
+    }
 }
 
 // Fondo y línea superior para separarla del texto.
@@ -241,11 +276,17 @@ void FindBar::setDocument(editor::DocumentId document)
     }
 }
 
-void FindBar::open()
+void FindBar::open(bool replace)
 {
     const auto *document = m_engine.document(m_document);
     if (!document)
         return;
+    if (replace != m_replaceMode) {
+        m_replaceMode = replace;
+        for (ui::View *view : std::initializer_list<ui::View *>{m_replaceField, m_replaceOne, m_replaceAll})
+            view->setVisible(replace);
+        requestLayout();
+    }
     if (!isVisible()) {
         const auto selection = document->primaryRange();
         m_scope = selection.start == selection.end ? std::nullopt : std::optional(selection);
@@ -357,5 +398,44 @@ void FindBar::run(bool backwards, bool all)
         setStatus("Búsqueda cancelada");
     } catch (...) {
         setStatus("No se pudo completar la búsqueda");
+    }
+}
+
+void FindBar::replace(bool all)
+{
+    auto *document = m_engine.document(m_document);
+    if (!document)
+        return;
+    if (m_query->text().empty()) {
+        setStatus("Escribe qué quieres buscar");
+        return;
+    }
+    if (scope() && document->revision() != m_scopeRevision) {
+        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
+        return;
+    }
+    try {
+        const editor::Searcher query(m_query->text(), options());
+        if (!query.valid()) {
+            setStatus("Patrón inválido");
+            return;
+        }
+        const std::size_t replaced = document->replaceMatches(query, m_replaceField->text(), all, scope());
+        if (replaced)
+            m_canvas.textEdited();
+        else
+            m_canvas.selectionChanged();
+        if (all) {
+            setStatus(replaced == 0 ? "Sin coincidencias"
+                                    : replaced == 1 ? "1 reemplazo" : std::to_string(replaced) + " reemplazos");
+            if (replaced)
+                close();
+        } else {
+            updateCount();
+        }
+    } catch (const editor::SearchCancelled &) {
+        setStatus("Búsqueda cancelada");
+    } catch (...) {
+        setStatus("No se pudo completar el reemplazo");
     }
 }

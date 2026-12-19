@@ -355,6 +355,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 'b', [this] { toggleSidebar(); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
     shortcut(ui::ControlModifier, 'f', [this] { openFind(); });
+    shortcut(ui::ControlModifier, 'r', [this] { openFind(true); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
@@ -429,6 +430,7 @@ void MainWindow::buildMenu()
     edit(editing, "Seleccionar todo", 'a', control);
     editing->addSeparator();
     add(editing, "Buscar…", [this] { openFind(); }, "f", control);
+    add(editing, "Reemplazar…", [this] { openFind(true); }, "r", control);
     add(editing, "Ir a archivo…", [this] { openPalette(); }, "p", control);
     edit(editing, "Seleccionar siguiente coincidencia", 'd', control);
     add(editing, "Expandir abreviatura", [this] {
@@ -487,10 +489,10 @@ void MainWindow::showAbout()
 }
 
 // Buscar y Goto Anything no capturan texto a la vez: abrir uno cierra el otro.
-void MainWindow::openFind()
+void MainWindow::openFind(bool replace)
 {
     m_palette->close(false);
-    m_findBar->open();
+    m_findBar->open(replace);
 }
 
 void MainWindow::openPalette()

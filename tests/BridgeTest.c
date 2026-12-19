@@ -383,6 +383,21 @@ int main(void)
 
     {
         CEDocument doc = 0;
+        size_t replaced = 0;
+        CHECK(ce_new_document(engine, bytes("Apple apple\napple", 17), &doc) == CE_OK);
+        CHECK(ce_replace(engine, doc, bytes("(", 1), CE_FIND_REGEX, bytes("x", 1), NULL, &replaced) == CE_INVALID_PATTERN);
+        CHECK(ce_replace(engine, doc, bytes("z", 1), CE_FIND_ALL, bytes("x", 1), NULL, &replaced) == CE_NO_CHANGE && replaced == 0);
+        CHECK(ce_replace(engine, doc, bytes("apple", 5), CE_FIND_ALL | CE_FIND_BACKWARD, bytes("x", 1), NULL, &replaced)
+              == CE_INVALID_ARGUMENT);
+        CHECK(ce_replace(engine, doc, bytes("apple", 5), CE_FIND_ALL, bytes("kiwi", 4), NULL, &replaced) == CE_OK && replaced == 3);
+        CHECK(lineEquals(engine, doc, 0, "kiwi kiwi", 9) && lineEquals(engine, doc, 1, "kiwi", 4));
+        CHECK(ce_undo(engine, doc) == CE_OK);
+        CHECK(lineEquals(engine, doc, 0, "Apple apple", 11) && lineEquals(engine, doc, 1, "apple", 5));
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
+    {
+        CEDocument doc = 0;
         size_t count = 0;
         CESpan span = {0};
         const char filename[] = "bridge-syntax.cpp";

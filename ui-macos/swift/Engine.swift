@@ -420,6 +420,26 @@ final class Engine {
         return count
     }
 
+    /// Reemplaza por texto literal. Con «all», todas las coincidencias en un solo paso del historial; sin él, la
+    /// seleccionada y pasa a la siguiente. Devuelve cuántas reemplazó.
+    func replace(_ pattern: String, with replacement: String, flags: UInt32, scope: TextSelection?,
+                 in document: UInt64) throws -> Int {
+        var replaced = 0
+        let result = Array(pattern.utf8).withUnsafeBufferPointer { query -> Int32 in
+            Array(replacement.utf8).withUnsafeBufferPointer { text -> Int32 in
+                let find = CEBytes(data: query.baseAddress, size: query.count)
+                let with = CEBytes(data: text.baseAddress, size: text.count)
+                if let scope = scope {
+                    var range = CERange(start: scope.start.c, end: scope.end.c)
+                    return ce_replace(handle, document, find, flags, with, &range, &replaced)
+                }
+                return ce_replace(handle, document, find, flags, with, nil, &replaced)
+            }
+        }
+        if result != Int32(CE_NO_CHANGE) { try check(result) }
+        return replaced
+    }
+
     /// Cuenta sin mover las selecciones.
     func count(_ pattern: String, flags: UInt32, scope: TextSelection?, in document: UInt64) throws -> Int {
         var count = 0

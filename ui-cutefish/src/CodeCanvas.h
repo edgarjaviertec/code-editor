@@ -29,6 +29,8 @@ public:
 
     void setDocument(editor::DocumentId id);
     void selectionChanged();
+    /// Tras un cambio del texto hecho desde fuera del lienzo, como el reemplazo de la barra de búsqueda.
+    void textEdited() { changed(); }
     /// Dónde empieza el texto: el margen, o el canal de números de línea.
     double textLeft() const;
     /// Dónde se dibuja el cursor en esa posición, en coordenadas del lienzo.

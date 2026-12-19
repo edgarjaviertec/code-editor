@@ -77,6 +77,12 @@ int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size
 /* El alcance explícito se conserva al navegar; NULL usa el alcance normal de ce_find. */
 int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *scope, size_t *count);
+/* Reemplaza por texto literal (sin grupos de captura). Con CE_FIND_ALL reemplaza todas las coincidencias del
+   alcance en un solo paso del historial. Sin él, si la selección principal es exactamente una coincidencia la
+   reemplaza y selecciona la siguiente; si no, solo selecciona la siguiente. *replaced cuenta los reemplazos.
+   Devuelve CE_NO_CHANGE si no hubo ninguno. range puede ser NULL. */
+int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, CEBytes replacement,
+               const CERange *range, size_t *replaced);
 /* Cuenta las coincidencias sin mover las selecciones. range puede ser NULL. */
 int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *range, size_t *count);

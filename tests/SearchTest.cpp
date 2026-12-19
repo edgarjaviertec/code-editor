@@ -127,3 +127,51 @@ TEST(SearchTest, MoreThanOneHundredThousand)
     EXPECT_EQ(document.selections().items.back().cursor.column, 100001);
     EXPECT_EQ(document.revision(), 0u);
 }
+
+TEST(SearchTest, ReplaceAllIsOneUndoStep)
+{
+    Document document("apple banana apple\ncherry apple");
+    const Searcher query("apple", {});
+    ASSERT_EQ(document.replaceMatches(query, "kiwi", true, std::nullopt), 3u);
+    EXPECT_EQ(document.buffer().line(0), "kiwi banana kiwi");
+    EXPECT_EQ(document.buffer().line(1), "cherry kiwi");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.buffer().line(0), "apple banana apple");
+    EXPECT_EQ(document.buffer().line(1), "cherry apple");
+    EXPECT_FALSE(document.undo());
+    ASSERT_TRUE(document.redo());
+    EXPECT_EQ(document.buffer().line(0), "kiwi banana kiwi");
+}
+
+TEST(SearchTest, ReplaceOneSelectsNextAndDoesNotMergeWithTyping)
+{
+    Document document("a a a");
+    const Searcher query("a", {});
+    ASSERT_TRUE(document.insertText("x"));
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    // Sin coincidencia seleccionada: solo selecciona la siguiente.
+    EXPECT_EQ(document.replaceMatches(query, "b", false, std::nullopt), 0u);
+    EXPECT_EQ(document.buffer().line(0), "xa a a");
+    EXPECT_EQ(document.replaceMatches(query, "b", false, std::nullopt), 1u);
+    EXPECT_EQ(document.buffer().line(0), "xb a a");
+    EXPECT_EQ(document.primaryRange().start.column, 3);
+    EXPECT_EQ(document.replaceMatches(query, "b", false, std::nullopt), 1u);
+    EXPECT_EQ(document.buffer().line(0), "xb b a");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.buffer().line(0), "xb a a");
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.buffer().line(0), "xa a a");
+}
+
+TEST(SearchTest, ReplaceIsLiteralAndRespectsScopeAndInvalidPatterns)
+{
+    Document document("ab ab\nab");
+    const Searcher regex("(a)b", {.regularExpression = true});
+    ASSERT_EQ(document.replaceMatches(regex, "$1-\\1", true, TextRange{{0, 0}, {0, 5}}), 2u);
+    EXPECT_EQ(document.buffer().line(0), "$1-\\1 $1-\\1");
+    EXPECT_EQ(document.buffer().line(1), "ab");
+    const Searcher invalid("(", {.regularExpression = true});
+    EXPECT_EQ(document.replaceMatches(invalid, "x", true, std::nullopt), 0u);
+    const Searcher none("zzz", {});
+    EXPECT_EQ(document.replaceMatches(none, "x", true, std::nullopt), 0u);
+}
