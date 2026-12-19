@@ -5,6 +5,12 @@ provisional.
 
 ![Code Editor en macOS](docs/images/macos.png)
 
+*macOS (AppKit).*
+
+![Code Editor en Devuan](docs/images/cutefish.png)
+
+*Devuan (Cutefish Toolkit).*
+
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2
