@@ -314,6 +314,12 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_palette = m_frame->addChild<FilePalette>(m_workspace);
     m_frame->palette = m_palette;
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
+    m_canvas->dismissPalette = [this] {
+        if (!m_palette->isOpen())
+            return false;
+        m_palette->close(false);
+        return true;
+    };
     m_palette->onAddFolder = [this] { post([this] { chooseFolder(); }); };
     m_palette->onOpenFile = [this](const std::string &path) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.

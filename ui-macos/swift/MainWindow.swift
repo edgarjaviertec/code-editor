@@ -257,6 +257,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let palette = FilePalette(canvas: canvas)
         palette.openFile = { [weak self] url in self?.files.open([url]) }
         palette.addFolder = { [weak self] in self?.addFolder() }
+        canvas.dismissPalette = { [weak palette] in
+            guard let palette = palette, !palette.isHidden else { return false }
+            palette.close(restoreFocus: false)
+            return true
+        }
         let status = StatusBar()
         status.onZoomClicked = { [weak canvas] in canvas?.resetZoom(nil) }
         configureStatusMenus(status, id: id, canvas: canvas)

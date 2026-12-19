@@ -620,6 +620,9 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             changed();
         return true;
     case ui::key::Escape:
+        // Escape con la paleta abierta solo la cierra: no toca el cursor ni la selección.
+        if (dismissPalette && dismissPalette())
+            return true;
         m_preedit.clear();
         current->keepPrimary();
         selectionChanged();
@@ -686,6 +689,8 @@ void CodeCanvas::textInput(const ui::TextInputEvent &event)
 
 void CodeCanvas::pointerPress(const ui::PointerEvent &event)
 {
+    if (dismissPalette)
+        dismissPalette();
     setFocus(ui::FocusReason::Mouse);
     if (event.button != ui::MouseButton::Left)
         return;

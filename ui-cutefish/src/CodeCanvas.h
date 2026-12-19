@@ -52,6 +52,9 @@ public:
     std::function<void()> onChange;
     /// Se llama cuando cambia la selección, el texto o el zoom.
     std::function<void()> onStateChanged;
+    /// Cierra la paleta si está abierta y dice si lo hizo. Un clic en el texto la cierra y Escape también,
+    /// aunque el foco ya no esté en su campo, como en Sublime Text.
+    std::function<bool()> dismissPalette;
     double zoom() const { return m_zoom; }
     void resetZoom() { setZoom(1); }
 

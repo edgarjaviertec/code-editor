@@ -14,6 +14,9 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     var openDropped: ([URL]) -> Void = { _ in }
     /// Se llama cuando cambia lo que muestra la barra de estado: cursor, selección, zoom o sangría.
     var onStateChanged: () -> Void = {}
+    /// Cierra la paleta si está abierta y dice si lo hizo. Un clic en el texto la cierra y Escape también,
+    /// aunque el foco ya no esté en su campo, como en Sublime Text.
+    var dismissPalette: () -> Bool = { false }
     var pasteboard = NSPasteboard.general
 
     private var selections = [TextSelection(TextPosition(line: 0, column: 0))]
@@ -489,6 +492,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         case "insertBacktab:":
             edit { _ = try engine.indent(in: document, unindent: true) }
         case "cancelOperation:":
+            // Escape con la paleta abierta solo la cierra: no toca el cursor ni la selección.
+            if dismissPalette() { return }
             if composing {
                 marked = ""
                 inputContext?.discardMarkedText()
@@ -502,6 +507,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: - Ratón
 
     override func mouseDown(with event: NSEvent) {
+        _ = dismissPalette()
         window?.makeFirstResponder(self)
         if composing {
             unmarkText()
