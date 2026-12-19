@@ -16,6 +16,17 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Aceptación y rendimiento
+
+`tests/AcceptanceTest.cpp` ejecuta el mismo guion por la API C y por la C++ y compara el estado tras
+cada orden (solo con el puente habilitado). `tests/Acceptance.md` es el guion manual de la interfaz
+y recoge las mediciones. El rendimiento del motor se mide con una compilación Release:
+
+```sh
+cmake --build build/mac --target performance_test
+./build/mac/tests/performance_test --out rendimiento.md
+```
+
 ## Licencia
 
 BSD de 3 cláusulas, ver `LICENSE`. Las partes adaptadas o enlazadas de terceros conservan la suya;

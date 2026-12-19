@@ -15,6 +15,12 @@ endif()
 add_executable(editor_tests DocumentTest.cpp EmmetTest.cpp FileIndexTest.cpp FileIOTest.cpp IndentationTest.cpp MultiCursorTest.cpp SearchTest.cpp SyntaxTest.cpp TabModelTest.cpp TextBufferTest.cpp TextCodecTest.cpp WorkspaceTest.cpp)
 target_link_libraries(editor_tests PRIVATE editor_core GTest::gtest_main)
 
+# La paridad entre la API C y la C++ solo se prueba con el puente habilitado.
+if(TARGET editor_c_api)
+    target_sources(editor_tests PRIVATE AcceptanceTest.cpp)
+    target_link_libraries(editor_tests PRIVATE editor_c_api)
+endif()
+
 include(GoogleTest)
 gtest_discover_tests(editor_tests)
 
@@ -25,6 +31,18 @@ add_test(NAME VersionTest
         "-DGENERATOR=${CMAKE_GENERATOR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/VersionTest.cmake"
 )
+
+# Mediciones de rendimiento (fase 19). Se ejecutan a mano en Release: performance_test [--out archivo.md].
+# CTest solo comprueba con --quick que el programa funciona.
+add_executable(performance_test PerformanceTest.cpp)
+target_link_libraries(performance_test PRIVATE editor_core)
+target_include_directories(performance_test PRIVATE "${PROJECT_BINARY_DIR}/generated")
+add_dependencies(performance_test editor_version)
+if(TARGET editor_c_api)
+    target_link_libraries(performance_test PRIVATE editor_c_api)
+    target_compile_definitions(performance_test PRIVATE EDITOR_HAVE_C_API)
+endif()
+add_test(NAME PerformanceSmoke COMMAND performance_test --quick)
 
 add_test(NAME PackageTest
     COMMAND "${CMAKE_COMMAND}"
