@@ -3,13 +3,13 @@
 Editor de código con motor C++20 común e interfaces nativas (AppKit y Cutefish). El nombre es
 provisional.
 
-![Code Editor en macOS](docs/images/macos.png)
-
 *macOS (AppKit).*
 
-![Code Editor en Devuan](docs/images/cutefish.png)
+![Code Editor en macOS](docs/images/macos.png)
 
 *Devuan (Cutefish Toolkit).*
+
+![Code Editor en Devuan](docs/images/cutefish.png)
 
 ## Compilar y probar el motor
 
