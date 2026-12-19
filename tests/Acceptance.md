@@ -53,16 +53,26 @@ Una tabla por sistema. Marcar solo lo observado; lo que no se pudo probar se dej
 
 | | macOS | Devuan |
 | --- | --- | --- |
-| SHA / versión | | |
-| Arquitectura y compilador | | |
-| Equipo y escala | | |
-| 1. Raíces y paleta | | |
-| 2. Alias y pestañas | | |
-| 3. Cursores y deshacer | | |
-| 4. Guardar y conflicto | | |
-| 5. Cierres repetidos | | |
-| 6. Paquetes y bytes guardados | | |
-| 7. Ampliaciones | | |
+| SHA / versión | `c361372` / `0.1.0-dev.41+local` | `c361372` (copia sin `.git`, el título dice `0.1.0-dev.0+local`) |
+| Arquitectura y compilador | x86_64, Apple clang 14, Swift 5.7.2, Release | x86_64, GCC 14.2, Cutefish Toolkit 1.0~git20261217, Release |
+| Equipo y escala | Intel i5-5250U, Monterey 12.7.6, 1600×900 a 1× | HP EliteBook 840 G3 (i7-6600U), Excalibur, 1536×864 a 1× |
+| 1. Raíces y paleta | Correcto | Correcto |
+| 2. Alias y pestañas | Correcto (fusionar por menú; Escape cancela el arrastre) | Correcto, pero **la app se cerró sola** 2 de 9 veces al fusionar arrastrando una pestaña; con gdb y con volcado habilitado no se repitió |
+| 3. Cursores y deshacer | Correcto (⌘D y «Todas») | Correcto (Ctrl+D y «Todas») |
+| 4. Guardar y conflicto | Aviso, Cancelar no pisa, Sobrescribir guarda, quitar la raíz deja los documentos editables. **Sin «Recargar»** | Igual. **Sin «Recargar»** |
+| 5. Cierres repetidos | 20 vueltas, 20 000 archivos; RSS 70,3 → 78,9 MB (el salto fue en la primera), sin cierres | 20 vueltas, 20 000 archivos; RSS 117 → 126 MB, entre 111 y 126 sin tendencia, sin cierres |
+| 6. Paquetes y bytes guardados | zip `0.1.0-dev.41+local` extraído y abierto; SHA-1 `b31815e3…` | `.deb` ya instalado (`0.1.0~dev.0+local`, anterior al commit); SHA-1 idéntico. Sin instalación limpia del `.deb` actual |
+| 7. Ampliaciones | Números de línea, zoom, HTML/CSS y Emmet correctos. **Reemplazar no existe** (⌘R no hace nada) | Igual. **Reemplazar no existe** (Ctrl+R no hace nada) |
+
+Seguimiento (2026-12-19, tras el guion): los fallos de arriba se corrigieron y se comprobaron en las dos apps.
+- Reemplazar: `Document::replaceMatches` / `ce_replace`, fila de reemplazo y ⌘R / Ctrl+R. En el Mac y en Devuan, «Reemplazar todas» se revierte con un solo deshacer; «Reemplazar» selecciona la primera coincidencia y las siguientes pulsaciones reemplazan y avanzan.
+- «Recargar» en el aviso de «cambió en el disco» (`ce_reload_from_disk`): el documento muestra lo del disco y queda sin modificar, en las dos apps.
+- Cierre inesperado de Cutefish al fusionar pestañas: era una fila reciclable de la barra lateral (`ProjectSidebar::Row::place`) que leía un índice de `m_documents` ya inexistente. Fallaba 10 de 10 veces con procesos nuevos (volcados con la traza); tras corregirlo, 0 de 10, y una prueba nueva (`SidebarSurvivesMovingATabToAnotherWindow`) fallaba con SEGFAULT antes y pasa ahora.
+- Barra de estado: la posición se acorta con «…» cuando no cabe, sin pisar a los selectores (comprobado a 500 px en las dos apps).
+- Tema oscuro del Mac: visto en C++, PHP con HTML/CSS/JS incrustados y CSS; legible. En Cutefish solo lo cubre la prueba automática `SyntaxInDarkTheme`; no se observó en pantalla.
+
+Medido el 2026-12-19. Observaciones sin criterio: a 640 px la barra de estado solapa «Lín., col.» con «Ancho de
+tabulación» en las dos apps; en el Mac la etiqueta de la pestaña de `p.css` desapareció un momento.
 
 ## Rendimiento
 
