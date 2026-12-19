@@ -32,6 +32,8 @@ StatusItem::StatusItem()
     : m_label(addChild<ui::Label>())
 {
     m_label->setFontSize(12);
+    // Si la pieza se queda corta (ventana estrecha), el texto se acorta en vez de pisar a la vecina.
+    m_label->setElide(ui::Label::Elide::Right);
 }
 
 ui::SizeF StatusItem::sizeHint() const
@@ -41,7 +43,8 @@ ui::SizeF StatusItem::sizeHint() const
 
 void StatusItem::layout()
 {
-    const ui::SizeF size = m_label->sizeHint();
+    ui::SizeF size = m_label->sizeHint();
+    size.width = std::min(size.width, std::max(0.0, geometry().width - 2 * itemPadding));
     m_label->setGeometry({std::round(geometry().width / 2) - std::round(size.width / 2),
                           std::round(geometry().height / 2) - std::round(size.height / 2), size.width, size.height});
 }
@@ -167,9 +170,7 @@ void StatusBar::layout()
     // pegado a la derecha, en orden inverso.
     const double width = geometry().width;
     const double height = geometry().height;
-    double x = 8;
-    const ui::SizeF first = m_position->sizeHint();
-    m_position->setGeometry({x, centreIn(height, first.height), first.width, first.height});
+    const double x = 8;
     double right = width - 8;
     for (auto it = m_items.rbegin(); it != m_items.rend(); ++it) {
         StatusItem *item = *it;
@@ -180,6 +181,10 @@ void StatusBar::layout()
         item->setGeometry({right, centreIn(height, size.height), size.width, size.height});
         right -= 2;
     }
+    // La posición ocupa lo que dejan los demás; si no cabe, se acorta.
+    const ui::SizeF first = m_position->sizeHint();
+    const double available = std::max(0.0, right - x);
+    m_position->setGeometry({x, centreIn(height, first.height), std::min(first.width, available), first.height});
 }
 
 void StatusBar::paint(ui::Painter &painter)

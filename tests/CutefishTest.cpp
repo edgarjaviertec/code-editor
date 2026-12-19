@@ -625,6 +625,28 @@ TEST_F(CutefishTest, ReplaceFromBarIsOneUndoStep)
     EXPECT_EQ(document.buffer().line(1), "cherry apple");
 }
 
+TEST_F(CutefishTest, SidebarSurvivesMovingATabToAnotherWindow)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    files.newTab(window);
+    files.newTab(window);
+    driver->layout();
+    // Al desprender o fusionar una pestaña la lista de archivos abiertos se acorta antes de volver a enlazar las
+    // filas reciclables; una fila con un índice viejo no debe leer fuera de la lista.
+    MainWindow &other = files.newEmptyWindow();
+    const auto tabs = engine.tabs().tabs(window.id());
+    ASSERT_GE(tabs.size(), 2u);
+    // Como al soltar la única pestaña de una ventana sobre otra: la de origen se queda sin ninguna.
+    for (const auto tab : tabs)
+        engine.tabs().move(tab, other.id(), 0);
+    window.sync();
+    driver->layout();
+    other.sync();
+    EXPECT_TRUE(engine.tabs().tabs(window.id()).empty());
+}
+
 TEST_F(CutefishTest, SyntaxInDarkTheme)
 {
     MainWindow &window = files.newWindow();

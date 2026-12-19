@@ -3,6 +3,7 @@ import AppKit
 /// Una pieza de la barra: una etiqueta que, si tiene acción, se resalta al pasar el ratón.
 final class StatusItem: NSView {
     private let label = NSTextField(labelWithString: "")
+    private var naturalWidth: CGFloat = 0
     private var hovering = false
     private var tracking: NSTrackingArea?
     /// Sin acción, la pieza solo informa.
@@ -12,7 +13,8 @@ final class StatusItem: NSView {
         super.init(frame: frame)
         label.font = .systemFont(ofSize: 11)
         label.textColor = .secondaryLabelColor
-        label.lineBreakMode = .byClipping
+        // Si la pieza se queda corta (ventana estrecha), el texto se acorta en vez de pisar a la vecina.
+        label.lineBreakMode = .byTruncatingTail
         addSubview(label)
     }
 
@@ -23,6 +25,7 @@ final class StatusItem: NSView {
         set {
             label.stringValue = newValue
             label.sizeToFit()
+            naturalWidth = label.frame.width
             invalidateIntrinsicContentSize()
             needsLayout = true
         }
@@ -31,12 +34,14 @@ final class StatusItem: NSView {
     private static let padding: CGFloat = 8
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: label.frame.width + 2 * StatusItem.padding, height: NSView.noIntrinsicMetric)
+        NSSize(width: naturalWidth + 2 * StatusItem.padding, height: NSView.noIntrinsicMetric)
     }
 
     override func layout() {
         super.layout()
-        label.frame.origin = NSPoint(x: StatusItem.padding, y: round((bounds.height - label.frame.height) / 2))
+        label.frame = NSRect(x: StatusItem.padding, y: round((bounds.height - label.frame.height) / 2),
+                             width: max(0, min(naturalWidth, bounds.width - 2 * StatusItem.padding)),
+                             height: label.frame.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -225,7 +230,6 @@ final class StatusBar: NSView {
 
     override func layout() {
         super.layout()
-        position.frame = NSRect(x: StatusBar.margin, y: 0, width: position.intrinsicContentSize.width, height: bounds.height)
         var right = bounds.width - StatusBar.margin
         // Desde el borde derecho: codificación, fin de línea, lenguaje, sangría y zoom.
         for view in rightViews.reversed() where !view.isHidden {
@@ -235,6 +239,10 @@ final class StatusBar: NSView {
             view.frame = NSRect(x: right, y: round((bounds.height - height) / 2), width: size.width, height: height)
             right -= 2
         }
+        // La posición ocupa lo que dejan los selectores; si no cabe, se acorta.
+        let available = max(0, right - StatusBar.margin)
+        position.frame = NSRect(x: StatusBar.margin, y: 0,
+                                width: min(position.intrinsicContentSize.width, available), height: bounds.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {

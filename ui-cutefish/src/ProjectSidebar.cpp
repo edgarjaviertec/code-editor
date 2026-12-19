@@ -74,12 +74,24 @@ public:
 
     bool acceptsPointer() const override { return m_entry.kind != Entry::Kind::Section; }
 
+    /// Una fila reciclable puede sobrevivir un instante a la lista que enlazó: al mover la última pestaña de la
+    /// ventana a otra, la lista se vacía antes de volver a enlazar las filas, y el diseño de la ventana pasa entre
+    /// medias. Con un índice que ya no existe no hay nada que dibujar ni activar.
+    bool stale() const
+    {
+        if (m_entry.kind == Entry::Kind::Document)
+            return m_entry.index >= m_sidebar.m_documents.size();
+        if (m_entry.kind == Entry::Kind::Node)
+            return m_entry.index >= m_sidebar.m_workspace.rows().size();
+        return false;
+    }
+
 protected:
     void layout() override { place(); }
 
     void paint(ui::Painter &painter) override
     {
-        if (m_entry.kind != Entry::Kind::Document)
+        if (m_entry.kind != Entry::Kind::Document || stale())
             return;
         const ui::Theme &theme = ui::Theme::current();
         const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
@@ -99,6 +111,8 @@ protected:
 
     void pointerPress(const ui::PointerEvent &event) override
     {
+        if (stale())
+            return;
         if (event.button == ui::MouseButton::Right && m_entry.kind == Entry::Kind::Node)
             m_sidebar.showMenu(m_sidebar.m_workspace.rows()[m_entry.index].id, *this, event.position);
     }
@@ -107,7 +121,7 @@ protected:
     {
         const bool inside = event.position.x >= 0 && event.position.y >= 0
             && event.position.x < geometry().width && event.position.y < geometry().height;
-        if (event.button != ui::MouseButton::Left || !inside)
+        if (event.button != ui::MouseButton::Left || !inside || stale())
             return;
         if (m_entry.kind == Entry::Kind::Node) {
             m_sidebar.activate(m_sidebar.m_workspace.rows()[m_entry.index].id);
@@ -130,6 +144,8 @@ private:
 
     void place()
     {
+        if (stale())
+            return;
         const ui::Theme &theme = ui::Theme::current();
         const double width = geometry().width;
         const double height = geometry().height;
