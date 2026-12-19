@@ -7,9 +7,9 @@ provisional.
 
 ![Code Editor en macOS](docs/images/macos.png)
 
-*Devuan (Cutefish Toolkit).*
+*Cutefish (Cutefish Toolkit; probado en Devuan).*
 
-![Code Editor en Devuan](docs/images/cutefish.png)
+![Code Editor en Cutefish](docs/images/cutefish.png)
 
 ## Compilar y probar el motor
 
@@ -54,9 +54,9 @@ open "build/mac/ui-macos/Code Editor.app"
 Para probar el puente en C sin interfaz (también en Devuan), añade `-DEDITOR_BUILD_BRIDGE=ON` a la
 configuración del motor.
 
-## Aplicación de Devuan
+## Aplicación de Cutefish
 
-Requiere Cutefish Toolkit instalado (probado con la revisión `f1fefb9`) y una sesión Cutefish.
+Requiere Cutefish Toolkit instalado (probado con la revisión `f1fefb9`) y una sesión Cutefish sobre Devuan. No funciona en otros escritorios, como KDE o GNOME.
 
 ```sh
 cmake -S . -B build/linux -G Ninja -DEDITOR_UI=cutefish -DBUILD_TESTING=ON
