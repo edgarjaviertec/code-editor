@@ -233,6 +233,20 @@ int ce_convert_indentation(CEEngine *engine, CEDocument id, int to_spaces)
     });
 }
 
+int ce_expand_abbreviation(CEEngine *engine, CEDocument id, CEBytes language, CEBytes indent, int *expanded)
+{
+    if ((!language.data && language.size) || (!indent.data && indent.size))
+        return CE_INVALID_ARGUMENT;
+    const std::string_view languageName(reinterpret_cast<const char *>(language.data), language.size);
+    const std::string_view indentUnit(reinterpret_cast<const char *>(indent.data), indent.size);
+    const int result = edit(engine, id, [&](editor::Document &document) {
+        return document.expandAbbreviation(languageName, indentUnit);
+    });
+    if (expanded)
+        *expanded = result == CE_OK ? 1 : 0;
+    return result == CE_NO_CHANGE ? CE_OK : result;
+}
+
 int ce_undo(CEEngine *engine, CEDocument id)
 {
     return edit(engine, id, [](editor::Document &document) { return document.undo(); });

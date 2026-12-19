@@ -41,6 +41,18 @@ ctest --test-dir build/linux --output-on-failure --no-tests=error
 ./build/linux/ui-cutefish/code-editor
 ```
 
+## Emmet
+
+Subconjunto propio de [Emmet](https://emmet.io) (sintaxis de las abreviaturas; el código es propio) para HTML,
+CSS y las zonas HTML de PHP. Pulsa Tab con una abreviatura válida antes del cursor, o usa Edición ›
+Expandir abreviatura (Ctrl+Alt+E, o ⌃⌥E en macOS). Si no se reconoce, Tab sangra como siempre.
+
+- HTML: etiquetas, `#id`, `.clase`, `[atributos]`, `{texto}`, `>`, `+`, `^`, `*n`, `$`, `$$`, `$@n`, grupos `( )`
+  y `!` (documento base). Una palabra suelta solo se expande si es una etiqueta conocida.
+- CSS: propiedades frecuentes con sus unidades (`m10`, `df`, `bd1-s#f.5`, `w100p`, `lh1.5`, `m10-20`, `!`).
+- Dentro de `<style>` se lee como CSS; dentro de `<script>` y de `<?php … ?>` no expande.
+- Con varios cursores se expanden todos en un solo paso del historial.
+
 ## Versión
 
 Sale del historial de Git en cada compilación y queda en `build/<config>/generated/`. Solo cuentan

@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, "Buscar…", #selector(openFind(_:)), "f")
         add(editing, "Ir a archivo…", #selector(openPalette(_:)), "p")
         add(editing, "Seleccionar siguiente coincidencia", #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
+        add(editing, "Expandir abreviatura", #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])
         let view = submenu("Visualización")
         add(view, "Mostrar u ocultar barra lateral", #selector(toggleProjectSidebar(_:)), "b")
         add(view, "Mostrar números de línea", #selector(CodeCanvasView.toggleLineNumbers(_:)), "")

@@ -212,6 +212,58 @@ TEST_F(CutefishTest, IndentationLikeSublime)
     EXPECT_TRUE(asked);
 }
 
+TEST_F(CutefishTest, EmmetExpandsWithTabAndShortcut)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    editor::Document &document = *engine.document(window.currentDocument());
+    const auto key = [&](int code, uint32_t modifiers) {
+        ui::KeyEvent event;
+        event.key = code;
+        event.modifiers = modifiers;
+        return canvas->keyPress(event);
+    };
+    const auto lines = [&] {
+        std::string out;
+        for (int i = 0; i < document.buffer().lineCount(); ++i)
+            out += (i ? "\n" : "") + document.buffer().line(i);
+        return out;
+    };
+
+    // Sin lenguaje, Tab sangra la línea y no expande.
+    ASSERT_TRUE(document.insertText("ul>li*2"));
+    EXPECT_TRUE(key(ui::key::Tab, 0));
+    EXPECT_EQ(lines(), "\tul>li*2");
+    ASSERT_TRUE(document.undo());
+
+    // En HTML, Tab expande una abreviatura válida y deja el cursor en el primer <li>.
+    ASSERT_TRUE(document.setLanguage("html"));
+    document.setSelections({{{{0, 7}, {0, 7}}}, 0});
+    EXPECT_TRUE(key(ui::key::Tab, 0));
+    EXPECT_EQ(lines(), "<ul>\n\t<li></li>\n\t<li></li>\n</ul>");
+    EXPECT_EQ(document.selections().items[0].cursor.line, 1);
+    EXPECT_EQ(document.selections().items[0].cursor.column, 5);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(lines(), "ul>li*2");
+
+    // Ctrl+Alt+E también expande; con Mayús+Tab nunca expande.
+    document.setSelections({{{{0, 7}, {0, 7}}}, 0});
+    EXPECT_TRUE(key(ui::key::Tab, ui::ShiftModifier));
+    EXPECT_EQ(lines(), "ul>li*2");
+    EXPECT_TRUE(key(ui::key::letter('e'), ui::ControlModifier | ui::AltModifier));
+    EXPECT_EQ(lines(), "<ul>\n\t<li></li>\n\t<li></li>\n</ul>");
+    ASSERT_TRUE(document.undo());
+
+    // Una palabra desconocida no se expande: Tab sangra.
+    ASSERT_TRUE(document.insertText("\nhello"));
+    EXPECT_FALSE(key(ui::key::letter('e'), ui::ControlModifier | ui::AltModifier));
+    EXPECT_TRUE(key(ui::key::Tab, 0));
+    EXPECT_EQ(document.buffer().line(1), "\thello");
+}
+
 TEST_F(CutefishTest, StatusBarFormatMenus)
 {
     MainWindow &window = files.newWindow();

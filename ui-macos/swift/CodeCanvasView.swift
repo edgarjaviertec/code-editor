@@ -471,8 +471,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             edit { _ = try engine.erase(to: selections.map { lineStart($0.cursor) },
                                         in: document, backward: true) }
         case "insertNewline:": edit { _ = try engine.newline(in: document) }
-        case "insertTab:", "insertBacktab:":
-            edit { _ = try engine.indent(in: document, unindent: name == "insertBacktab:") }
+        case "insertTab:":
+            // Como en Sublime Text: con una abreviatura válida antes del cursor, Tab la expande; si no, sangra.
+            if !expandEmmet() { edit { _ = try engine.indent(in: document, unindent: false) } }
+        case "insertBacktab:":
+            edit { _ = try engine.indent(in: document, unindent: true) }
         case "cancelOperation:":
             if composing {
                 marked = ""
@@ -520,6 +523,26 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     // MARK: - Menú Edición
+
+    /// Expande con Emmet la abreviatura antes de cada cursor. false, sin cambiar nada, si ninguna se reconoce.
+    private func expandEmmet() -> Bool {
+        guard !composing else { return false }
+        let language = (try? engine.info(of: document))?.language ?? ""
+        let indent = indentation.insertSpaces ? String(repeating: " ", count: indentation.tabSize) : "\t"
+        guard (try? engine.expandAbbreviation(language: language, indent: indent, in: document)) == true else {
+            return false
+        }
+        desiredX = nil
+        reload()
+        selectionChanged()
+        onChange()
+        return true
+    }
+
+    @objc func expandAbbreviation(_ sender: Any?) {
+        guard window?.firstResponder === self else { return }
+        if !expandEmmet() { NSSound.beep() }
+    }
 
     @objc func selectNextOccurrence(_ sender: Any?) {
         guard window?.firstResponder === self, !composing else { return }

@@ -50,7 +50,8 @@ bool validSizes(const TextBuffer &buffer, const std::vector<PreparedReplacement>
     std::int64_t nextTail = 0;
     bool hasNext = false;
     for (auto item = changes.rbegin(); item != changes.rend(); ++item) {
-        const auto &[range, text, source] = item->change;
+        const auto &range = item->change.range;
+        const auto &text = item->change.text;
         const auto firstBreak = text.find('\n');
         const auto lastBreak = text.rfind('\n');
         const auto firstSize = static_cast<std::int64_t>(
@@ -150,7 +151,9 @@ std::optional<UndoGroup> EditBatch::prepare(const TextBuffer &buffer, const Sele
             return std::nullopt;
     }
     for (const auto &change : changes) {
-        const auto &[range, text, source] = change;
+        const auto &range = change.range;
+        const auto &text = change.text;
+        const auto source = change.source;
         if (source >= before.items.size() || earlier(range.end, range.start)
             || buffer.clamp(range.start) != range.start || buffer.clamp(range.end) != range.end
             || text.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max())
@@ -226,7 +229,11 @@ std::optional<UndoGroup> EditBatch::prepare(const TextBuffer &buffer, const Sele
     if (!preserveSelections) {
         for (std::size_t source = 0; source < destinations.size(); ++source) {
             if (const auto index = destinations[source]) {
-                const auto end = edits[*index].end;
+                const auto &edit = edits[*index];
+                auto end = edit.end;
+                const auto &text = edit.change.text;
+                if (edit.change.caret >= 0 && static_cast<std::size_t>(edit.change.caret) <= text.size())
+                    end = TextBuffer::endOf(edit.start, std::string_view(text).substr(0, static_cast<std::size_t>(edit.change.caret)));
                 group.after.items[source] = {end, end};
             }
         }

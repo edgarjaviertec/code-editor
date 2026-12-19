@@ -68,6 +68,11 @@ public:
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().
     bool applyBatch(std::vector<Replacement> changes);
     bool insertNewline(bool autoIndent);
+    /// Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
+    /// el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»);
+    /// «indent» es lo que se añade por nivel. Las abreviaturas que no se reconocen no cambian. Es un solo paso del
+    /// historial; devuelve false, sin tocar nada, si ninguna se expande.
+    bool expandAbbreviation(std::string_view language, std::string_view indent);
     /// Aumenta o reduce la sangría una vez por cada línea alcanzada por las selecciones.
     bool indent(bool unindent);
     const Indentation &indentation() const { return m_indentation; }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Borrado por palabras adaptado de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #include "editor/Document.hpp"
+#include "editor/Emmet.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
@@ -574,6 +575,52 @@ bool Document::convertIndentation(bool toSpaces)
     }
     m_indentation.insertSpaces = toSpaces;
     return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
+}
+
+bool Document::expandAbbreviation(std::string_view language, std::string_view indent)
+{
+    std::vector<Replacement> changes;
+    for (std::size_t source = 0; source < m_selections.items.size(); ++source) {
+        const auto &selection = m_selections.items[source];
+        const bool backwards = selection.cursor.line < selection.anchor.line
+            || (selection.cursor.line == selection.anchor.line && selection.cursor.column < selection.anchor.column);
+        TextRange range{backwards ? selection.cursor : selection.anchor, backwards ? selection.anchor : selection.cursor};
+        const std::string &line = m_buffer.line(range.start.line);
+        // El lenguaje depende del punto: dentro de `<?php`, `<script>` o `<style>` cambia o no hay.
+        const auto before = m_buffer.text({{0, 0}, range.start});
+        std::string_view where = emmet::languageAt(before, language);
+        std::string abbreviation;
+        if (range.start == range.end) {
+            const auto length = emmet::abbreviationLength(std::string_view(line).substr(0, range.start.column), where);
+            if (length == 0)
+                continue;
+            range.start.column -= static_cast<int>(length);
+            abbreviation = line.substr(static_cast<std::size_t>(range.start.column), length);
+        } else if (range.start.line == range.end.line) {
+            abbreviation = m_buffer.text(range);
+        } else {
+            continue;
+        }
+        auto expansion = emmet::expand(abbreviation, where, indent);
+        if (!expansion)
+            continue;
+        // Las líneas nuevas llevan la sangría de la línea donde está la abreviatura.
+        const std::string base = line.substr(0, std::min(indentLength(line), static_cast<std::size_t>(range.start.column)));
+        std::string text;
+        int caret = expansion->caret;
+        for (std::size_t i = 0; i < expansion->text.size(); ++i) {
+            text += expansion->text[i];
+            if (expansion->text[i] == '\n') {
+                text += base;
+                if (i < static_cast<std::size_t>(expansion->caret))
+                    caret += static_cast<int>(base.size());
+            }
+        }
+        changes.push_back({range, std::move(text), source, caret});
+    }
+    if (changes.empty())
+        return false;
+    return applyBatch(std::move(changes), UndoGroup::Kind::Other);
 }
 
 bool Document::applyBatch(std::vector<Replacement> changes)

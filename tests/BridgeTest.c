@@ -276,6 +276,31 @@ int main(void)
         CHECK(ce_line(engine, doc, 1, &line) == CE_OK && line.size == 2 && line.data[0] == '\t');
         CHECK(ce_indentation(engine, doc, NULL) == CE_INVALID_ARGUMENT);
         {
+            /* Emmet: paridad con la API C++ (ver EmmetTest) */
+            CEDocument emmet = 0;
+            const char *source = "ul>li*2";
+            CEBytes none = {NULL, 0};
+            CEBytes html = {(const uint8_t *)"html", 4};
+            CEBytes tab = {(const uint8_t *)"\t", 1};
+            CESelection end = {{0, 7}, {0, 7}};
+            CEBytes row = {NULL, 0};
+            int expanded = -1;
+            int lines = 0;
+            CHECK(ce_new_document(engine, (CEBytes){(const uint8_t *)source, 7}, &emmet) == CE_OK);
+            CHECK(ce_set_selections(engine, emmet, &end, 1, 0) == CE_OK);
+            CHECK(ce_expand_abbreviation(engine, emmet, none, tab, &expanded) == CE_OK && expanded == 0);
+            CHECK(ce_expand_abbreviation(engine, emmet, html, tab, &expanded) == CE_OK && expanded == 1);
+            CHECK(ce_line_count(engine, emmet, &lines) == CE_OK && lines == 4);
+            CHECK(ce_line(engine, emmet, 1, &row) == CE_OK && row.size == 10 && memcmp(row.data, "\t<li></li>", 10) == 0);
+            CHECK(ce_expand_abbreviation(engine, emmet, html, tab, &expanded) == CE_OK && expanded == 0);
+            CHECK(ce_expand_abbreviation(engine, emmet, html, tab, NULL) == CE_OK);
+            CHECK(ce_expand_abbreviation(NULL, emmet, html, tab, &expanded) == CE_INVALID_ARGUMENT);
+            CHECK(ce_expand_abbreviation(engine, emmet, (CEBytes){NULL, 4}, tab, &expanded) == CE_INVALID_ARGUMENT);
+            CHECK(ce_expand_abbreviation(engine, 999999, html, tab, &expanded) == CE_NOT_FOUND);
+            CHECK(ce_undo(engine, emmet) == CE_OK);
+            CHECK(ce_line_count(engine, emmet, &lines) == CE_OK && lines == 1);
+        }
+        {
             CEDocumentInfo info = {0};
             CHECK(ce_document_info(engine, doc, &info) == CE_OK);
             CHECK(info.bom == 0 && info.line_ending == 0 && info.language.size == 0);

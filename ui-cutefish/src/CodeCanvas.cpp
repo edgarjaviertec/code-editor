@@ -429,6 +429,19 @@ void CodeCanvas::selectionChanged()
         onStateChanged();
 }
 
+bool CodeCanvas::expandAbbreviation()
+{
+    editor::Document *current = m_engine.document(m_id);
+    if (!current || !m_preedit.empty())
+        return false;
+    const editor::Indentation &indentation = current->indentation();
+    const std::string indent = indentation.insertSpaces ? std::string(static_cast<std::size_t>(indentation.tabSize), ' ') : "\t";
+    if (!current->expandAbbreviation(current->language(), indent))
+        return false;
+    changed();
+    return true;
+}
+
 void CodeCanvas::changed()
 {
     selectionChanged();
@@ -515,6 +528,10 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
                                                   / CodeLayout::lineHeight(modeOf(*this), m_zoom)) - 1);
     const editor::TextPosition last{lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
 
+    if (control && (event.modifiers & ui::AltModifier) && !shift && !(event.modifiers & ui::SuperModifier)
+        && event.key == ui::key::letter('e'))
+        return expandAbbreviation();
+
     if (control && !(event.modifiers & (ui::AltModifier | ui::SuperModifier))) {
         switch (event.key) {
         case ui::key::letter('a'):
@@ -596,6 +613,9 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             changed();
         return true;
     case ui::key::Tab:
+        // Como en Sublime Text: con una abreviatura válida antes del cursor, Tab la expande; si no, sangra.
+        if (!shift && expandAbbreviation())
+            return true;
         if (current->indent(shift))
             changed();
         return true;

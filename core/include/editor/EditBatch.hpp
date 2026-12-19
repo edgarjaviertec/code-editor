@@ -10,6 +10,8 @@ struct Replacement {
     TextRange range;
     std::string text;
     std::size_t source;
+    /// Dónde queda el cursor dentro de «text» (en bytes) al terminar el lote; -1 lo deja al final.
+    int caret = -1;
 };
 
 class EditBatch {

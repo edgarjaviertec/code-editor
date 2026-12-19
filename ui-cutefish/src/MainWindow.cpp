@@ -429,6 +429,10 @@ void MainWindow::buildMenu()
     add(editing, "Buscar…", [this] { openFind(); }, "f", control);
     add(editing, "Ir a archivo…", [this] { openPalette(); }, "p", control);
     edit(editing, "Seleccionar siguiente coincidencia", 'd', control);
+    add(editing, "Expandir abreviatura", [this] {
+        m_canvas->setFocus();
+        m_canvas->expandAbbreviation();
+    }, "e", control | ui::AltModifier);
 
     ui::Menu *view = m_menu->addSubmenu("Visualización");
     add(view, "Mostrar u ocultar barra lateral", [this] { toggleSidebar(); }, "b", control);

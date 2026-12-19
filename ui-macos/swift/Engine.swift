@@ -376,6 +376,23 @@ final class Engine {
         try changed(ce_convert_indentation(handle, document, toSpaces ? 1 : 0))
     }
 
+    /// Expande con Emmet la abreviatura antes de cada cursor. «language» es el del archivo («html», «css» o «php»)
+    /// e «indent» lo que se añade por nivel. false si ninguna se expandió, sin cambiar nada.
+    func expandAbbreviation(language: String, indent: String, in document: UInt64) throws -> Bool {
+        var languageBytes = Array(language.utf8)
+        var indentBytes = Array(indent.utf8)
+        var expanded: Int32 = 0
+        try languageBytes.withUnsafeMutableBufferPointer { languageBuffer in
+            try indentBytes.withUnsafeMutableBufferPointer { indentBuffer in
+                try check(ce_expand_abbreviation(handle, document,
+                                                 CEBytes(data: languageBuffer.baseAddress, size: languageBuffer.count),
+                                                 CEBytes(data: indentBuffer.baseAddress, size: indentBuffer.count),
+                                                 &expanded))
+            }
+        }
+        return expanded != 0
+    }
+
     func erase(to positions: [TextPosition], in document: UInt64, backward: Bool) throws -> Bool {
         let values = positions.map(\.c)
         return try values.withUnsafeBufferPointer {

@@ -39,6 +39,9 @@ public:
     void indentationChanged(bool textChanged);
     /// Tras mostrar u ocultar el canal de números de línea.
     void gutterChanged();
+    /// Expande con Emmet la abreviatura antes de cada cursor, en el lenguaje del documento.
+    /// false, sin cambiar nada, si ninguna se reconoce.
+    bool expandAbbreviation();
     /// La primera línea.
     std::string text() const;
     /// La posición del texto más cercana a un punto de la vista.

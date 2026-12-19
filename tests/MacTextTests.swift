@@ -442,6 +442,46 @@ struct MacTextTests {
         try? FileManager.default.removeItem(at: legacy)
         check(makeIndentationMenu().items.count == 15, "el menú de sangría tiene todas sus órdenes")
 
+        // Emmet: Tab expande una abreviatura válida antes del cursor y, si no, sangra; un solo paso del historial.
+        func emmetText(_ document: UInt64) throws -> String {
+            try engine.lines(0, count: engine.lineCount(of: document), in: document).joined(separator: "\n")
+        }
+        let emmetID = try engine.newDocument("ul>li*2")
+        let emmetView = CodeCanvasView(engine: engine, document: emmetID)
+        scroll.documentView = emmetView
+        window.makeFirstResponder(emmetView)
+        emmetView.doCommand(by: NSSelectorFromString("moveToEndOfDocument:"))
+        emmetView.doCommand(by: NSSelectorFromString("insertTab:"))
+        check(try emmetText(emmetID) == "\tul>li*2", "sin lenguaje, Tab sangra la línea y no expande")
+        emmetView.undo(nil)
+        check(try engine.setLanguage("html", in: emmetID), "lenguaje HTML para Emmet")
+        emmetView.doCommand(by: NSSelectorFromString("moveToEndOfDocument:"))
+        emmetView.doCommand(by: NSSelectorFromString("insertTab:"))
+        check(try emmetText(emmetID) == "<ul>\n\t<li></li>\n\t<li></li>\n</ul>", "Tab expande la abreviatura")
+        emmetView.insertText("X", replacementRange: none)
+        check(try engine.line(1, in: emmetID) == "\t<li>X</li>", "el cursor queda dentro del primer <li>")
+        emmetView.undo(nil)
+        emmetView.undo(nil)
+        check(try emmetText(emmetID) == "ul>li*2", "un solo deshacer revierte la expansión")
+        let wordID = try engine.newDocument("hello")
+        let wordView = CodeCanvasView(engine: engine, document: wordID)
+        scroll.documentView = wordView
+        window.makeFirstResponder(wordView)
+        check(try engine.setLanguage("html", in: wordID), "lenguaje HTML para una palabra")
+        wordView.doCommand(by: NSSelectorFromString("moveToEndOfDocument:"))
+        wordView.doCommand(by: NSSelectorFromString("insertTab:"))
+        check(try emmetText(wordID) == "\thello", "una palabra desconocida no se expande: Tab sangra")
+        let cssID = try engine.newDocument("a {\n\tm10-20\n}")
+        let cssView = CodeCanvasView(engine: engine, document: cssID)
+        scroll.documentView = cssView
+        window.makeFirstResponder(cssView)
+        check(try engine.setLanguage("css", in: cssID), "lenguaje CSS para Emmet")
+        try engine.select(TextSelection(anchor: TextPosition(line: 1, column: 7),
+                                        cursor: TextPosition(line: 1, column: 7)), in: cssID)
+        cssView.expandAbbreviation(nil)
+        check(try emmetText(cssID) == "a {\n\tmargin: 10px 20px;\n}", "Expandir abreviatura en CSS")
+        scroll.documentView = view
+
         // Archivo grande: desplazarse no copia todo el documento.
         let big = try engine.newDocument(String(repeating: "línea\n", count: 100_000))
         let tall = CodeCanvasView(engine: engine, document: big)

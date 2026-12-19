@@ -50,6 +50,11 @@ int ce_detect_indentation(CEEngine *engine, CEDocument id);
    modo como ajuste. Una sola orden en el historial; CE_NO_CHANGE si el texto no cambia
    (el ajuste sí se actualiza). */
 int ce_convert_indentation(CEEngine *engine, CEDocument id, int to_spaces);
+/* Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
+   el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»; con otro
+   no se expande) e «indent» lo que se añade por nivel. Es una sola orden en el historial. «expanded» recibe 1 si
+   algún cursor se expandió y 0 si no (las abreviaturas que no se reconocen no cambian); puede ser NULL. */
+int ce_expand_abbreviation(CEEngine *engine, CEDocument id, CEBytes language, CEBytes indent, int *expanded);
 int ce_undo(CEEngine *engine, CEDocument id);
 int ce_redo(CEEngine *engine, CEDocument id);
 /* Borra la selección principal o, si está vacía, desde su cursor hasta «other». */
