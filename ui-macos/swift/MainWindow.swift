@@ -271,8 +271,10 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
-        // 200: sin barra de pestañas la paleta muestra 3 filas; con ella, 2.
-        window.contentMinSize = NSSize(width: 490, height: 200)
+        // Ancho 600: es el umbral de la barra de búsqueda; por debajo pasaría a tres filas con «Reemplazar»
+        // abierto y dejaría al editor dos líneas. Alto 260: con la barra de dos filas quedan unas cinco líneas
+        // visibles, y la paleta (3 filas sin barra de pestañas, 2 con ella) cabe de sobra.
+        window.contentMinSize = NSSize(width: 600, height: 260)
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
         return window

@@ -41,11 +41,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// El icono sale del paquete; la versión, del motor, que es quien la calcula al compilar.
     @objc func showAbout(_ sender: Any?) {
+        // Un párrafo por frase, centrado y con un hueco fino entre ellos (más estrecho que una línea en blanco).
+        let paragraphs = NSMutableParagraphStyle()
+        paragraphs.alignment = .center
+        paragraphs.paragraphSpacing = 6
         let credits = NSAttributedString(
             string: "Editor de código con un motor común en C++ para macOS y Devuan.\n"
                 + "Copyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE).\n"
                 + "Los avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.",
-            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor,
+                         .paragraphStyle: paragraphs])
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationVersion: Engine.version,
             // Vacío: la versión ya figura completa arriba y no hay otro número que mostrar.

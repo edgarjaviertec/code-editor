@@ -170,8 +170,8 @@ final class StatusBar: NSView {
     }
 
     /// Casi el color del texto, apenas teñido de ventana: más clara que la barra de título y la lateral.
-    /// Dinámico, para que se adapte a la apariencia clara u oscura.
-    private static let background = NSColor(name: nil) { appearance in
+    /// Dinámico, para que se adapte a la apariencia clara u oscura. La barra de búsqueda usa el mismo fondo.
+    static let background = NSColor(name: nil) { appearance in
         var result = NSColor.windowBackgroundColor
         appearance.performAsCurrentDrawingAppearance {
             result = NSColor.windowBackgroundColor.blended(withFraction: 0.6, of: .textBackgroundColor)

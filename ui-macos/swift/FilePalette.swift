@@ -199,6 +199,18 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     /// Cuánto espera el campo antes de consultar: agrupa varias pulsaciones.
     private static let debounce: TimeInterval = 0.04
 
+    /// Dentro del fondo translúcido el campo hereda una apariencia «vibrante» y se dibujaba gris oscuro. Se le fija
+    /// la apariencia normal de la ventana, clara u oscura, para que se vea como los campos de la barra de búsqueda.
+    private func matchFieldAppearance() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        field.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        matchFieldAppearance()
+    }
+
     init(canvas: CodeCanvasView) {
         self.canvas = canvas
         super.init(frame: .zero)
@@ -216,6 +228,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         field.controlSize = .large
         // Sin anillo de foco: el campo es el único control y nace con el foco (decisión del usuario).
         field.focusRingType = .none
+        matchFieldAppearance()
         field.placeholderString = "Ir a archivo"
         field.setAccessibilityLabel("Ir a archivo")
         field.setAccessibilityIdentifier("editor:paletteQuery")

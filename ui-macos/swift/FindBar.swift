@@ -4,7 +4,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     private let engine: Engine
     private let document: UInt64
     private weak var canvas: CodeCanvasView?
-    private let query = NSSearchField()
+    private let query = CountSearchField()
     private let status = NSTextField(labelWithString: "")
     private let mode = NSPopUpButton()
     private let options = NSSegmentedControl(images: [FindBar.caseIcon, FindBar.selectionIcon],
@@ -13,9 +13,9 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Coincidencia anterior")!,
         NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Coincidencia siguiente")!
     ], trackingMode: .momentary, target: nil, action: nil)
-    private lazy var all = button("Todas", label: "Seleccionar todas las coincidencias", action: #selector(allAction))
+    private lazy var all = button("Buscar todas", label: "Seleccionar todas las coincidencias", action: #selector(allAction))
     private lazy var done = button("Listo", label: "Cerrar búsqueda", action: #selector(closeAction))
-    private let replaceField = NSTextField()
+    private let replaceField = ReplaceField()
     private lazy var replaceOne = button("Reemplazar", label: "Reemplazar la coincidencia", action: #selector(replaceOneAction))
     private lazy var replaceEvery = button("Reemplazar todas", label: "Reemplazar todas las coincidencias", action: #selector(replaceAllAction))
     private let first = NSStackView()
@@ -40,7 +40,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         super.init(frame: .zero)
 
         setAccessibilityIdentifier("editor:find")
-        query.placeholderString = "Buscar en el documento"
+        query.placeholderString = "Buscar"
         query.setAccessibilityLabel("Buscar en el documento")
         query.setAccessibilityIdentifier("editor:findQuery")
         query.delegate = self
@@ -55,6 +55,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.isHidden = true
 
         for (index, item) in FindBar.modes.enumerated() {
             if index == FindBar.modes.count - 1 { mode.menu?.addItem(.separator()) }
@@ -79,7 +80,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             arrows.setWidth(23, forSegment: segment)
         }
 
-        replaceField.placeholderString = "Reemplazar con"
+        replaceField.placeholderString = "Reemplazar"
         replaceField.setAccessibilityLabel("Reemplazar con")
         replaceField.setAccessibilityIdentifier("editor:replaceField")
         replaceField.delegate = self
@@ -125,9 +126,10 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         second.isHidden = !narrow
     }
 
-    // Fondo y línea superior: sin ellos el margen se confunde con el editor.
+    // Fondo y línea superior: sin ellos el margen se confunde con el editor. El fondo es el de la barra de estado,
+    // que va justo debajo, para que las dos se vean como un solo bloque.
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        StatusBar.background.setFill()
         bounds.fill()
         NSColor.separatorColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
@@ -244,11 +246,11 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     private func updateCount() {
         guard !query.stringValue.isEmpty else {
-            status.stringValue = ""
+            message("")
             return
         }
         if scopeIsStale {
-            status.stringValue = "El documento cambió. Vuelve a abrir la búsqueda."
+            message("El documento cambió. Vuelve a abrir la búsqueda.")
             return
         }
         do {
@@ -258,25 +260,34 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         }
     }
 
+    /// El recuento va dentro del campo de búsqueda; cualquier otro aviso, en la etiqueta de al lado.
     private func show(count: Int) {
-        status.stringValue = count == 0 ? "Sin coincidencias" : count == 1 ? "1 coincidencia" : "\(count) coincidencias"
+        status.stringValue = ""
+        status.isHidden = true
+        query.countText = count == 1 ? "1 coincidencia" : "\(count) coincidencias"
+    }
+
+    private func message(_ text: String) {
+        query.countText = ""
+        status.stringValue = text
+        status.isHidden = text.isEmpty
     }
 
     private func show(_ error: Error) {
         switch (error as? EngineError)?.code {
-        case Int32(CE_INVALID_PATTERN): status.stringValue = "Patrón inválido"
-        case Int32(CE_CANCELLED): status.stringValue = "Búsqueda cancelada"
-        default: status.stringValue = "No se pudo completar la búsqueda"
+        case Int32(CE_INVALID_PATTERN): message("Patrón inválido")
+        case Int32(CE_CANCELLED): message("Búsqueda cancelada")
+        default: message("No se pudo completar la búsqueda")
         }
     }
 
     private func replace(all: Bool) {
         guard !query.stringValue.isEmpty else {
-            status.stringValue = "Escribe qué quieres buscar"
+            message("Escribe qué quieres buscar")
             return
         }
         if scopeIsStale {
-            status.stringValue = "El documento cambió. Vuelve a abrir la búsqueda."
+            message("El documento cambió. Vuelve a abrir la búsqueda.")
             return
         }
         var flags = self.flags
@@ -286,8 +297,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
                                                      flags: flags, scope: self.scope, in: self.document) }
             let replaced = try canvas?.performEdit(replace) ?? replace()
             if all {
-                status.stringValue = replaced == 0 ? "Sin coincidencias"
-                    : replaced == 1 ? "1 reemplazo" : "\(replaced) reemplazos"
+                message(replaced == 0 ? "Sin coincidencias"
+                    : replaced == 1 ? "1 reemplazo" : "\(replaced) reemplazos")
                 if replaced > 0 { close(restoreFocus: true) }
             } else {
                 // El motor ya seleccionó la siguiente; la barra puede tener el alcance desfasado.
@@ -300,11 +311,11 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     private func run(backwards: Bool, all: Bool) {
         guard !query.stringValue.isEmpty else {
-            status.stringValue = "Escribe qué quieres buscar"
+            message("Escribe qué quieres buscar")
             return
         }
         if scopeIsStale {
-            status.stringValue = "El documento cambió. Vuelve a abrir la búsqueda."
+            message("El documento cambió. Vuelve a abrir la búsqueda.")
             return
         }
         var flags = self.flags
@@ -323,5 +334,157 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         } catch {
             show(error)
         }
+    }
+}
+
+
+/// Imagen que deja pasar los clics al campo que la contiene.
+private final class IconView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Campo de búsqueda con un símbolo propio a la izquierda (lupa o lápiz). El de la celda se dibujaba más abajo
+/// que el texto la primera vez que se abría la barra; aquí la celda solo conserva el hueco con un botón en blanco
+/// y el símbolo es una vista centrada por cálculo, así que no depende de cómo la celda lo dibuje.
+class SymbolSearchField: NSSearchField {
+    private let icon = IconView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        prepare()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        prepare()
+    }
+
+    private func prepare() {
+        let blank = NSButtonCell()
+        blank.isBordered = false
+        blank.image = NSImage(size: NSSize(width: 16, height: 16))
+        (cell as? NSSearchFieldCell)?.searchButtonCell = blank
+        icon.contentTintColor = .labelColor
+        addSubview(icon)
+    }
+
+    /// Un símbolo del sistema de 12 pt con el trazo indicado.
+    func setSymbol(_ name: String, weight: NSFont.Weight) {
+        icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: weight))
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let search = cell as? NSSearchFieldCell else { return }
+        let slot = search.searchButtonRect(forBounds: bounds)
+        let size = icon.image?.size ?? .zero
+        icon.frame = NSRect(x: slot.midX - size.width / 2, y: ((bounds.height - size.height) / 2).rounded(),
+                            width: size.width, height: size.height)
+    }
+}
+
+/// Celda del campo de búsqueda que deja a la derecha del texto un hueco para el recuento.
+private final class CountSearchFieldCell: NSSearchFieldCell {
+    /// Ancho que se descuenta del texto; lo fija el campo según el recuento que muestre.
+    var reserved: CGFloat = 0
+
+    /// Texto en reposo.
+    override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+        var area = super.searchTextRect(forBounds: rect)
+        area.size.width = max(0, area.width - reserved)
+        return area
+    }
+
+    /// El editor de texto que el sistema coloca al escribir toma su marco de aquí y no de `searchTextRect`:
+    /// sin este recorte el texto largo se dibujaba encima del recuento.
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        var area = super.titleRect(forBounds: rect)
+        area.size.width = max(0, area.width - reserved)
+        return area
+    }
+}
+
+/// Campo de búsqueda con el número de coincidencias dentro, entre el texto y la «×».
+final class CountSearchField: SymbolSearchField {
+    override class var cellClass: AnyClass? {
+        get { CountSearchFieldCell.self }
+        set {}
+    }
+
+    private let counter = NSTextField(labelWithString: "")
+    /// Separación entre el texto y el recuento, y entre el recuento y la «×»: se midieron en CodeRunner.
+    private static let textGap: CGFloat = 5
+    private static let cancelOverlap: CGFloat = 3
+
+    /// Vacío oculta el recuento y devuelve todo el ancho al texto.
+    var countText: String = "" {
+        didSet {
+            guard countText != oldValue else { return }
+            counter.stringValue = countText
+            counter.sizeToFit()
+            counter.isHidden = countText.isEmpty
+            (cell as? CountSearchFieldCell)?.reserved = countText.isEmpty ? 0
+                : counter.frame.width + CountSearchField.textGap
+            toolTip = countText.isEmpty ? nil : countText
+            setAccessibilityValueDescription(countText.isEmpty ? nil : countText)
+            needsLayout = true
+        }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
+        setSymbol("magnifyingglass", weight: .semibold)
+        // Una sola línea que se desplaza: sin esto el editor de texto no avanza al escribir más de lo que cabe.
+        (cell as? NSSearchFieldCell)?.isScrollable = true
+        (cell as? NSSearchFieldCell)?.usesSingleLineMode = true
+        counter.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        counter.textColor = .secondaryLabelColor
+        counter.alignment = .right
+        counter.isHidden = true
+        addSubview(counter)
+    }
+
+    override func layout() {
+        super.layout()
+        // Si ya se está editando (la barra abre el campo con el recuento vacío), el editor de texto conserva el
+        // ancho de entonces: hay que recortarlo a mano cuando aparece o cambia el recuento.
+        if let search = cell as? NSSearchFieldCell, let editor = currentEditor() as? NSTextView,
+           let clip = editor.superview {
+            clip.frame.size.width = search.titleRect(forBounds: bounds).width
+        }
+        let cancel = (cell as? NSSearchFieldCell)?.cancelButtonRect(forBounds: bounds) ?? .zero
+        let right = cancel.width > 0 ? cancel.minX : bounds.maxX - 8
+        let size = counter.frame.size
+        counter.frame = NSRect(x: right - size.width + CountSearchField.cancelOverlap,
+                               y: (bounds.height - size.height) / 2 - 1, width: size.width, height: size.height)
+    }
+}
+
+/// Campo de reemplazo: mismo aspecto que el de búsqueda, con un lápiz en lugar de la lupa.
+final class ReplaceField: SymbolSearchField {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
+        // Trazo grueso: con el peso por omisión el lápiz se ve demasiado fino junto a la lupa de al lado.
+        setSymbol("pencil", weight: .heavy)
     }
 }
