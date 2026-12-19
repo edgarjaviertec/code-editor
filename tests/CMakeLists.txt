@@ -26,6 +26,13 @@ add_test(NAME VersionTest
         -P "${CMAKE_CURRENT_SOURCE_DIR}/VersionTest.cmake"
 )
 
+add_test(NAME PackageTest
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package-test"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/PackageTest.cmake"
+)
+
 if(TARGET editor_c_api)
     add_executable(bridge_test BridgeTest.c)
     target_link_libraries(bridge_test PRIVATE editor_c_api)
@@ -42,7 +49,9 @@ if(TARGET code_editor_linux)
         "${ui_dir}/FileActions.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
         "${ui_dir}/CodeLayout.cpp" "${ui_dir}/EditorTheme.cpp" "${ui_dir}/LineGutter.cpp" "${ui_dir}/StatusBar.cpp" "${ui_dir}/FindBar.cpp" "${ui_dir}/FilePalette.cpp" "${ui_dir}/ProjectSidebar.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
-    target_compile_definitions(cutefish_test PRIVATE EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}")
+    target_compile_definitions(cutefish_test PRIVATE
+        EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}"
+        EDITOR_EXECUTABLE="${EDITOR_EXECUTABLE}")
     target_link_libraries(cutefish_test PRIVATE editor_core Cutefish::Toolkit GTest::gtest_main)
     gtest_discover_tests(cutefish_test)
 endif()

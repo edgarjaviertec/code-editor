@@ -6,6 +6,12 @@ enable_language(Swift)
 
 set(bridging_header "${CMAKE_CURRENT_SOURCE_DIR}/bridge/Bridging-Header.h")
 
+# Recursos del paquete: el icono (assets/icon), la licencia propia y los avisos de terceros, entre ellos el de PCRE2,
+# que va enlazado estáticamente.
+set(icon_file "${PROJECT_SOURCE_DIR}/assets/icon/AppIcon.icns")
+set(notices_file "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md")
+set(license_file "${PROJECT_SOURCE_DIR}/LICENSE")
+
 add_executable(code_editor_mac MACOSX_BUNDLE
     swift/main.swift
     swift/AppDelegate.swift
@@ -27,6 +33,13 @@ set_target_properties(code_editor_mac PROPERTIES
     Swift_MODULE_NAME code_editor_mac
     Swift_LANGUAGE_VERSION 5
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"
+)
+# Observado con CMake 4.5 y Ninja: en un destino Swift, MACOSX_PACKAGE_LOCATION no copia nada.
+add_custom_command(TARGET code_editor_mac POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:code_editor_mac>/Resources"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${icon_file}" "${notices_file}" "${license_file}"
+        "$<TARGET_BUNDLE_CONTENT_DIR:code_editor_mac>/Resources"
+    VERBATIM
 )
 target_compile_options(code_editor_mac PRIVATE
     "SHELL:-import-objc-header \"${bridging_header}\"")

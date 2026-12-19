@@ -5,8 +5,13 @@
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
+            <key>CFBundleTypeName</key>
+            <string>Archivo de texto o código</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
+            <!-- Alternate: aparece en «Abrir con» sin quitarle a otra app el programa predeterminado. -->
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.text</string>
@@ -21,10 +26,14 @@
     <string>${EDITOR_DISPLAY_NAME}</string>
     <key>CFBundleIdentifier</key>
     <string>${EDITOR_IDENTIFIER}</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleName</key>
     <string>${EDITOR_DISPLAY_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>
     <string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
     <key>NSHighResolutionCapable</key>

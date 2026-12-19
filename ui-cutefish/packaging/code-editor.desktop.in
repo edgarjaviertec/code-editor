@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=@EDITOR_DISPLAY_NAME@
+Comment=Editor de código
+Exec=@EDITOR_EXECUTABLE@ %F
+Icon=@EDITOR_EXECUTABLE@
+Terminal=false
+Categories=Development;TextEditor;Utility;
+Keywords=código;editor;texto;html;css;javascript;php;
+# Debe coincidir con setApplicationId(): así el escritorio asocia la ventana con esta entrada.
+StartupWMClass=@EDITOR_EXECUTABLE@
+# Los tipos que el motor reconoce (resaltado y apertura); las carpetas se abren con «Abrir carpeta…».
+MimeType=text/plain;text/html;text/css;text/javascript;application/javascript;application/json;application/x-php;text/x-php;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/markdown;

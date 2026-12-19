@@ -16,6 +16,11 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Licencia
+
+BSD de 3 cláusulas, ver `LICENSE`. Las partes adaptadas o enlazadas de terceros conservan la suya;
+están en `THIRD_PARTY_NOTICES.md`.
+
 ## Aplicación de macOS
 
 Requiere además el compilador de Swift 5.7 (Command Line Tools o Xcode).
@@ -52,6 +57,29 @@ Expandir abreviatura (Ctrl+Alt+E, o ⌃⌥E en macOS). Si no se reconoce, Tab sa
 - CSS: propiedades frecuentes con sus unidades (`m10`, `df`, `bd1-s#f.5`, `w100p`, `lh1.5`, `m10-20`, `!`).
 - Dentro de `<style>` se lee como CSS; dentro de `<script>` y de `<?php … ?>` no expande.
 - Con varios cursores se expanden todos en un solo paso del historial.
+
+## Empaquetado
+
+```sh
+cmake --build build/mac --target editor_package     # macOS: build/mac/package/code-editor-<versión>-macos.zip
+cmake --build build/linux --target editor_package   # Devuan: build/linux/package/code-editor_<versión>_amd64.deb
+```
+
+La versión se lee al empaquetar, no al configurar. Un paquete lleva `+local` en la versión salvo
+que se pida como oficial con `-DEDITOR_PACKAGE_OFFICIAL=ON`, que exige etiqueta `vM.m.p` exacta en
+`HEAD`, árbol limpio, historial completo, un identificador propio en `cmake/Product.cmake` (no
+`com.example.…`) y, en Devuan, `-DEDITOR_PACKAGE_MAINTAINER="Nombre <correo>"`.
+
+- **macOS:** `Code Editor.app` comprimida con `ditto`. El `Info.plist` definitivo se completa al
+  empaquetar (versión y número de compilación) y se comprueba con `otool -L` que el ejecutable solo
+  enlaza bibliotecas del sistema (PCRE2 va estático). El paquete **no está firmado ni notarizado**:
+  eso, y su publicación, se hacen a mano con credenciales que este repositorio no usa.
+- **Devuan:** `.deb` con el ejecutable, la entrada de escritorio (`MimeType=` con los tipos que
+  reconoce el motor, para «Abrir con»), el icono en `hicolor`, la licencia (`copyright`) y los avisos de terceros. Las
+  dependencias las calcula `dpkg-shlibdeps` sobre el ejecutable compilado; `cutefish-toolkit` sale
+  del fichero `shlibs` del propio toolkit (repositorio `download.cutefish.org/debian`).
+- **Icono:** diseño propio en `assets/icon/` (fuentes de FigCraft en `assets/icon/source/`).
+  `AppIcon.icns` para macOS; PNG de 16 a 512 px y SVG para Devuan.
 
 ## Versión
 

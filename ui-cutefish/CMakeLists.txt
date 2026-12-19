@@ -20,3 +20,28 @@ target_compile_definitions(code_editor_linux PRIVATE
     EDITOR_EXECUTABLE="${EDITOR_EXECUTABLE}"
 )
 target_link_libraries(code_editor_linux PRIVATE editor_core Cutefish::Toolkit)
+
+# Instalación (también la usa CPack, ver cmake/Package.cmake). El nombre del ejecutable, el del
+# escritorio y el del icono salen de Product.cmake para que un cambio de nombre no toque nada más.
+include(GNUInstallDirs)
+configure_file(packaging/code-editor.desktop.in
+    "${CMAKE_CURRENT_BINARY_DIR}/${EDITOR_EXECUTABLE}.desktop" @ONLY)
+install(TARGETS code_editor_linux RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${EDITOR_EXECUTABLE}.desktop"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+# Los archivos del icono se llaman code-editor.*; se renombran si cambia el producto.
+foreach(size 16 24 32 48 64 128 256 512)
+    install(FILES "${PROJECT_SOURCE_DIR}/assets/icon/hicolor/${size}x${size}/apps/code-editor.png"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps"
+        RENAME "${EDITOR_EXECUTABLE}.png")
+endforeach()
+install(FILES "${PROJECT_SOURCE_DIR}/assets/icon/hicolor/scalable/apps/code-editor.svg"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+    RENAME "${EDITOR_EXECUTABLE}.svg")
+# CMAKE_INSTALL_DOCDIR usaría el nombre del proyecto (code_editor); Debian espera el del paquete.
+install(FILES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/${EDITOR_EXECUTABLE}")
+# Debian busca la licencia del paquete en este nombre exacto.
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/${EDITOR_EXECUTABLE}" RENAME copyright)
+

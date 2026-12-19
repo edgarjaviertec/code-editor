@@ -403,6 +403,8 @@ void MainWindow::buildMenu()
 
     ui::Menu *application = m_menu->addSubmenu(EDITOR_DISPLAY_NAME);
     application->setRole(ui::MenuRole::Application);
+    add(application, std::string("Acerca de ") + EDITOR_DISPLAY_NAME, [this] { showAbout(); });
+    application->addSeparator();
     add(application, std::string("Salir de ") + EDITOR_DISPLAY_NAME, [this] { m_files.quit(); }, "q", control);
 
     ui::Menu *file = m_menu->addSubmenu("Archivo");
@@ -465,6 +467,23 @@ void MainWindow::buildMenu()
     windows->onAboutToShow = [this, windows] { windows->setItemEnabled(3, m_tabs.size() > 1); };
 
     m_window.setMainMenu(m_menu.get());
+}
+
+void MainWindow::showAbout()
+{
+    if (!m_about) {
+        m_about = std::make_unique<ui::AboutDialog>(&m_window);
+        m_about->setName(EDITOR_DISPLAY_NAME);
+        m_about->setDescription(std::string("Versión ") + editor::version::display()
+                                + "\nEditor de código con un motor común en C++ para macOS y Devuan."
+                                "\nCopyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas.");
+        // El icono se busca por nombre en el tema: existe cuando la aplicación está instalada.
+        m_about->setIconSource(EDITOR_EXECUTABLE);
+        // Sin esto el diálogo enlaza a cutefish.org, que no es la página de esta aplicación.
+        m_about->setLink("");
+        m_about->onClosed = [this] { post([this] { m_about.reset(); }); };
+    }
+    m_about->show();
 }
 
 // Buscar y Goto Anything no capturan texto a la vez: abrir uno cierra el otro.

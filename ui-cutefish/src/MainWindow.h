@@ -2,6 +2,7 @@
 
 #include "CodeCanvas.h"
 #include "editor/Workspace.hpp"
+#include "ui/about_dialog.h"
 #include "ui/dialog_window.h"
 #include "ui/file_chooser.h"
 #include "ui/window.h"
@@ -36,6 +37,8 @@ public:
     void requestClose(editor::DocumentId id);
     /// La barra lateral es de la ventana: sus carpetas no viajan con las pestañas.
     void toggleSidebar();
+    /// Muestra el nombre, la versión y el icono; si ya está abierto, lo sube al frente.
+    void showAbout();
     void toggleLineNumbers();
     /// Pone al día la barra de estado con el documento y el zoom de ahora.
     void updateStatus();
@@ -105,6 +108,7 @@ private:
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::DialogWindow> m_dialog;
+    std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
     std::function<void(int)> m_answer;
 };

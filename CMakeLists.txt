@@ -48,6 +48,8 @@ elseif(ui STREQUAL "cutefish")
     add_subdirectory(ui-cutefish)
 endif()
 
+include(cmake/Package.cmake)
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)

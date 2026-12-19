@@ -39,6 +39,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// El icono sale del paquete; la versión, del motor, que es quien la calcula al compilar.
+    @objc func showAbout(_ sender: Any?) {
+        let credits = NSAttributedString(
+            string: "Editor de código con un motor común en C++ para macOS y Devuan.\n"
+                + "Copyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE).\n"
+                + "Los avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor])
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: Engine.version,
+            // Vacío: la versión ya figura completa arriba y no hay otro número que mostrar.
+            .version: "",
+            .credits: credits,
+        ])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -131,7 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .keyEquivalentModifierMask = modifiers
         }
 
-        add(submenu(appName), "Salir de \(appName)", #selector(NSApplication.terminate(_:)), "q")
+        let application = submenu(appName)
+        add(application, "Acerca de \(appName)", #selector(showAbout(_:)), "")
+        application.addItem(.separator())
+        add(application, "Salir de \(appName)", #selector(NSApplication.terminate(_:)), "q")
         let file = submenu("Archivo")
         add(file, "Nueva pestaña", #selector(newTab(_:)), "t")
         add(file, "Nueva ventana", #selector(newWindow(_:)), "n")
