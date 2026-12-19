@@ -399,7 +399,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             [.font: NSFont.systemFont(ofSize: size), .foregroundColor: color]
         }
         if offersFolder {
-            cell.label.attributedStringValue = NSAttributedString(string: "Agregar carpeta…",
+            cell.label.attributedStringValue = NSAttributedString(string: "Abrir carpeta…",
                                                                   attributes: attributes(size: 13, color: primary))
             cell.needsLayout = true
             return cell

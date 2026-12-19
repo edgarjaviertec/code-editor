@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(file, "Nueva pestaña", #selector(newTab(_:)), "t")
         add(file, "Nueva ventana", #selector(newWindow(_:)), "n")
         add(file, "Abrir…", #selector(openDocument(_:)), "o")
-        add(file, "Agregar carpeta…", #selector(addFolder(_:)), "")
+        add(file, "Abrir carpeta…", #selector(addFolder(_:)), "")
         file.addItem(.separator())
         add(file, "Guardar", #selector(saveDocument(_:)), "s")
         add(file, "Guardar como…", #selector(saveDocumentAs(_:)), "s", [.command, .shift])

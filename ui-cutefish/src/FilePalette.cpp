@@ -103,7 +103,7 @@ public:
     {
         m_index = index;
         if (m_palette.m_offersFolder) {
-            m_name->setText("Agregar carpeta…");
+            m_name->setText("Abrir carpeta…");
             m_folder->setText("");
         } else if (index < m_palette.m_hits.size()) {
             const editor::FileHit &hit = m_palette.m_hits[index];
