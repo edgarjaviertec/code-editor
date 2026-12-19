@@ -34,7 +34,7 @@ constexpr double kOneRow = 660;
 
 class FindField final : public ui::SearchField {
 public:
-    FindField() : ui::SearchField("Buscar en el documento") {}
+    FindField() : ui::SearchField("Buscar") {}
 
     std::function<void(bool)> navigate;
 
@@ -49,6 +49,21 @@ protected:
     }
 };
 
+/// Campo de reemplazo: el mismo campo en píldora que el de buscar, con un lápiz en lugar de la lupa.
+class ReplaceField final : public ui::SearchField {
+public:
+    ReplaceField() : ui::SearchField("Reemplazar")
+    {
+        // El toolkit no expone su lupa: es el primer icono hijo y se le cambia el glifo.
+        for (const auto &child : children()) {
+            if (auto *icon = dynamic_cast<ui::Icon *>(child.get())) {
+                icon->setIconName("editor-pencil");
+                break;
+            }
+        }
+    }
+};
+
 void registerGlyphs()
 {
     static bool done = false;
@@ -56,6 +71,9 @@ void registerGlyphs()
         return;
     ui::Icon::registerGlyph("editor-case",
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M1 12.5 4.25 3.5h.5L8 12.5M2.2 9.3h4.6M14.5 7v5.5M14.5 9.7a2.3 2.5 0 1 0 0 .1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    // Trazo grueso: con el grosor normal el lápiz se ve demasiado fino junto a la lupa del campo de buscar.
+    ui::Icon::registerGlyph("editor-pencil",
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.2 13.8l.7-3.3L11.4 2a1.5 1.5 0 0 1 2.1 0l.5.5a1.5 1.5 0 0 1 0 2.1L5.5 13.1zM9.9 3.5l2.6 2.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
     ui::Icon::registerGlyph("editor-selection",
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3h9v4H6zM1 9h9v4H1z"/><path d="M1 3h3v2H1zM12 11h3v2h-3z" opacity=".5"/></svg>)");
 }
@@ -163,7 +181,7 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     m_arrows->forward()->setToolTip("Coincidencia siguiente");
     m_arrows->forward()->onClicked = [this] { run(false, false); };
 
-    m_all = addChild<ui::Button>("Todas");
+    m_all = addChild<ui::Button>("Buscar todas");
     m_all->setName("editor:findAll");
     m_all->setToolTip("Seleccionar todas las coincidencias");
     m_all->onClicked = [this] { findAll(); };
@@ -171,9 +189,10 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     m_done->setName("editor:findClose");
     m_done->onClicked = [this] { close(); };
 
-    m_replaceField = addChild<ui::TextField>();
+    auto *replaceField = addChild<ReplaceField>();
+    replaceField->setFill(ui::Theme::current().text.withAlpha(0.06));
+    m_replaceField = replaceField;
     m_replaceField->setName("editor:replaceField");
-    m_replaceField->setPlaceholder("Reemplazar con");
     m_replaceField->onAccepted = [this] { replace(false); };
     m_replaceOne = addChild<ui::Button>("Reemplazar");
     m_replaceOne->setName("editor:replaceOne");
@@ -263,6 +282,8 @@ void FindBar::layout()
 // Fondo y línea superior para separarla del texto.
 void FindBar::paint(ui::Painter &painter)
 {
+    // No se iguala al de la barra de estado como en el Mac: los botones de Cutefish no admiten otro relleno y sobre
+    // ese fondo casi no se distinguen.
     painter.fillRect(localRect(), ui::Theme::current().secondBackground);
     painter.fillRect({0, 0, geometry().width, 1}, ui::color(ui::ColorId::HeaderSeparator));
 }

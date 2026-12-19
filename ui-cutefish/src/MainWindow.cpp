@@ -241,9 +241,12 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     , m_id(id)
 {
     // Con la barra lateral al mínimo (140) el editor aún conserva su mínimo.
-    // 224: con la cabecera y 8 de aire, la paleta de archivos muestra al menos 3 filas.
-    m_window.setMinimumSize({500, 224});
-    m_window.resize({640, 428});
+    // Ancho 720: con la barra de búsqueda más ancha que 660 caben en una sola fila los controles y el campo mide
+    // unos 150; por debajo pasa a dos filas (tres con «Reemplazar») y a 500 el editor queda casi tapado.
+    // Alto 260: con la barra en dos filas quedan unas cuatro líneas de texto, y la paleta de archivos muestra
+    // más de 3 filas.
+    m_window.setMinimumSize({720, 260});
+    m_window.resize({720, 428});
 
     auto root = std::make_unique<ui::FileDropArea>();
     root->onDropped = [this](const std::vector<std::string> &urls) {
