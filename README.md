@@ -3,6 +3,8 @@
 Editor de código con motor C++20 común e interfaces nativas (AppKit y Cutefish). El nombre es
 provisional.
 
+![Code Editor en macOS](docs/images/macos.png)
+
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2
