@@ -847,6 +847,19 @@ void MainWindow::reopenWithEncoding(const std::string &encoding)
     });
 }
 
+bool MainWindow::reloadFromDisk(editor::DocumentId id)
+{
+    std::error_code ec;
+    if (!m_files.engine().reload(id, ec)) {
+        report("No se pudo recargar el archivo", ec.message());
+        return false;
+    }
+    if (id == m_current)
+        m_canvas->indentationChanged(true);
+    sync();
+    return true;
+}
+
 void MainWindow::updateStatus()
 {
     const editor::Document *document = m_files.engine().document(m_current);

@@ -54,6 +54,9 @@ public:
     /// Vuelve a leer el archivo del documento con otra codificación, sin tocar el hilo de la E/S: el documento
     /// debe tener ruta y no tener cambios sin guardar. Reinicia el texto, las selecciones y el historial.
     bool reopen(DocumentId id, std::string_view encoding, std::error_code &ec);
+    /// Descarta los cambios sin guardar y vuelve a leer el archivo con la codificación que ya tenía. Reinicia el
+    /// texto, las selecciones y el historial. Para cuando el archivo cambió en el disco y se prefiere esa versión.
+    bool reload(DocumentId id, std::error_code &ec);
     /// Sin «overwrite» no pisa un archivo ajeno ni uno cambiado desde que se leyó.
     bool saveAs(DocumentId id, const fs::path &path, std::error_code &ec, bool overwrite = false);
     TabModel &tabs() { return m_tabs; }
@@ -72,6 +75,7 @@ public:
     std::string_view line(DocumentId id, int line) const;
 
 private:
+    bool reread(DocumentId id, std::string_view encoding, bool discardChanges, std::error_code &ec);
     std::unordered_map<DocumentId, std::unique_ptr<Document>> m_documents;
     DocumentId m_lastId = 0;
     TabModel m_tabs;

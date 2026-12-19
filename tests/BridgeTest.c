@@ -328,6 +328,8 @@ int main(void)
                 CHECK(ce_document_info(engine, doc, &info) == CE_OK && info.encoding.size == 8 && info.bom == 1);
                 CHECK(ce_reopen_with_encoding(engine, doc, bytes("UTF-8", 5)) != CE_OK);
                 CHECK(ce_reopen_with_encoding(engine, 12345, bytes("UTF-8", 5)) == CE_NOT_FOUND);
+                CHECK(ce_reload_from_disk(engine, 12345) == CE_NOT_FOUND);
+                CHECK(ce_reload_from_disk(engine, doc) != CE_OK);
             }
             CHECK(ce_document_info(engine, 12345, &info) == CE_NOT_FOUND);
         }

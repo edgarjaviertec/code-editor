@@ -202,12 +202,20 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
             host->sync();
         if (ec == editor::FileError::Conflict && host) {
             host->ask("«" + name(path) + "» cambió en el disco",
-                      "Si lo sobrescribes se pierde lo que haya ahora en el archivo.",
-                      {"Cancelar", "Sobrescribir"}, [this, id, path, done](int choice) {
-                if (choice == 1)
+                      "Si lo sobrescribes se pierde lo que haya ahora en el archivo; si lo recargas, "
+                      "se pierden tus cambios sin guardar.",
+                      {"Cancelar", "Recargar", "Sobrescribir"}, [this, id, path, done](int choice) {
+                if (choice == 2) {
                     write(id, path, true, done);
-                else if (done)
+                } else if (choice == 1) {
+                    // Lo que hay en el disco es lo que queda: no hay nada pendiente que guardar.
+                    MainWindow *current = windowOf(id);
+                    const bool reloaded = current && current->reloadFromDisk(id);
+                    if (done)
+                        done(reloaded);
+                } else if (done) {
                     done(false);
+                }
             });
             return;
         }

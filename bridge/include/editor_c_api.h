@@ -138,6 +138,9 @@ int ce_set_encoding(CEEngine *engine, CEDocument id, CEBytes encoding);
 /* Vuelve a leer el archivo del documento con esa codificación (vacía: la deduce), sin cambios sin guardar
    y con ruta. Reinicia el texto, las selecciones y el historial; detalle del fallo en ce_error_message. */
 int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding);
+/* Descarta los cambios sin guardar y vuelve a leer el archivo con su codificación actual. Reinicia el texto,
+   las selecciones y el historial. Necesita ruta; detalle del fallo en ce_error_message. */
+int ce_reload_from_disk(CEEngine *engine, CEDocument id);
 /* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
 int ce_error_message(const CEEngine *engine, CEBytes *out);
 /* E/S en tres pasos: preparar y terminar en el hilo del motor; ejecutar en

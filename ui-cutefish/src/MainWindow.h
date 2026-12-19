@@ -51,6 +51,8 @@ public:
     void popUpEncodingMenu(ui::PointF position);
     /// Vuelve a leer el documento actual con esa codificación; avisa si no puede.
     void reopenWithEncoding(const std::string &encoding);
+    /// Descarta los cambios del documento y vuelve a leerlo del disco; avisa y devuelve false si no puede.
+    bool reloadFromDisk(editor::DocumentId id);
     /// Aplica el cambio de formato más tarde, porque el menú que lo lanza sigue abierto, y refresca la ventana.
     void changeFormat(std::function<void(editor::Document &)> action);
     void chooseFolder();

@@ -442,6 +442,23 @@ int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding)
     }
 }
 
+int ce_reload_from_disk(CEEngine *engine, CEDocument id)
+{
+    if (!engine)
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!engine->engine.document(id))
+            return CE_NOT_FOUND;
+        engine->error.clear();
+        std::error_code ec;
+        if (!engine->engine.reload(id, ec))
+            return fail(engine, ec);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
 int ce_error_message(const CEEngine *engine, CEBytes *out)
 {
     if (!engine || !out)

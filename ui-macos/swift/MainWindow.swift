@@ -361,6 +361,20 @@ final class MainWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Sustituye el documento por lo que hay en el disco, sin sus cambios. Devuelve false si no pudo leerlo.
+    @discardableResult
+    func reloadFromDisk(_ id: UInt64) -> Bool {
+        do {
+            try engine.reloadFromDisk(id)
+        } catch {
+            NSAlert(error: error).runModal()
+            return false
+        }
+        (windows[id]?.initialFirstResponder as? CodeCanvasView)?.documentReplaced()
+        refresh(id)
+        return true
+    }
+
     private func reopen(_ id: UInt64, as encoding: Engine.Encoding) {
         do {
             try engine.reopen(id, encoding: encoding.id)

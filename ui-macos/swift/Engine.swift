@@ -224,6 +224,11 @@ final class Engine {
     }
 
     /// Vuelve a leer el archivo con esa codificación. Pide ruta y que no haya cambios sin guardar.
+    /// Descarta los cambios sin guardar y vuelve a leer el archivo con su codificación.
+    func reloadFromDisk(_ document: UInt64) throws {
+        try check(ce_reload_from_disk(handle, document))
+    }
+
     func reopen(_ document: UInt64, encoding id: String) throws {
         var utf8 = Array(id.utf8)
         try utf8.withUnsafeMutableBufferPointer { buffer in

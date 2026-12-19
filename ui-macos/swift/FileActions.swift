@@ -123,13 +123,19 @@ final class FileActions {
     private func confirmOverwrite(_ id: UInt64, url: URL, done: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = "«\(url.lastPathComponent)» cambió en el disco"
-        alert.informativeText = "Si lo sobrescribes se pierde lo que haya ahora en el archivo."
+        alert.informativeText = "Si lo sobrescribes se pierde lo que haya ahora en el archivo; si lo recargas, "
+            + "se pierden tus cambios sin guardar."
         alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Recargar")
         alert.addButton(withTitle: "Sobrescribir")
         present(alert, over: id) { [weak self] response in
-            if response == .alertSecondButtonReturn {
+            switch response {
+            case .alertThirdButtonReturn:
                 self?.write(id, to: url, overwrite: true, done: done)
-            } else {
+            case .alertSecondButtonReturn:
+                // Lo que hay en el disco es lo que queda: no hay nada pendiente que guardar.
+                done(self?.window.reloadFromDisk(id) ?? false)
+            default:
                 done(false)
             }
         }

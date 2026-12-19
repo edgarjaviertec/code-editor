@@ -175,6 +175,22 @@ DocumentId EditorEngine::finish(FileResult result, std::error_code &ec)
 
 bool EditorEngine::reopen(DocumentId id, std::string_view encoding, std::error_code &ec)
 {
+    return reread(id, encoding, false, ec);
+}
+
+bool EditorEngine::reload(DocumentId id, std::error_code &ec)
+{
+    const Document *target = document(id);
+    if (!target) {
+        ec = std::make_error_code(std::errc::no_such_file_or_directory);
+        return false;
+    }
+    const std::string encoding = target->file().encoding;
+    return reread(id, encoding, true, ec);
+}
+
+bool EditorEngine::reread(DocumentId id, std::string_view encoding, bool discardChanges, std::error_code &ec)
+{
     ec.clear();
     Document *target = document(id);
     if (!target) {
@@ -186,7 +202,7 @@ bool EditorEngine::reopen(DocumentId id, std::string_view encoding, std::error_c
         ec = FileError::NoPath;
         return false;
     }
-    if (target->modified()) {
+    if (target->modified() && !discardChanges) {
         ec = FileError::Unsaved;
         return false;
     }

@@ -515,3 +515,31 @@ TEST(FileIOTest, KeepsAttributesAndAcl)
     EXPECT_EQ(std::system(clear.c_str()), 0);
 #endif
 }
+
+TEST(FileIOTest, ReloadDiscardsChangesAndKeepsEncoding)
+{
+    const Folder folder;
+    ASSERT_FALSE(folder.path.empty());
+    const fs::path file = folder.path / "cambia.txt";
+    put(file, "uno\n");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(file, ec);
+    ASSERT_FALSE(ec);
+    editor::Document &document = *engine.document(id);
+    ASSERT_TRUE(document.insertText("mío "));
+    EXPECT_TRUE(document.modified());
+
+    // Otro programa reescribe el archivo.
+    put(file, "dos\ntres\n");
+    ASSERT_TRUE(engine.reload(id, ec)) << ec.message();
+    EXPECT_EQ(document.buffer().line(0), "dos");
+    EXPECT_EQ(document.buffer().line(1), "tres");
+    EXPECT_FALSE(document.modified());
+    EXPECT_EQ(document.file().encoding, "UTF-8");
+    EXPECT_FALSE(document.undo());
+    // Ya está al día: un guardado no avisa de conflicto.
+    ASSERT_TRUE(document.insertText("x"));
+    EXPECT_FALSE(engine.reload(engine.newDocument(""), ec));
+    EXPECT_EQ(ec, FileError::NoPath);
+}
