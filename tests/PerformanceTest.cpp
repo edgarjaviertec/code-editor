@@ -30,6 +30,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -140,6 +141,7 @@ struct Report {
 struct Sizes {
     int bigLines, cursors, insertions, longLine, files, searchLines, pathologicalLines;
     int warmup, repetitions;
+    int emmetSmall, emmetBig, emmetCursors;
 };
 
 editor::Selections caretsEvery(int lines, int count, int column)
@@ -153,6 +155,15 @@ editor::Selections caretsEvery(int lines, int count, int column)
 }
 
 volatile std::size_t sink = 0; // Impide que el compilador elimine el trabajo medido.
+
+/// Un escenario que no hace lo esperado daría tiempos sin sentido: se detiene el programa.
+void require(bool condition, const char *what)
+{
+    if (condition)
+        return;
+    std::fprintf(stderr, "performance_test: falló la comprobación: %s\n", what);
+    std::exit(1);
+}
 
 // 1. Muchas líneas y muchos cursores. Lo que precede a un cuadro: líneas visibles con su
 //    resaltado y las selecciones; y lo que cuesta editar con todos los cursores a la vez.
@@ -209,6 +220,7 @@ void manyLinesManyCursors(Report &report, const Sizes &sizes)
     const int cold = sizes.bigLines - 100;
     report.row("cuadro con caché fría (una muestra, lejos de lo ya resaltado)", 1,
                measure(0, 1, [&] { frame(cold); }));
+    report.row("el mismo tramo por segunda vez", 1, measure(0, 1, [&] { frame(cold); }));
     report.row("cuadro con caché caliente", sizes.repetitions,
                measure(sizes.warmup, sizes.repetitions, [&] { frame(sizes.bigLines / 2); }),
                "resaltado + línea + una pasada por los cursores; sin dibujar");
@@ -239,10 +251,17 @@ void manyInsertionsAndBreaks(Report &report, const Sizes &sizes)
                    sizes.insertions, summarize(samples), note);
         // Todo el lote es un solo grupo de deshacer si se fusionó, o varios: lo que importa es el coste.
         const auto start = Clock::now();
-        while (document.undo()) {
-        }
-        report.row(breaks ? "deshacer todos los saltos" : "deshacer todas las inserciones", 1,
-                   summarize({elapsedMs(start)}));
+        require(document.undo(), "hay algo que deshacer");
+        const double firstMs = elapsedMs(start);
+        int calls = 1;
+        while (document.undo())
+            ++calls;
+        const double totalMs = elapsedMs(start);
+        report.row(breaks ? "deshacer un salto (primera llamada)" : "deshacer una inserción (primera llamada)", 1,
+                   summarize({firstMs}));
+        std::snprintf(note, sizeof note, "%d llamadas que modifican el documento", calls);
+        report.row(breaks ? "deshacer todos los saltos" : "deshacer todas las inserciones", 1, summarize({totalMs}),
+                   note);
     }
 }
 
@@ -287,7 +306,126 @@ void oneHugeLine(Report &report, const Sizes &sizes)
                measure(2, sizes.repetitions / 5 + 1, [&] { sink = sink + document.selectAllMatches(needle, std::nullopt); }));
 }
 
-// 4. Cincuenta mil rutas de dos proyectos.
+/// Documento preparado para expandir: cada cursor está al final de su abreviatura.
+struct EmmetCase {
+    std::string text;
+    editor::Selections carets{{}, 0};
+    std::vector<std::string> expected; ///< Contenido de cada línea con cursor; vacío si no debe expandir.
+};
+
+/// «lines» líneas de relleno con «cursors» líneas de abreviatura repartidas; la última cierra un tramo.
+EmmetCase emmetLines(int lines, int cursors, const std::string &filler, const std::string &abbreviation,
+                     const std::string &expected, const std::string &head = {})
+{
+    EmmetCase result;
+    result.text = head;
+    const int offset = static_cast<int>(std::count(head.begin(), head.end(), '\n'));
+    const int step = lines / cursors;
+    for (int i = 0; i < lines; ++i) {
+        if (i % step == step - 1) {
+            const editor::TextPosition caret{offset + i, static_cast<int>(abbreviation.size())};
+            result.carets.items.push_back({caret, caret});
+            result.expected.push_back(expected);
+            result.text += abbreviation + "\n";
+        } else {
+            result.text += filler + "\n";
+        }
+    }
+    return result;
+}
+
+/// Plantilla con bloques reales de PHP, estilo y script; los cursores alternan entre HTML y CSS.
+EmmetCase emmetTemplate(int lines, int cursors)
+{
+    EmmetCase result;
+    const std::vector<std::string> block = {"<?php if ($visible): ?>", "<p class=\"tarjeta\">Información</p>",
+                                            "<?= $titulo ?>",          "<style>",
+                                            ".cta { color: red; }",    "</style>",
+                                            "<script>",                "const a = 1;",
+                                            "</script>",               "<?php endif; ?>"};
+    const int blocks = lines / static_cast<int>(block.size());
+    const int step = std::max(1, blocks / cursors);
+    int line = 0, placed = 0;
+    for (int b = 0; b < blocks; ++b) {
+        const bool here = b % step == step - 1 && placed < cursors;
+        const bool css = placed % 2 == 1;
+        for (std::size_t i = 0; i < block.size(); ++i) {
+            std::string content = block[i];
+            if (here && i == (css ? 4u : 1u)) {
+                content = css ? "m10" : "div.cta";
+                const editor::TextPosition caret{line, static_cast<int>(content.size())};
+                result.carets.items.push_back({caret, caret});
+                result.expected.push_back(css ? "margin: 10px;" : "<div class=\"cta\"></div>");
+                ++placed;
+            }
+            result.text += content + "\n";
+            ++line;
+        }
+    }
+    return result;
+}
+
+void measureExpansion(Report &report, const Sizes &sizes, const std::string &name, const std::string &language,
+                      const EmmetCase &scenario)
+{
+    editor::Document document(scenario.text);
+    document.setLanguage(language);
+    const bool expands = !scenario.expected.empty() && !scenario.expected.front().empty();
+    report.row(name, sizes.repetitions, measureEach(sizes.warmup, sizes.repetitions, [&] {
+        document.setSelections(scenario.carets);
+        const auto start = Clock::now();
+        const bool expanded = document.expandAbbreviation(language, "  ");
+        const double ms = elapsedMs(start);
+        require(expanded == expands, "resultado de la expansión");
+        require(document.selections().items.size() == scenario.carets.items.size(), "número de selecciones");
+        if (expanded) {
+            for (std::size_t i = 0; i < scenario.expected.size(); ++i)
+                require(document.buffer().line(document.selections().items[i].cursor.line) == scenario.expected[i],
+                        "contenido expandido");
+            require(document.undo(), "deshacer la expansión");
+        }
+        require(!document.modified() && document.selections() == scenario.carets, "estado restaurado");
+        return ms;
+    }));
+}
+
+// 4. Tab: lo que tarda Emmet según el tamaño del archivo y el número de cursores.
+void emmetExpansion(Report &report, const Sizes &sizes)
+{
+    report.heading("Expansión de Emmet (Tab)", "Solo «expandAbbreviation»; el documento se prepara y se restaura fuera "
+                                               "del cronómetro.");
+    const std::string paragraph = "<p class=\"tarjeta\">Información</p>";
+    const std::string div = "<div class=\"cta\"></div>";
+    const std::pair<int, int> shapes[] = {
+        {sizes.emmetSmall, 1}, {sizes.emmetBig, 1}, {sizes.emmetBig, sizes.emmetCursors}};
+    for (const auto &[lines, cursors] : shapes) {
+        const std::string size = std::to_string(lines) + " líneas, " + std::to_string(cursors) + " cursores";
+        measureExpansion(report, sizes, "HTML `div.cta`, " + size, "html",
+                         emmetLines(lines, cursors, paragraph, "div.cta", div));
+        measureExpansion(report, sizes, "HTML en PHP `div.cta`, " + size, "php",
+                         emmetLines(lines, cursors, paragraph, "div.cta", div, "<?php $a = 1; ?>\n"));
+        measureExpansion(report, sizes, "CSS `m10`, " + size, "css",
+                         emmetLines(lines, cursors, ".cta { color: red; }", "m10", "margin: 10px;"));
+        measureExpansion(report, sizes, "HTML sin abreviatura (4 espacios), " + size, "html",
+                         emmetLines(lines, cursors, paragraph, "    ", ""));
+    }
+    EmmetCase wide;
+    for (int k = 0; k < sizes.emmetCursors; ++k) {
+        wide.text += "div.cta";
+        const editor::TextPosition caret{0, static_cast<int>(wide.text.size())};
+        wide.carets.items.push_back({caret, caret});
+        wide.text += " ";
+    }
+    std::string joined;
+    for (int k = 0; k < sizes.emmetCursors; ++k)
+        joined += div + " ";
+    wide.expected.assign(wide.carets.items.size(), joined);
+    measureExpansion(report, sizes, "HTML, varios cursores en una línea", "html", wide);
+    measureExpansion(report, sizes, "plantilla PHP mixta, varios cursores", "php",
+                     emmetTemplate(sizes.emmetBig, sizes.emmetCursors));
+}
+
+// 5. Cincuenta mil rutas de dos proyectos.
 void pathIndex(Report &report, const Sizes &sizes)
 {
     const fs::path base = fs::canonical(fs::temp_directory_path()) / ("performance-" + std::to_string(::getpid()));
@@ -331,7 +469,7 @@ void pathIndex(Report &report, const Sizes &sizes)
     fs::remove_all(base);
 }
 
-// 5. Búsqueda densa y expresiones costosas, en el hilo que llama.
+// 6. Búsqueda densa y expresiones costosas, en el hilo que llama.
 void denseSearch(Report &report, const Sizes &sizes)
 {
     editor::EditorEngine engine;
@@ -353,6 +491,29 @@ void denseSearch(Report &report, const Sizes &sizes)
     timeCount("contar palabra entera", "needle", {.wholeWords = true});
     timeCount("contar expresión sencilla", "ne+dle", {.regularExpression = true});
     timeCount("contar expresión con alternativas", "(needle|value_\\d+)", {.regularExpression = true});
+
+    timeCount("contar literal sin resultados", "zzzz", {});
+
+    // Cambiar la consulta crea otra; repetir la búsqueda reutiliza la que ya existe.
+    const auto timeQuery = [&](const std::string &name, const char *pattern, editor::Searcher::Options options,
+                               const editor::Document &target) {
+        report.row("crear la consulta " + name, sizes.repetitions, measure(sizes.warmup, sizes.repetitions, [&] {
+            const editor::Searcher search(pattern, options);
+            sink = sink + search.valid();
+        }));
+        const editor::Searcher reused(pattern, options);
+        report.row("contar en documento pequeño, " + name + " ya creada", sizes.repetitions,
+                   measure(sizes.warmup, sizes.repetitions,
+                           [&] { sink = sink + target.countMatches(reused, std::nullopt); }));
+        report.row("crear y contar en documento pequeño, " + name, sizes.repetitions,
+                   measure(sizes.warmup, sizes.repetitions, [&] {
+                       const editor::Searcher search(pattern, options);
+                       sink = sink + target.countMatches(search, std::nullopt);
+                   }));
+    };
+    const editor::Document small(makeText(50, 4));
+    timeQuery("literal", "needle", {}, small);
+    timeQuery("regex", "(needle|value_\\d+)", {.regularExpression = true}, small);
 
     {
         const editor::Searcher search("needle", {});
@@ -405,7 +566,7 @@ void denseSearch(Report &report, const Sizes &sizes)
 }
 
 #ifdef EDITOR_HAVE_C_API
-// 6. Cruce del puente: cuántas llamadas y cuántos bytes por cuadro de 60 líneas.
+// 7. Cruce del puente: cuántas llamadas y cuántos bytes por cuadro de 60 líneas.
 void bridgeCrossing(Report &report, const Sizes &sizes)
 {
     CEEngine *engine = ce_create();
@@ -487,8 +648,8 @@ int main(int argc, char **argv)
         return 1;
 
     // Con --quick solo se comprueba que todo se ejecuta; los tamaños y repeticiones son mínimos.
-    const Sizes sizes = quick ? Sizes{2000, 50, 50, 5000, 400, 500, 3, 1, 3}
-                              : Sizes{100000, 1000, 1000, 200000, 50000, 50000, 20, 10, 100};
+    const Sizes sizes = quick ? Sizes{2000, 50, 50, 5000, 400, 500, 3, 1, 3, 100, 200, 5}
+                              : Sizes{100000, 1000, 1000, 200000, 50000, 50000, 20, 10, 100, 1000, 10000, 20};
 
     utsname system{};
     uname(&system);
@@ -507,6 +668,7 @@ int main(int argc, char **argv)
     manyLinesManyCursors(report, sizes);
     manyInsertionsAndBreaks(report, sizes);
     oneHugeLine(report, sizes);
+    emmetExpansion(report, sizes);
     pathIndex(report, sizes);
     denseSearch(report, sizes);
 #ifdef EDITOR_HAVE_C_API
