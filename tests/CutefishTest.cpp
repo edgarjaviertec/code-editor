@@ -593,6 +593,31 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     EXPECT_FALSE(bar->isVisible());
 }
 
+TEST_F(CutefishTest, FindBarSaysWhenASearchIsTooCostly)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText(std::string(40, 'a') + "b"));
+    canvas->setFocus();
+    driver->typeKey('f', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
+    driver->layout();
+    driver->typeText("(a+)+$");
+    auto *mode = driver->find<ui::RowComboBox>("editor:findMode");
+    ASSERT_NE(mode, nullptr);
+    mode->setCurrentIndex(4);
+    auto *status = driver->find<ui::Label>("editor:findStatus");
+    ASSERT_NE(status, nullptr);
+    const auto before = document.selections();
+    ASSERT_TRUE(driver->click("editor:findAll"));
+    EXPECT_EQ(document.selections(), before);
+    EXPECT_EQ(status->text(), "Búsqueda demasiado costosa");
+}
+
 TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)
 {
     MainWindow &window = files.newWindow();

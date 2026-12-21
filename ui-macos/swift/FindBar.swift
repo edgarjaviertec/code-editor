@@ -333,6 +333,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         switch (error as? EngineError)?.code {
         case Int32(CE_INVALID_PATTERN): message("Patrón inválido")
         case Int32(CE_CANCELLED): message("Búsqueda cancelada")
+        case Int32(CE_LIMIT_EXCEEDED): message("Búsqueda demasiado costosa")
         default: message("No se pudo completar la búsqueda")
         }
     }

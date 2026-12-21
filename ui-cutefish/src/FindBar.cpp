@@ -455,6 +455,9 @@ void FindBar::finishCount(const editor::CountResult &result)
     case Status::Cancelled:
         setStatus("Búsqueda cancelada");
         break;
+    case Status::LimitExceeded:
+        setStatus("Búsqueda demasiado costosa");
+        break;
     default:
         setStatus("No se pudo completar la búsqueda");
     }
@@ -474,7 +477,7 @@ void FindBar::run(bool backwards, bool all)
         return;
     }
     try {
-        const editor::Searcher query(m_query->text(), options());
+        const editor::Searcher query(m_query->text(), options(), {}, editor::Searcher::kInteractiveBudget);
         const bool found = query.valid()
             && (all ? document->selectAllMatches(query, scope()) > 0 : document->findNext(query, backwards, scope()));
         updateCount();
@@ -485,6 +488,8 @@ void FindBar::run(bool backwards, bool all)
         }
     } catch (const editor::SearchCancelled &) {
         setStatus("Búsqueda cancelada");
+    } catch (const editor::SearchLimitExceeded &) {
+        setStatus("Búsqueda demasiado costosa");
     } catch (...) {
         setStatus("No se pudo completar la búsqueda");
     }
@@ -504,7 +509,7 @@ void FindBar::replace(bool all)
         return;
     }
     try {
-        const editor::Searcher query(m_query->text(), options());
+        const editor::Searcher query(m_query->text(), options(), {}, editor::Searcher::kInteractiveBudget);
         if (!query.valid()) {
             setStatus("Patrón inválido");
             return;
@@ -524,6 +529,8 @@ void FindBar::replace(bool all)
         }
     } catch (const editor::SearchCancelled &) {
         setStatus("Búsqueda cancelada");
+    } catch (const editor::SearchLimitExceeded &) {
+        setStatus("Búsqueda demasiado costosa");
     } catch (...) {
         setStatus("No se pudo completar el reemplazo");
     }
