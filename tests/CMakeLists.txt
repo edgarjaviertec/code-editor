@@ -24,6 +24,10 @@ endif()
 include(GoogleTest)
 gtest_discover_tests(editor_tests)
 
+add_executable(count_allocation_test CountAllocationTest.cpp)
+target_link_libraries(count_allocation_test PRIVATE editor_core GTest::gtest_main)
+gtest_discover_tests(count_allocation_test)
+
 add_test(NAME VersionTest
     COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
