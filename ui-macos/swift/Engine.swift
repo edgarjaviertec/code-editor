@@ -24,6 +24,22 @@ final class FileJob {
     }
 }
 
+/// Un conteo de coincidencias en segundo plano. perform() y cancel() sirven desde cualquier hilo.
+final class CountJob {
+    fileprivate let handle: OpaquePointer
+
+    fileprivate init(_ handle: OpaquePointer) {
+        self.handle = handle
+    }
+
+    deinit {
+        ce_count_job_destroy(handle)
+    }
+
+    func perform() { ce_perform_count_job(handle) }
+    func cancel() { ce_cancel_count_job(handle) }
+}
+
 /// Línea desde cero y columna en bytes UTF-8.
 struct TextPosition: Equatable, Comparable {
     var line: Int
@@ -457,6 +473,28 @@ final class Engine {
             return ce_count_matches(handle, document, bytes, flags, nil, &count)
         }
         try check(result)
+        return count
+    }
+
+    /// Primer paso del conteo en segundo plano: copia lo necesario y cancela el conteo anterior del documento.
+    func prepareCount(_ pattern: String, flags: UInt32, scope: TextSelection?, in document: UInt64) throws -> CountJob {
+        var job: OpaquePointer?
+        let result = Array(pattern.utf8).withUnsafeBufferPointer { buffer -> Int32 in
+            let bytes = CEBytes(data: buffer.baseAddress, size: buffer.count)
+            if let scope = scope {
+                var range = CERange(start: scope.start.c, end: scope.end.c)
+                return ce_prepare_count(handle, document, bytes, flags, &range, &job)
+            }
+            return ce_prepare_count(handle, document, bytes, flags, nil, &job)
+        }
+        try check(result)
+        return CountJob(job!)
+    }
+
+    /// Último paso: da el total, o CE_CANCELLED si se canceló o el texto cambió desde que se preparó.
+    func finish(_ job: CountJob) throws -> Int {
+        var count = 0
+        try check(ce_finish_count_job(handle, job.handle, &count))
         return count
     }
 

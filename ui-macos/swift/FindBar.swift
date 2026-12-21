@@ -165,6 +165,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         return image
     }()
 
+    deinit { countJob?.cancel() }
+
     required init?(coder: NSCoder) { fatalError("La barra se crea solo desde código") }
 
     private func button(_ title: String, label: String, action: Selector) -> NSButton {
@@ -196,6 +198,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     func findAll() { run(backwards: false, all: true) }
 
     func close(restoreFocus: Bool) {
+        cancelCount()
         isHidden = true
         superview?.needsLayout = true
         originalScope = nil
@@ -244,7 +247,18 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         scope != nil && (try? engine.revision(of: document)) != scopeRevision
     }
 
+    /// Conteo en segundo plano. Cada petición invalida la anterior; solo la última puede publicar su resultado.
+    private var countJob: CountJob?
+    private var countToken = 0
+
+    private func cancelCount() {
+        countJob?.cancel()
+        countJob = nil
+        countToken += 1
+    }
+
     private func updateCount() {
+        cancelCount()
         guard !query.stringValue.isEmpty else {
             message("")
             return
@@ -253,10 +267,33 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             message("El documento cambió. Vuelve a abrir la búsqueda.")
             return
         }
+        let job: CountJob
         do {
-            show(count: try engine.count(query.stringValue, flags: flags, scope: scope, in: document))
+            job = try engine.prepareCount(query.stringValue, flags: flags, scope: scope, in: document)
         } catch {
             show(error)
+            return
+        }
+        countJob = job
+        let token = countToken
+        let engine = self.engine
+        DispatchQueue.global(qos: .userInitiated).async {
+            job.perform()
+            DispatchQueue.main.async { [weak self] in
+                // Si hubo otra petición o la barra se cerró, este resultado ya no sirve.
+                guard let self = self, token == self.countToken else { return }
+                self.countJob = nil
+                do {
+                    self.show(count: try engine.finish(job))
+                } catch {
+                    if (error as? EngineError)?.code == Int32(CE_CANCELLED) {
+                        // El texto cambió mientras se contaba: se cuenta de nuevo sobre el texto visible.
+                        self.updateCount()
+                    } else {
+                        self.show(error)
+                    }
+                }
+            }
         }
     }
 
