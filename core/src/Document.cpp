@@ -636,10 +636,18 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
             continue;
         const std::string &line = m_buffer.line(range.start.line);
         const auto prefix = std::string_view(line).substr(0, range.start.column);
-        // Sin nada que expandir en ninguno de los dos lenguajes no hace falta averiguar cuál es.
-        if (range.start == range.end && emmet::abbreviationLength(prefix, "html") == 0
-            && emmet::abbreviationLength(prefix, "css") == 0)
-            continue;
+        // En CSS puro solo cuenta CSS, y su longitud se calcula una vez. En HTML y PHP el lenguaje depende del
+        // punto, así que sin nada que expandir en ninguno de los dos no hace falta averiguar cuál es.
+        std::size_t cssLength = 0;
+        if (range.start == range.end) {
+            if (language == "css") {
+                cssLength = emmet::abbreviationLength(prefix, "css");
+                if (cssLength == 0)
+                    continue;
+            } else if (emmet::abbreviationLength(prefix, "html") == 0 && emmet::abbreviationLength(prefix, "css") == 0) {
+                continue;
+            }
+        }
         // El lenguaje depende del punto: dentro de `<?php`, `<script>` o `<style>` cambia o no hay.
         std::string_view where = "css";
         if (language != "css") {
@@ -651,7 +659,7 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
         }
         std::string abbreviation;
         if (range.start == range.end) {
-            const auto length = emmet::abbreviationLength(prefix, where);
+            const auto length = language == "css" ? cssLength : emmet::abbreviationLength(prefix, where);
             if (length == 0)
                 continue;
             range.start.column -= static_cast<int>(length);
