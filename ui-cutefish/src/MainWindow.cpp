@@ -487,7 +487,7 @@ void MainWindow::showAbout()
         m_about->setName(EDITOR_DISPLAY_NAME);
         // Los mismos párrafos que el «Acerca de» del Mac, separados por una línea en blanco.
         m_about->setDescription(std::string("Versión ") + editor::version::display()
-                                + "\n\nEditor de código con un motor común en C++ para macOS y Devuan."
+                                + "\n\nEditor de código con un motor común en C++ para macOS y Cutefish."
                                 "\n\nCopyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE)."
                                 "\n\nLos avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.");
         // El icono se busca por nombre en el tema: existe cuando la aplicación está instalada.

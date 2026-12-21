@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         paragraphs.alignment = .center
         paragraphs.paragraphSpacing = 6
         let credits = NSAttributedString(
-            string: "Editor de código con un motor común en C++ para macOS y Devuan.\n"
+            string: "Editor de código con un motor común en C++ para macOS y Cutefish.\n"
                 + "Copyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE).\n"
                 + "Los avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor,
