@@ -1,8 +1,10 @@
 #pragma once
 
 #include "editor/FileIO.hpp"
+#include "editor/Searcher.hpp"
 #include "editor/TabModel.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -37,6 +39,31 @@ struct FileResult {
     std::error_code error;
 };
 
+/// Un conteo para hacer fuera del hilo del motor: lleva todo lo que necesita.
+struct CountRequest {
+    DocumentId id = 0;
+    std::uint64_t revision = 0;
+    /// Distingue dos peticiones sobre el mismo texto.
+    std::uint64_t number = 0;
+    std::string pattern;
+    Searcher::Options options;
+    std::optional<TextRange> scope;
+    /// Copia del texto que ya no cambia; nula si el documento no existe.
+    std::shared_ptr<const TextBuffer> text;
+    /// Ponerlo a true, desde cualquier hilo, abandona el conteo.
+    std::shared_ptr<std::atomic_bool> cancelled;
+};
+
+struct CountResult {
+    enum class Status { Done, InvalidPattern, Cancelled, Failed };
+    DocumentId id = 0;
+    std::uint64_t revision = 0;
+    std::uint64_t number = 0;
+    Status status = Status::Failed;
+    /// Solo vale con «Done».
+    std::size_t count = 0;
+};
+
 class EditorEngine {
 public:
     EditorEngine();
@@ -68,6 +95,13 @@ public:
     static FileResult perform(const FileRequest &request);
     /// El documento abierto o guardado; 0 y «ec» si falló.
     DocumentId finish(FileResult result, std::error_code &ec);
+    /// Conteo en tres fases, como la E/S. Preparar cancela el conteo anterior del mismo documento.
+    CountRequest prepareCount(DocumentId id, std::string_view pattern, Searcher::Options options,
+                              std::optional<TextRange> scope);
+    /// En cualquier hilo.
+    static CountResult perform(const CountRequest &request);
+    /// false si el resultado ya no sirve: hay otra petición, el texto cambió o el documento se cerró.
+    bool accepts(const CountResult &result) const;
     /// Devuelve false si no existe, o si tiene cambios y no se pide descartarlos.
     bool close(DocumentId id, bool discard);
     bool contains(DocumentId id, int line) const;
@@ -78,6 +112,15 @@ private:
     bool reread(DocumentId id, std::string_view encoding, bool discardChanges, std::error_code &ec);
     std::unordered_map<DocumentId, std::unique_ptr<Document>> m_documents;
     DocumentId m_lastId = 0;
+    struct Counting {
+        std::uint64_t number = 0;
+        std::uint64_t revision = 0;
+        /// Se reutiliza mientras algún trabajo la conserve; sin trabajos no ocupa memoria.
+        std::weak_ptr<const TextBuffer> text;
+        std::shared_ptr<std::atomic_bool> cancelled;
+    };
+    std::unordered_map<DocumentId, Counting> m_counts;
+    std::uint64_t m_lastCount = 0;
     TabModel m_tabs;
 };
 

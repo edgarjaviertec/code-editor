@@ -37,6 +37,7 @@
 #include <functional>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -470,6 +471,54 @@ void pathIndex(Report &report, const Sizes &sizes)
     fs::remove_all(base);
 }
 
+// El conteo en segundo plano: lo que cuesta en el hilo del motor, cuánto tarda en abandonarse y su copia.
+void backgroundCount(Report &report, const Sizes &sizes)
+{
+    editor::EditorEngine engine;
+    const editor::DocumentId id = engine.newDocument(makeText(sizes.bigLines, 4));
+    const std::string goal = std::to_string(sizes.bigLines) + " líneas con 4 coincidencias cada una.";
+    report.heading("Conteo en segundo plano", goal.c_str());
+    const auto prepare = [&] { return engine.prepareCount(id, "needle", {}, std::nullopt); };
+
+    report.row("preparar copiando el texto", sizes.repetitions, measureEach(sizes.warmup, sizes.repetitions, [&] {
+        const auto start = Clock::now();
+        const auto request = prepare();
+        return elapsedMs(start);
+    }));
+    // La memoria del proceso no lo refleja (reutiliza huecos ya liberados): se calcula el mínimo que ocupa.
+    const auto held = prepare();
+    const double copyMiB = static_cast<double>(held.text->byteSize()
+                                               + static_cast<std::size_t>(held.text->lineCount()) * sizeof(std::string))
+        / (1024.0 * 1024.0);
+    char note[96];
+    std::snprintf(note, sizeof note, "la copia ocupa al menos %.1f MiB", copyMiB);
+    report.row("preparar reutilizando la copia", sizes.repetitions, measure(sizes.warmup, sizes.repetitions, [&] {
+        sink = sink + prepare().number;
+    }), note);
+    report.row("preparar y contar entero", sizes.repetitions / 5 + 1, measure(1, sizes.repetitions / 5 + 1, [&] {
+        const auto result = editor::EditorEngine::perform(prepare());
+        require(result.status == editor::CountResult::Status::Done
+                    && result.count == static_cast<std::size_t>(sizes.bigLines) * 4,
+                "conteo completo");
+    }));
+    report.row("cancelar en marcha y esperar al hilo", sizes.repetitions / 5 + 1,
+               measureEach(1, sizes.repetitions / 5 + 1, [&] {
+                   const auto request = prepare();
+                   std::atomic_bool started{false};
+                   std::thread worker([&] {
+                       started = true;
+                       sink = sink + editor::EditorEngine::perform(request).count;
+                   });
+                   while (!started) {
+                   }
+                   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                   const auto start = Clock::now();
+                   request.cancelled->store(true);
+                   worker.join();
+                   return elapsedMs(start);
+               }));
+}
+
 // 6. Búsqueda densa y expresiones costosas, en el hilo que llama.
 void denseSearch(Report &report, const Sizes &sizes)
 {
@@ -690,6 +739,7 @@ int main(int argc, char **argv)
     emmetExpansion(report, sizes);
     pathIndex(report, sizes);
     denseSearch(report, sizes);
+    backgroundCount(report, sizes);
 #ifdef EDITOR_HAVE_C_API
     bridgeCrossing(report, sizes);
 #endif

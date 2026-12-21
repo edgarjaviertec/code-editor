@@ -222,9 +222,67 @@ bool EditorEngine::close(DocumentId id, bool discard)
     const Document *found = document(id);
     if (!found || (found->modified() && !discard))
         return false;
+    if (const auto counting = m_counts.find(id); counting != m_counts.end()) {
+        counting->second.cancelled->store(true);
+        m_counts.erase(counting);
+    }
     m_tabs.remove(id);
     m_documents.erase(id);
     return true;
+}
+
+CountRequest EditorEngine::prepareCount(DocumentId id, std::string_view pattern, Searcher::Options options,
+                                        std::optional<TextRange> scope)
+{
+    CountRequest request;
+    const Document *target = document(id);
+    if (!target)
+        return request;
+    Counting &counting = m_counts[id];
+    if (counting.cancelled)
+        counting.cancelled->store(true);
+    auto text = counting.revision == target->revision() ? counting.text.lock() : nullptr;
+    if (!text) {
+        text = std::make_shared<const TextBuffer>(target->buffer());
+        counting.text = text;
+        counting.revision = target->revision();
+    }
+    counting.number = ++m_lastCount;
+    counting.cancelled = std::make_shared<std::atomic_bool>(false);
+    request = {id, counting.revision, counting.number, std::string(pattern), options, scope, std::move(text),
+               counting.cancelled};
+    return request;
+}
+
+CountResult EditorEngine::perform(const CountRequest &request)
+{
+    CountResult result{request.id, request.revision, request.number, CountResult::Status::Failed, 0};
+    if (!request.text || !request.cancelled)
+        return result;
+    try {
+        const Searcher query(request.pattern, request.options,
+                             [&request] { return request.cancelled->load(); });
+        query.checkCancelled();
+        if (!query.valid()) {
+            result.status = CountResult::Status::InvalidPattern;
+            return result;
+        }
+        result.count = query.count(*request.text, request.scope);
+        result.status = CountResult::Status::Done;
+    } catch (const SearchCancelled &) {
+        result.status = CountResult::Status::Cancelled;
+    } catch (const std::exception &) {
+        result.status = CountResult::Status::Failed;
+    }
+    return result;
+}
+
+bool EditorEngine::accepts(const CountResult &result) const
+{
+    const Document *target = document(result.id);
+    const auto found = m_counts.find(result.id);
+    return target && found != m_counts.end() && found->second.number == result.number
+        && target->revision() == result.revision;
 }
 
 bool EditorEngine::contains(DocumentId id, int line) const

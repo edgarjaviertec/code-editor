@@ -86,6 +86,19 @@ int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, C
 /* Cuenta las coincidencias sin mover las selecciones. range puede ser NULL. */
 int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *range, size_t *count);
+/* El mismo conteo en tres pasos, para no bloquear la interfaz: preparar y terminar en el hilo del motor,
+   ejecutar en cualquiera. Preparar cancela el conteo anterior del mismo documento. Cada trabajo se destruye
+   siempre, se termine o no, y nunca mientras otro hilo lo ejecuta o lo cancela. */
+typedef struct CECountJob CECountJob;
+int ce_prepare_count(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, const CERange *range,
+                     CECountJob **out);
+int ce_perform_count_job(CECountJob *job);
+/* Sirve desde cualquier hilo, también con el trabajo en marcha y más de una vez. */
+void ce_cancel_count_job(CECountJob *job);
+/* Los mismos códigos que ce_count_matches. CE_CANCELLED si se canceló o el resultado ya no corresponde
+   al texto ni a la última petición; entonces «count» queda en 0. */
+int ce_finish_count_job(const CEEngine *engine, const CECountJob *job, size_t *count);
+void ce_count_job_destroy(CECountJob *job);
 enum {
     CE_SYNTAX_KEYWORD = 1, CE_SYNTAX_TYPE, CE_SYNTAX_CONSTANT, CE_SYNTAX_STRING, CE_SYNTAX_ESCAPE,
     CE_SYNTAX_NUMBER, CE_SYNTAX_COMMENT, CE_SYNTAX_PREPROCESSOR, CE_SYNTAX_FUNCTION

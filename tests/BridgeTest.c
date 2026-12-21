@@ -376,6 +376,23 @@ int main(void)
         CHECK(ce_count_matches(engine, doc, bytes("pple", 4), CE_FIND_WORD_START, NULL, &count) == CE_OK && count == 0);
         CHECK(ce_count_matches(engine, doc, bytes("pple", 4), CE_FIND_WORD_END, NULL, &count) == CE_OK && count == 3);
         CHECK(ce_count_matches(engine, doc, bytes("(", 1), CE_FIND_REGEX, NULL, &count) == CE_INVALID_PATTERN);
+
+        /* El conteo por pasos da lo mismo que el directo. */
+        CECountJob *first = NULL, *second = NULL;
+        CHECK(ce_prepare_count(engine, doc, bytes("apple", 5), 0, &scope, &first) == CE_OK);
+        CHECK(ce_finish_count_job(engine, first, &count) == CE_INVALID_ARGUMENT);
+        CHECK(ce_perform_count_job(first) == CE_OK && ce_perform_count_job(first) == CE_INVALID_ARGUMENT);
+        CHECK(ce_finish_count_job(engine, first, &count) == CE_OK && count == 1);
+        CHECK(ce_prepare_count(engine, doc, bytes("apple", 5), 0, NULL, &second) == CE_OK);
+        CHECK(ce_finish_count_job(engine, first, &count) == CE_CANCELLED && count == 0);
+        ce_cancel_count_job(second);
+        ce_cancel_count_job(second);
+        CHECK(ce_perform_count_job(second) == CE_OK);
+        CHECK(ce_finish_count_job(engine, second, &count) == CE_CANCELLED && count == 0);
+        ce_count_job_destroy(first);
+        ce_count_job_destroy(second);
+        ce_count_job_destroy(NULL);
+        CHECK(ce_prepare_count(engine, 999999, bytes("a", 1), 0, NULL, &first) == CE_NOT_FOUND);
         CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), 0, &scope, &count) == CE_OK && count == 1);
         CHECK(ce_find_in_range(engine, doc, bytes("apple", 5), CE_FIND_ALL, &scope, &count) == CE_OK && count == 1);
         CHECK(ce_selections(engine, doc, matches, 1, &selected, &primary) == CE_OK);

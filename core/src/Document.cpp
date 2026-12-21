@@ -394,10 +394,7 @@ TextRange Document::primaryRange() const
 
 TextRange Document::searchScope(std::optional<TextRange> scope) const
 {
-    if (scope)
-        return rangeOf({m_buffer.clamp(scope->end), m_buffer.clamp(scope->start)});
-    const int last = m_buffer.lineCount() - 1;
-    return {{0, 0}, {last, static_cast<int>(m_buffer.line(last).size())}};
+    return Searcher::bounds(m_buffer, scope);
 }
 
 bool Document::findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope)
@@ -518,16 +515,7 @@ std::size_t Document::replaceMatches(const Searcher &query, std::string_view tex
 
 std::size_t Document::countMatches(const Searcher &query, std::optional<TextRange> scope) const
 {
-    if (!query.valid())
-        return 0;
-    const auto bounds = searchScope(scope);
-    std::size_t count = 0;
-    for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
-        count += query.countInLine(m_buffer.line(line), line,
-            line == bounds.start.line ? bounds.start.column : 0,
-            line == bounds.end.line ? bounds.end.column : -1);
-    }
-    return count;
+    return query.count(m_buffer, scope);
 }
 
 bool Document::insertNewline(bool autoIndent)

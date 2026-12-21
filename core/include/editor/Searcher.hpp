@@ -36,6 +36,10 @@ public:
     /// Cuántas devolvería «matchesInLine», sin construir la lista.
     std::size_t countInLine(const std::string &text, int line, int from = 0, int to = -1) const;
     void checkCancelled() const;
+    /// El tramo que se recorre: «scope» ajustado al texto y en orden o, sin él, todo.
+    static TextRange bounds(const TextBuffer &buffer, std::optional<TextRange> scope);
+    /// Coincidencias en ese tramo. 0 si el patrón no vale.
+    std::size_t count(const TextBuffer &buffer, std::optional<TextRange> scope) const;
 
     static std::optional<TextRange> wordAt(const TextBuffer &buffer, TextPosition cursor);
     /// Busca un literal no vacío de una sola línea, como máximo una vuelta.

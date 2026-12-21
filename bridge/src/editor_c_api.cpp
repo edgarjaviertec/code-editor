@@ -49,6 +49,12 @@ struct CEIndex {
     std::vector<editor::FileHit> hits;
 };
 
+struct CECountJob {
+    editor::CountRequest request;
+    editor::CountResult result;
+    bool performed = false;
+};
+
 struct CEFileJob {
     editor::FileRequest request;
     editor::FileResult result;
@@ -70,6 +76,17 @@ int edit(CEEngine *engine, CEDocument id, Command command)
     } catch (...) {
         return CE_FAILURE;
     }
+}
+
+editor::Searcher::Options countOptions(uint32_t flags)
+{
+    return {
+        .caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0,
+        .wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0,
+        .regularExpression = (flags & CE_FIND_REGEX) != 0,
+        .wordStart = (flags & CE_FIND_WORD_START) != 0,
+        .wordEnd = (flags & CE_FIND_WORD_END) != 0,
+    };
 }
 
 bool readPath(CEBytes bytes, std::string &path)
@@ -745,13 +762,7 @@ int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint3
         const std::string_view pattern = query.size == 0
             ? std::string_view()
             : std::string_view(reinterpret_cast<const char *>(query.data), query.size);
-        const editor::Searcher search(pattern, {
-            .caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0,
-            .wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0,
-            .regularExpression = (flags & CE_FIND_REGEX) != 0,
-            .wordStart = (flags & CE_FIND_WORD_START) != 0,
-            .wordEnd = (flags & CE_FIND_WORD_END) != 0,
-        });
+        const editor::Searcher search(pattern, countOptions(flags));
         if (!search.valid())
             return CE_INVALID_PATTERN;
         std::optional<editor::TextRange> scope;
@@ -762,6 +773,73 @@ int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint3
     } catch (...) {
         return CE_FAILURE;
     }
+}
+
+int ce_prepare_count(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, const CERange *range,
+                     CECountJob **out)
+{
+    if (!engine || !out || (!query.data && query.size))
+        return CE_INVALID_ARGUMENT;
+    try {
+        if (!engine->engine.document(id))
+            return CE_NOT_FOUND;
+        const std::string_view pattern = query.size == 0
+            ? std::string_view()
+            : std::string_view(reinterpret_cast<const char *>(query.data), query.size);
+        std::optional<editor::TextRange> scope;
+        if (range)
+            scope = editor::TextRange{{range->start.line, range->start.column}, {range->end.line, range->end.column}};
+        *out = new CECountJob{engine->engine.prepareCount(id, pattern, countOptions(flags), scope), {}, false};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_perform_count_job(CECountJob *job)
+{
+    if (!job || job->performed)
+        return CE_INVALID_ARGUMENT;
+    try {
+        job->result = editor::EditorEngine::perform(job->request);
+        job->performed = true;
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_cancel_count_job(CECountJob *job)
+{
+    if (job && job->request.cancelled)
+        job->request.cancelled->store(true);
+}
+
+int ce_finish_count_job(const CEEngine *engine, const CECountJob *job, size_t *count)
+{
+    if (!engine || !job || !count || !job->performed)
+        return CE_INVALID_ARGUMENT;
+    *count = 0;
+    using Status = editor::CountResult::Status;
+    if (job->request.cancelled->load() || !engine->engine.accepts(job->result))
+        return CE_CANCELLED;
+    switch (job->result.status) {
+    case Status::Done:
+        *count = job->result.count;
+        return CE_OK;
+    case Status::InvalidPattern:
+        return CE_INVALID_PATTERN;
+    case Status::Cancelled:
+        return CE_CANCELLED;
+    case Status::Failed:
+        break;
+    }
+    return CE_FAILURE;
+}
+
+void ce_count_job_destroy(CECountJob *job)
+{
+    delete job;
 }
 
 int ce_spans(CEEngine *engine, CEDocument id, int line, CESpan *out, size_t capacity, size_t *count)

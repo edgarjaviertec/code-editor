@@ -125,6 +125,30 @@ std::size_t Searcher::scanLine(const std::string &text, int line, int from, int 
     return count;
 }
 
+TextRange Searcher::bounds(const TextBuffer &buffer, std::optional<TextRange> scope)
+{
+    if (scope) {
+        const auto start = buffer.clamp(scope->start);
+        const auto end = buffer.clamp(scope->end);
+        return earlier(end, start) ? TextRange{end, start} : TextRange{start, end};
+    }
+    const int last = buffer.lineCount() - 1;
+    return {{0, 0}, {last, static_cast<int>(buffer.line(last).size())}};
+}
+
+std::size_t Searcher::count(const TextBuffer &buffer, std::optional<TextRange> scope) const
+{
+    if (!m_valid)
+        return 0;
+    const auto range = bounds(buffer, scope);
+    std::size_t total = 0;
+    for (int line = range.start.line; line <= range.end.line; ++line) {
+        total += countInLine(buffer.line(line), line, line == range.start.line ? range.start.column : 0,
+                             line == range.end.line ? range.end.column : -1);
+    }
+    return total;
+}
+
 std::optional<TextRange> Searcher::wordAt(const TextBuffer &buffer, TextPosition cursor)
 {
     // Se usa una instancia por hilo porque PCRE2 reutiliza los datos de coincidencia.
