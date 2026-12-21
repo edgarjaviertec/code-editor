@@ -142,6 +142,7 @@ struct Sizes {
     int bigLines, cursors, insertions, longLine, files, searchLines, pathologicalLines;
     int warmup, repetitions;
     int emmetSmall, emmetBig, emmetCursors;
+    int costlyLines;
 };
 
 editor::Selections caretsEvery(int lines, int count, int column)
@@ -563,6 +564,24 @@ void denseSearch(Report &report, const Sizes &sizes)
         report.row("la misma búsqueda con cancelación pedida a los 5 ms", 1, summarize({elapsedMs(start)}),
                    "la señal se comprueba entre líneas, no dentro de una: " + outcome);
     }
+
+    // Líneas costosas que quedan por debajo del límite de PCRE2: el tiempo se acumula línea a línea.
+    for (const int letters : {18, 22}) {
+        std::string lines;
+        for (int i = 0; i < sizes.costlyLines; ++i)
+            lines += std::string(static_cast<std::size_t>(letters), 'a') + "b\n";
+        const editor::Document costly(lines);
+        const editor::Searcher search("(a+)+$", {.regularExpression = true});
+        std::string outcome = "terminó sin error";
+        const auto start = Clock::now();
+        try {
+            costly.countMatches(search, std::nullopt);
+        } catch (const std::exception &error) {
+            outcome = describe(error, false);
+        }
+        report.row(std::to_string(sizes.costlyLines) + " líneas costosas de " + std::to_string(letters) + " «a»", 1,
+                   summarize({elapsedMs(start)}), outcome);
+    }
 }
 
 #ifdef EDITOR_HAVE_C_API
@@ -648,8 +667,8 @@ int main(int argc, char **argv)
         return 1;
 
     // Con --quick solo se comprueba que todo se ejecuta; los tamaños y repeticiones son mínimos.
-    const Sizes sizes = quick ? Sizes{2000, 50, 50, 5000, 400, 500, 3, 1, 3, 100, 200, 5}
-                              : Sizes{100000, 1000, 1000, 200000, 50000, 50000, 20, 10, 100, 1000, 10000, 20};
+    const Sizes sizes = quick ? Sizes{2000, 50, 50, 5000, 400, 500, 3, 1, 3, 100, 200, 5, 2}
+                              : Sizes{100000, 1000, 1000, 200000, 50000, 50000, 20, 10, 100, 1000, 10000, 20, 100};
 
     utsname system{};
     uname(&system);

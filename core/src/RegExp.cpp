@@ -34,6 +34,8 @@ RegExp::RegExp(std::string_view pattern, bool caseSensitive) : m_code(std::make_
     if (error == PCRE2_ERROR_HEAP_FAILED || error == PCRE2_ERROR_NOMEMORY)
         throw std::bad_alloc();
     if (m_code->expression) {
+        // Es opcional: sin soporte de JIT en la biblioteca o el sistema, PCRE2 sigue interpretando.
+        (void)pcre2_jit_compile(m_code->expression, PCRE2_JIT_COMPLETE);
         m_code->match = pcre2_match_data_create_from_pattern(m_code->expression, nullptr);
         if (!m_code->match)
             throw std::bad_alloc();
@@ -53,7 +55,10 @@ std::optional<std::pair<std::size_t, std::size_t>> RegExp::find(std::string_view
         return std::nullopt;
     const auto *subject = reinterpret_cast<PCRE2_SPTR>(text.empty() ? "" : text.data());
     const uint32_t flags = PCRE2_NO_UTF_CHECK | (nonEmpty ? PCRE2_NOTEMPTY : 0);
-    const int result = pcre2_match(m_code->expression, subject, text.size(), from, flags, m_code->match, nullptr);
+    int result = pcre2_match(m_code->expression, subject, text.size(), from, flags, m_code->match, nullptr);
+    // La pila de JIT es pequeña: patrones válidos como «(a|b)*c» la agotan en líneas largas.
+    if (result == PCRE2_ERROR_JIT_STACKLIMIT)
+        result = pcre2_match(m_code->expression, subject, text.size(), from, flags | PCRE2_NO_JIT, m_code->match, nullptr);
     if (result == PCRE2_ERROR_NOMATCH)
         return std::nullopt;
     if (result == PCRE2_ERROR_NOMEMORY)

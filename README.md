@@ -14,7 +14,8 @@ provisional.
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2
-de 8 bits. Si PCRE2 está en un prefijo propio, indícalo en la variable de entorno
+de 8 bits. Si compilas PCRE2 tú mismo, añade `--enable-jit`: sin él las búsquedas funcionan,
+pero más despacio. Si PCRE2 está en un prefijo propio, indícalo en la variable de entorno
 `CMAKE_PREFIX_PATH` para que también lo encuentren las compilaciones de prueba. Si no hay
 GoogleTest instalado, la primera configuración lo descarga (necesita Git y red).
 

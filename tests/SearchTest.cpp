@@ -124,6 +124,23 @@ TEST(SearchTest, CountingAgreesWithTheListedRanges)
     }
 }
 
+TEST(SearchTest, LongLinesDoNotDependOnTheJitStack)
+{
+    Document document(std::string(200000, 'a') + "c");
+    EXPECT_EQ(document.countMatches(Searcher("(a|b)*c", {.regularExpression = true}), std::nullopt), 1u);
+}
+
+TEST(SearchTest, ReplaceAllChangesNothingWhenALineExceedsTheLimit)
+{
+    const std::string costly = std::string(40, 'a') + "b";
+    Document document("aaa\n" + costly);
+    const Searcher query("(a+)+$", {.regularExpression = true});
+    EXPECT_THROW(document.replaceMatches(query, "x", true, std::nullopt), std::runtime_error);
+    EXPECT_EQ(document.buffer().line(0), "aaa");
+    EXPECT_EQ(document.buffer().line(1), costly);
+    EXPECT_FALSE(document.modified());
+}
+
 TEST(SearchTest, CancellationPreservesSelections)
 {
     Document document("apple apple");
