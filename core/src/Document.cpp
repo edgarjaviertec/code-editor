@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -513,7 +514,13 @@ std::size_t Document::replaceMatches(const Searcher &query, std::string_view tex
     keepPrimary();
     if (!applyBatch({{current, normalized, 0}}, UndoGroup::Kind::Other))
         return 0;
-    findNext(query, false, scope);
+    // La edición ya está hecha y es una sola orden de deshacer: un fallo o una cancelación al buscar la
+    // siguiente no puede ocultarla. La selección se queda donde terminó el reemplazo.
+    try {
+        findNext(query, false, scope);
+    } catch (const SearchCancelled &) {
+    } catch (const std::runtime_error &) {
+    }
     return 1;
 }
 

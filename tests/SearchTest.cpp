@@ -232,6 +232,25 @@ TEST(SearchTest, ReplaceOneInsideTheScopeStillReplacesWithUnicode)
     EXPECT_EQ(document.buffer().line(0), "ñoño x ñoño");
 }
 
+TEST(SearchTest, ReplaceOneKeepsTheEditWhenLookingForTheNextMatchFails)
+{
+    const std::string costly = std::string(40, 'a') + "b";
+    Document document("aaa\n" + costly);
+    document.setSelections({{{{0, 3}, {0, 0}}}, 0});
+    const Searcher query("(a+)+$", {.regularExpression = true});
+    // La edición ya se hizo: se informa un reemplazo y el fallo al avanzar no la oculta.
+    std::size_t replaced = 0;
+    EXPECT_NO_THROW(replaced = document.replaceMatches(query, "x", false, std::nullopt));
+    EXPECT_EQ(replaced, 1u);
+    EXPECT_EQ(document.buffer().line(0), "x");
+    EXPECT_EQ(document.buffer().line(1), costly);
+    EXPECT_TRUE(document.modified());
+    // Una sola orden de deshacer restaura el texto.
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.buffer().line(0), "aaa");
+    EXPECT_FALSE(document.undo());
+}
+
 TEST(SearchTest, ReplaceIsLiteralAndRespectsScopeAndInvalidPatterns)
 {
     Document document("ab ab\nab");
