@@ -615,7 +615,7 @@ TEST_F(CutefishTest, FindBarSaysWhenASearchIsTooCostly)
     const auto before = document.selections();
     ASSERT_TRUE(driver->click("editor:findAll"));
     EXPECT_EQ(document.selections(), before);
-    EXPECT_EQ(status->text(), "Búsqueda demasiado costosa");
+    EXPECT_EQ(status->text(), "Expresión costosa");
 }
 
 TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)

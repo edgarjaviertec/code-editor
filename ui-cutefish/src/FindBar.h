@@ -48,7 +48,8 @@ private:
 
     editor::Searcher::Options options() const;
     std::optional<editor::TextRange> scope() const;
-    void setStatus(const std::string &text);
+    /// «detail» es la explicación que sale al pasar el ratón; vacío, ninguna.
+    void setStatus(const std::string &text, const std::string &detail = {});
     void updateCount();
     /// Invalida el conteo en marcha: su resultado ya no se publicará.
     void cancelCount();

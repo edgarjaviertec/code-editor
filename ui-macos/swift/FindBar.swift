@@ -323,9 +323,10 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         query.countText = count == 1 ? "1 coincidencia" : "\(count) coincidencias"
     }
 
-    private func message(_ text: String) {
+    private func message(_ text: String, detail: String? = nil) {
         query.countText = ""
         status.stringValue = text
+        status.toolTip = detail
         status.isHidden = text.isEmpty
     }
 
@@ -333,7 +334,9 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         switch (error as? EngineError)?.code {
         case Int32(CE_INVALID_PATTERN): message("Patrón inválido")
         case Int32(CE_CANCELLED): message("Búsqueda cancelada")
-        case Int32(CE_LIMIT_EXCEEDED): message("Búsqueda demasiado costosa")
+        case Int32(CE_LIMIT_EXCEEDED):
+            message("Expresión costosa", detail: "La expresión tarda demasiado en evaluarse. Simplifícala; "
+                    + "evita repeticiones anidadas como (a+)+.")
         default: message("No se pudo completar la búsqueda")
         }
     }

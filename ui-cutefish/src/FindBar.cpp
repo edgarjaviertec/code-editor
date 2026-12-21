@@ -290,6 +290,11 @@ void FindBar::paint(ui::Painter &painter)
     painter.fillRect({0, 0, geometry().width, 1}, ui::color(ui::ColorId::HeaderSeparator));
 }
 
+namespace {
+const char *const kCostlyDetail =
+    "La expresión tarda demasiado en evaluarse. Simplifícala; evita repeticiones anidadas como (a+)+.";
+}
+
 void FindBar::setDocument(editor::DocumentId document)
 {
     if (document != m_document) {
@@ -363,9 +368,10 @@ std::optional<editor::TextRange> FindBar::scope() const
     return m_inSelection->isChecked() ? m_scope : std::nullopt;
 }
 
-void FindBar::setStatus(const std::string &text)
+void FindBar::setStatus(const std::string &text, const std::string &detail)
 {
     m_status->setText(text);
+    m_status->setToolTip(detail);
     requestLayout();
 }
 
@@ -456,7 +462,7 @@ void FindBar::finishCount(const editor::CountResult &result)
         setStatus("Búsqueda cancelada");
         break;
     case Status::LimitExceeded:
-        setStatus("Búsqueda demasiado costosa");
+        setStatus("Expresión costosa", kCostlyDetail);
         break;
     default:
         setStatus("No se pudo completar la búsqueda");
@@ -489,7 +495,7 @@ void FindBar::run(bool backwards, bool all)
     } catch (const editor::SearchCancelled &) {
         setStatus("Búsqueda cancelada");
     } catch (const editor::SearchLimitExceeded &) {
-        setStatus("Búsqueda demasiado costosa");
+        setStatus("Expresión costosa", kCostlyDetail);
     } catch (...) {
         setStatus("No se pudo completar la búsqueda");
     }
@@ -530,7 +536,7 @@ void FindBar::replace(bool all)
     } catch (const editor::SearchCancelled &) {
         setStatus("Búsqueda cancelada");
     } catch (const editor::SearchLimitExceeded &) {
-        setStatus("Búsqueda demasiado costosa");
+        setStatus("Expresión costosa", kCostlyDetail);
     } catch (...) {
         setStatus("No se pudo completar el reemplazo");
     }
