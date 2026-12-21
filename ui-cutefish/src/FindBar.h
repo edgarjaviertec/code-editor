@@ -29,6 +29,9 @@ public:
     /// Con «replace» muestra también la fila de reemplazo.
     void open(bool replace = false);
     void findAll();
+    /// El lienzo avisa de cualquier cambio de estado. Si el texto cambió desde el último recuento, se recuenta
+    /// tras una pausa corta, para no hacerlo en cada tecla de una ráfaga.
+    void documentMayHaveChanged();
     void close();
     ~FindBar() override;
     cutefish::ui::SizeF sizeHint() const override;
@@ -72,6 +75,9 @@ private:
     std::optional<editor::TextRange> m_scope;
     std::uint64_t m_scopeRevision = 0;
     cutefish::base::Job m_countJob;
+    /// Revisión sobre la que se pidió el último recuento; 0 si no hay ninguno vigente.
+    std::uint64_t m_countedRevision = 0;
+    int m_recountTimer = -1;
     std::shared_ptr<std::atomic_bool> m_countCancel;
     /// Número de la petición vigente; 0 si no hay ninguna.
     std::uint64_t m_countNumber = 0;

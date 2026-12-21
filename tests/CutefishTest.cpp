@@ -593,6 +593,29 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     EXPECT_FALSE(bar->isVisible());
 }
 
+TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("foo foo"));
+    canvas->setFocus();
+    driver->typeKey('f', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
+    driver->layout();
+    driver->typeText("foo");
+    auto *status = driver->find<ui::Label>("editor:findStatus");
+    ASSERT_NE(status, nullptr);
+    ASSERT_TRUE(Driver::waitFor([&] { return status->text() == "2 coincidencias"; }));
+    // Se edita el texto con la barra abierta y la consulta intacta.
+    canvas->setFocus();
+    driver->typeText(" foo");
+    EXPECT_TRUE(Driver::waitFor([&] { return status->text() == "3 coincidencias"; }));
+}
+
 TEST_F(CutefishTest, ReplaceFromBarIsOneUndoStep)
 {
     MainWindow &window = files.newWindow();

@@ -1,6 +1,7 @@
 #include "FindBar.h"
 
 #include "CodeCanvas.h"
+#include "base/event_loop.h"
 #include "editor/Document.hpp"
 #include "ui/button.h"
 #include "ui/color_provider.h"
@@ -17,6 +18,7 @@
 #include "ui/theme.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <initializer_list>
@@ -330,6 +332,7 @@ void FindBar::findAll()
 void FindBar::close()
 {
     cancelCount();
+    m_countedRevision = 0;
     setVisible(false);
     m_scope.reset();
     m_canvas.setFocus();
@@ -371,8 +374,24 @@ FindBar::~FindBar()
     cancelCount();
 }
 
+void FindBar::documentMayHaveChanged()
+{
+    const auto *document = m_engine.document(m_document);
+    if (!isVisible() || !document || m_query->text().empty() || document->revision() == m_countedRevision)
+        return;
+    auto *loop = cutefish::base::EventLoop::current();
+    if (m_recountTimer >= 0)
+        loop->stopTimer(std::exchange(m_recountTimer, -1));
+    m_recountTimer = loop->startTimer(std::chrono::milliseconds(120), false, [this] {
+        m_recountTimer = -1;
+        updateCount();
+    });
+}
+
 void FindBar::cancelCount()
 {
+    if (m_recountTimer >= 0)
+        cutefish::base::EventLoop::current()->stopTimer(std::exchange(m_recountTimer, -1));
     if (m_countCancel)
         m_countCancel->store(true);
     m_countCancel.reset();
@@ -385,6 +404,7 @@ void FindBar::updateCount()
 {
     cancelCount();
     const auto *document = m_engine.document(m_document);
+    m_countedRevision = document ? document->revision() : 0;
     if (!document || m_query->text().empty()) {
         setStatus("");
         return;

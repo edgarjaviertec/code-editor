@@ -199,6 +199,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     func close(restoreFocus: Bool) {
         cancelCount()
+        countedRevision = nil
         isHidden = true
         superview?.needsLayout = true
         originalScope = nil
@@ -255,10 +256,28 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         countJob?.cancel()
         countJob = nil
         countToken += 1
+        recount?.cancel()
+        recount = nil
+    }
+
+    /// Revisión sobre la que se pidió el último recuento; nil si no hay ninguno vigente.
+    private var countedRevision: UInt64?
+    private var recount: DispatchWorkItem?
+
+    /// El canvas avisa de cualquier cambio de estado. Si el texto cambió desde el último recuento, se recuenta
+    /// tras una pausa corta, para no hacerlo en cada tecla de una ráfaga.
+    func documentMayHaveChanged() {
+        guard !isHidden, !query.stringValue.isEmpty,
+              let revision = try? engine.revision(of: document), revision != countedRevision else { return }
+        recount?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateCount() }
+        recount = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 
     private func updateCount() {
         cancelCount()
+        countedRevision = try? engine.revision(of: document)
         guard !query.stringValue.isEmpty else {
             message("")
             return

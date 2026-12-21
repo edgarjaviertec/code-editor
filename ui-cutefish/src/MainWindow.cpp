@@ -302,7 +302,10 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_status = editing->addChild<StatusBar>();
     m_status->setLayoutHints({.fillWidth = true});
     m_status->onZoomClicked = [this] { m_canvas->resetZoom(); };
-    m_canvas->onStateChanged = [this] { updateStatus(); };
+    m_canvas->onStateChanged = [this] {
+        updateStatus();
+        m_findBar->documentMayHaveChanged();
+    };
     m_status->onIndentationClicked = [this](ui::PointF position) {
         m_indentationMenu = std::make_unique<ui::Menu>();
         fillIndentationMenu(*m_indentationMenu);

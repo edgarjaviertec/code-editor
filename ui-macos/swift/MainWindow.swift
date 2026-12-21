@@ -265,8 +265,9 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let status = StatusBar()
         status.onZoomClicked = { [weak canvas] in canvas?.resetZoom(nil) }
         configureStatusMenus(status, id: id, canvas: canvas)
-        canvas.onStateChanged = { [weak canvas, weak status] in
+        canvas.onStateChanged = { [weak canvas, weak status, weak find] in
             if let canvas = canvas { status?.apply(canvas.statusState()) }
+            find?.documentMayHaveChanged()
         }
         status.apply(canvas.statusState())
         let split = EditorSplit(page: EditorPage(scroll: scroll, find: find, palette: palette, status: status))
