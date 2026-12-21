@@ -33,6 +33,8 @@ public:
     bool valid() const { return m_valid; }
     /// Coincidencias no vacías contenidas en el intervalo de bytes indicado.
     std::vector<TextRange> matchesInLine(const std::string &text, int line, int from = 0, int to = -1) const;
+    /// Cuántas devolvería «matchesInLine», sin construir la lista.
+    std::size_t countInLine(const std::string &text, int line, int from = 0, int to = -1) const;
     void checkCancelled() const;
 
     static std::optional<TextRange> wordAt(const TextBuffer &buffer, TextPosition cursor);
@@ -41,6 +43,9 @@ public:
                                                 TextPosition from, const Selections &occupied);
 
 private:
+    /// Recorrido común; si «matches» es nulo solo cuenta.
+    std::size_t scanLine(const std::string &text, int line, int from, int to, std::vector<TextRange> *matches) const;
+
     std::string m_pattern;
     std::optional<RegExp> m_expression;
     std::function<bool()> m_cancelled;

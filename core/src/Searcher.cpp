@@ -73,11 +73,24 @@ void Searcher::checkCancelled() const
 
 std::vector<TextRange> Searcher::matchesInLine(const std::string &text, int line, int from, int to) const
 {
-    checkCancelled();
     std::vector<TextRange> result;
+    scanLine(text, line, from, to, &result);
+    return result;
+}
+
+std::size_t Searcher::countInLine(const std::string &text, int line, int from, int to) const
+{
+    return scanLine(text, line, from, to, nullptr);
+}
+
+std::size_t Searcher::scanLine(const std::string &text, int line, int from, int to,
+                               std::vector<TextRange> *matches) const
+{
+    checkCancelled();
+    std::size_t count = 0;
     const auto limit = to < 0 ? text.size() : std::min(text.size(), static_cast<std::size_t>(to));
     if (!m_valid || from < 0 || static_cast<std::size_t>(from) >= limit)
-        return result;
+        return count;
 
     auto offset = static_cast<std::size_t>(from);
     if (offset && (static_cast<unsigned char>(text[offset]) & 0xC0) == 0x80)
@@ -100,14 +113,16 @@ std::vector<TextRange> Searcher::matchesInLine(const std::string &text, int line
         if (start >= limit)
             break;
         if (end > start && end <= limit) {
-            result.push_back({{line, static_cast<int>(start)}, {line, static_cast<int>(end)}});
+            ++count;
+            if (matches)
+                matches->push_back({{line, static_cast<int>(start)}, {line, static_cast<int>(end)}});
             offset = end;
         } else {
             // Si un resultado rebasa el alcance, aún puede haber otro más corto después.
             offset = nextBoundary(text, std::max(start, offset));
         }
     }
-    return result;
+    return count;
 }
 
 std::optional<TextRange> Searcher::wordAt(const TextBuffer &buffer, TextPosition cursor)

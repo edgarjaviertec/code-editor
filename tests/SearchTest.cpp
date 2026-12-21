@@ -108,6 +108,22 @@ TEST(SearchTest, WordStartAndEndCountWithoutSelecting)
     EXPECT_EQ(document.selections(), before);
 }
 
+TEST(SearchTest, CountingAgreesWithTheListedRanges)
+{
+    const std::string line = "ñandú main mainmain 😀 aaaa";
+    const std::vector<std::pair<std::string, Searcher::Options>> queries{
+        {"main", {}}, {"aa", {.caseSensitive = true}}, {"ú", {.wordEnd = true}},
+        {"a*", {.regularExpression = true}}, {"zzz", {}}, {"", {}}, {"(", {.regularExpression = true}}};
+    const int size = static_cast<int>(line.size());
+    for (const auto &[pattern, options] : queries) {
+        const Searcher query(pattern, options);
+        for (int from = 0; from <= size; ++from) {
+            for (int to = -1; to <= size; ++to)
+                ASSERT_EQ(query.countInLine(line, 0, from, to), query.matchesInLine(line, 0, from, to).size());
+        }
+    }
+}
+
 TEST(SearchTest, CancellationPreservesSelections)
 {
     Document document("apple apple");

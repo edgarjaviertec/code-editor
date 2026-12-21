@@ -523,9 +523,9 @@ std::size_t Document::countMatches(const Searcher &query, std::optional<TextRang
     const auto bounds = searchScope(scope);
     std::size_t count = 0;
     for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
-        count += query.matchesInLine(m_buffer.line(line), line,
+        count += query.countInLine(m_buffer.line(line), line,
             line == bounds.start.line ? bounds.start.column : 0,
-            line == bounds.end.line ? bounds.end.column : -1).size();
+            line == bounds.end.line ? bounds.end.column : -1);
     }
     return count;
 }
