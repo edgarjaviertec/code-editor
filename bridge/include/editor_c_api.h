@@ -12,7 +12,8 @@ enum { CE_OK = 0, CE_INVALID_ARGUMENT = 1, CE_NOT_FOUND = 2, CE_FAILURE = 3,
        CE_NO_CHANGE = 4, /* La orden no tenía nada que hacer. */
        CE_CONFLICT = 5, /* El destino cambió o ya existe: confirmar antes de pisarlo. */
        CE_UNSAVED = 6, /* Hay cambios sin guardar. */
-       CE_INVALID_PATTERN = 7, CE_CANCELLED = 8 };
+       CE_INVALID_PATTERN = 7, CE_CANCELLED = 8,
+       CE_LIMIT_EXCEEDED = 9 /* La búsqueda superó su límite de trabajo: PCRE2 o el tiempo de la operación. */ };
 
 typedef struct CEEngine CEEngine;
 /* 0 nunca identifica un documento. */

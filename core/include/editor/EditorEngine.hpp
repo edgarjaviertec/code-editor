@@ -55,7 +55,7 @@ struct CountRequest {
 };
 
 struct CountResult {
-    enum class Status { Done, InvalidPattern, Cancelled, Failed };
+    enum class Status { Done, InvalidPattern, Cancelled, LimitExceeded, Failed };
     DocumentId id = 0;
     std::uint64_t revision = 0;
     std::uint64_t number = 0;

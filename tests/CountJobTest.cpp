@@ -73,7 +73,8 @@ TEST(CountJobTest, ReportsInvalidPatternsAndTheLimit)
     const DocumentId id = engine.newDocument(std::string(40, 'a') + "b");
     const editor::Searcher::Options regex{.regularExpression = true};
     EXPECT_EQ(EditorEngine::perform(engine.prepareCount(id, "(", regex, std::nullopt)).status, Status::InvalidPattern);
-    EXPECT_EQ(EditorEngine::perform(engine.prepareCount(id, "(a+)+$", regex, std::nullopt)).status, Status::Failed);
+    EXPECT_EQ(EditorEngine::perform(engine.prepareCount(id, "(a+)+$", regex, std::nullopt)).status,
+              Status::LimitExceeded);
 }
 
 TEST(CountJobTest, RunsOnAnotherThreadWhileTheTextChanges)

@@ -4,11 +4,19 @@
 #pragma once
 
 #include <memory>
+#include <stdexcept>
 #include <optional>
 #include <string_view>
 #include <utility>
 
 namespace editor {
+
+/// Una búsqueda superó su límite de trabajo: el de PCRE2 en una línea o el tiempo de la operación. Es un
+/// runtime_error para que quien ya capturaba ese tipo siga funcionando.
+class SearchLimitExceeded : public std::runtime_error {
+public:
+    SearchLimitExceeded() : std::runtime_error("La búsqueda supera el límite de trabajo") {}
+};
 
 class RegExp {
 public:

@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+
 using editor::Document;
 using editor::Searcher;
 using editor::Selection;
@@ -139,6 +141,40 @@ TEST(SearchTest, ReplaceAllChangesNothingWhenALineExceedsTheLimit)
     EXPECT_EQ(document.buffer().line(0), "aaa");
     EXPECT_EQ(document.buffer().line(1), costly);
     EXPECT_FALSE(document.modified());
+}
+
+TEST(SearchTest, TheMatchLimitIsReportedAsALimitAndStaysARuntimeError)
+{
+    Document document("aaa\n" + std::string(40, 'a') + "b");
+    const Searcher query("(a+)+$", {.regularExpression = true});
+    EXPECT_THROW(document.selectAllMatches(query, std::nullopt), editor::SearchLimitExceeded);
+    // Quien ya capturaba runtime_error sigue funcionando.
+    EXPECT_THROW(document.selectAllMatches(query, std::nullopt), std::runtime_error);
+}
+
+TEST(SearchTest, ATimeBudgetStopsAnExpensiveOperationWithoutPartialChanges)
+{
+    std::string text;
+    for (int i = 0; i < 30; ++i)
+        text += std::string(22, 'a') + "b\n";
+    Document document(text);
+    const auto original = document.selections();
+    const Searcher query("(a+)+$", {.regularExpression = true}, {}, std::chrono::milliseconds(5));
+    EXPECT_THROW(document.selectAllMatches(query, std::nullopt), editor::SearchLimitExceeded);
+    EXPECT_EQ(document.selections(), original);
+    EXPECT_THROW(document.replaceMatches(query, "x", true, std::nullopt), editor::SearchLimitExceeded);
+    EXPECT_FALSE(document.modified());
+    EXPECT_EQ(document.revision(), 0u);
+}
+
+TEST(SearchTest, ABudgetDoesNotAffectAnOrdinarySearchAndCancellationComesFirst)
+{
+    Document document("apple apple\napple");
+    const Searcher generous("apple", {}, {}, std::chrono::milliseconds(2000));
+    EXPECT_EQ(document.selectAllMatches(generous, std::nullopt), 3u);
+    // Con una cancelación pedida y el presupuesto agotado, gana la cancelación.
+    const Searcher both("apple", {}, [] { return true; }, std::chrono::milliseconds(1));
+    EXPECT_THROW(document.selectAllMatches(both, std::nullopt), editor::SearchCancelled);
 }
 
 TEST(SearchTest, CancellationPreservesSelections)

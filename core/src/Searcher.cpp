@@ -49,8 +49,9 @@ std::size_t nextBoundary(std::string_view text, std::size_t from)
 
 }
 
-Searcher::Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled)
-    : m_pattern(pattern), m_cancelled(std::move(cancelled))
+Searcher::Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled,
+                   std::chrono::milliseconds budget)
+    : m_pattern(pattern), m_cancelled(std::move(cancelled)), m_budget(budget)
 {
     if (pattern.empty() || !Unicode::isValid(pattern))
         return;
@@ -67,8 +68,23 @@ Searcher::Searcher(std::string_view pattern, Options options, std::function<bool
 
 void Searcher::checkCancelled() const
 {
+    checkLimits(true);
+}
+
+void Searcher::checkLimits(bool always) const
+{
     if (m_cancelled && m_cancelled())
         throw SearchCancelled();
+    if (m_budget.count() <= 0)
+        return;
+    if (!m_deadline) {
+        m_deadline = std::chrono::steady_clock::now() + m_budget;
+        return;
+    }
+    if (!always && (++m_checks & 63) != 0)
+        return;
+    if (std::chrono::steady_clock::now() > *m_deadline)
+        throw SearchLimitExceeded();
 }
 
 std::vector<TextRange> Searcher::matchesInLine(const std::string &text, int line, int from, int to) const
@@ -96,7 +112,7 @@ std::size_t Searcher::scanLine(const std::string &text, int line, int from, int 
     if (offset && (static_cast<unsigned char>(text[offset]) & 0xC0) == 0x80)
         offset = nextBoundary(text, offset);
     while (offset < limit) {
-        checkCancelled();
+        checkLimits(false);
         std::size_t start = 0;
         std::size_t end = 0;
         if (m_expression) {

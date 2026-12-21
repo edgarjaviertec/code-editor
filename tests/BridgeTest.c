@@ -401,6 +401,20 @@ int main(void)
     }
 
     {
+        /* El límite de trabajo de PCRE2 tiene su propio código y no deja cambios a medias. */
+        CEDocument doc = 0;
+        size_t replaced = 0, count = 0;
+        const char costly[] = "aaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab";
+        CHECK(ce_new_document(engine, bytes(costly, sizeof costly - 1), &doc) == CE_OK);
+        CHECK(ce_find(engine, doc, bytes("(a+)+$", 6), CE_FIND_REGEX | CE_FIND_ALL, &count) == CE_LIMIT_EXCEEDED);
+        CHECK(ce_replace(engine, doc, bytes("(a+)+$", 6), CE_FIND_REGEX | CE_FIND_ALL, bytes("x", 1), NULL, &replaced)
+              == CE_LIMIT_EXCEEDED);
+        CHECK(ce_count_matches(engine, doc, bytes("(a+)+$", 6), CE_FIND_REGEX, NULL, &count) == CE_LIMIT_EXCEEDED);
+        CHECK(lineEquals(engine, doc, 0, "aaa", 3));
+        CHECK(ce_close(engine, doc, 1) == CE_OK);
+    }
+
+    {
         CEDocument doc = 0;
         size_t replaced = 0;
         CHECK(ce_new_document(engine, bytes("Apple apple\napple", 17), &doc) == CE_OK);

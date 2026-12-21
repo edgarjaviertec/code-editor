@@ -63,6 +63,9 @@ std::optional<std::pair<std::size_t, std::size_t>> RegExp::find(std::string_view
         return std::nullopt;
     if (result == PCRE2_ERROR_NOMEMORY)
         throw std::bad_alloc();
+    if (result == PCRE2_ERROR_MATCHLIMIT || result == PCRE2_ERROR_DEPTHLIMIT || result == PCRE2_ERROR_HEAPLIMIT
+        || result == PCRE2_ERROR_JIT_STACKLIMIT)
+        throw SearchLimitExceeded();
     if (result < 0)
         throw std::runtime_error("PCRE2 no pudo completar la búsqueda");
     const auto *range = pcre2_get_ovector_pointer(m_code->match);

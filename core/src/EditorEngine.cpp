@@ -273,6 +273,8 @@ CountResult EditorEngine::perform(const CountRequest &request)
         result.status = CountResult::Status::Done;
     } catch (const SearchCancelled &) {
         result.status = CountResult::Status::Cancelled;
+    } catch (const SearchLimitExceeded &) {
+        result.status = CountResult::Status::LimitExceeded;
     } catch (const std::exception &) {
         result.status = CountResult::Status::Failed;
     }

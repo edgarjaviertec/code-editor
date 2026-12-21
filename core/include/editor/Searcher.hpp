@@ -7,6 +7,7 @@
 #include "editor/UndoStack.hpp"
 
 #include <exception>
+#include <chrono>
 #include <optional>
 #include <functional>
 #include <string_view>
@@ -29,7 +30,15 @@ public:
         bool wordEnd = false;
     };
 
-    Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled = {});
+    /// Tiempo máximo para una operación síncrona en el hilo de la interfaz. Los conteos en segundo plano no lo
+    /// usan: se cancelan desde fuera.
+    static constexpr std::chrono::milliseconds kInteractiveBudget{2000};
+
+    /// «budget» (0 = sin límite) corre desde la primera comprobación: una consulta, una operación. Si se agota,
+    /// lanza SearchLimitExceeded; la cancelación pedida tiene prioridad. Solo se mira entre líneas y coincidencias:
+    /// una sola llamada de PCRE2 no se interrumpe, la acota su propio límite.
+    Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled = {},
+             std::chrono::milliseconds budget = {});
     bool valid() const { return m_valid; }
     /// Coincidencias no vacías contenidas en el intervalo de bytes indicado.
     std::vector<TextRange> matchesInLine(const std::string &text, int line, int from = 0, int to = -1) const;
@@ -52,7 +61,13 @@ private:
 
     std::string m_pattern;
     std::optional<RegExp> m_expression;
+    /// Con «always» mira el reloj siempre; si no, una de cada 64 llamadas (mirarlo cuesta en recorridos densos).
+    void checkLimits(bool always) const;
+
     std::function<bool()> m_cancelled;
+    std::chrono::milliseconds m_budget{};
+    mutable std::optional<std::chrono::steady_clock::time_point> m_deadline;
+    mutable unsigned m_checks = 0;
     bool m_valid = false;
 };
 

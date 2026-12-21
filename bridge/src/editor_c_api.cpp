@@ -686,7 +686,7 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
             .regularExpression = (flags & CE_FIND_REGEX) != 0,
             .wordStart = (flags & CE_FIND_WORD_START) != 0,
             .wordEnd = (flags & CE_FIND_WORD_END) != 0,
-        });
+        }, {}, editor::Searcher::kInteractiveBudget);
         if (!search.valid())
             return CE_INVALID_PATTERN;
         std::optional<editor::TextRange> scope;
@@ -700,6 +700,8 @@ int ce_find_in_range(CEEngine *engine, CEDocument id, CEBytes query, uint32_t fl
         return *count ? CE_OK : CE_NO_CHANGE;
     } catch (const editor::SearchCancelled &) {
         return CE_CANCELLED;
+    } catch (const editor::SearchLimitExceeded &) {
+        return CE_LIMIT_EXCEEDED;
     } catch (...) {
         return CE_FAILURE;
     }
@@ -730,7 +732,7 @@ int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, C
             .regularExpression = (flags & CE_FIND_REGEX) != 0,
             .wordStart = (flags & CE_FIND_WORD_START) != 0,
             .wordEnd = (flags & CE_FIND_WORD_END) != 0,
-        });
+        }, {}, editor::Searcher::kInteractiveBudget);
         if (!search.valid())
             return CE_INVALID_PATTERN;
         if (!editor::Unicode::isValid(text))
@@ -744,6 +746,8 @@ int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, C
         return *replaced ? CE_OK : CE_NO_CHANGE;
     } catch (const editor::SearchCancelled &) {
         return CE_CANCELLED;
+    } catch (const editor::SearchLimitExceeded &) {
+        return CE_LIMIT_EXCEEDED;
     } catch (...) {
         return CE_FAILURE;
     }
@@ -762,7 +766,7 @@ int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint3
         const std::string_view pattern = query.size == 0
             ? std::string_view()
             : std::string_view(reinterpret_cast<const char *>(query.data), query.size);
-        const editor::Searcher search(pattern, countOptions(flags));
+        const editor::Searcher search(pattern, countOptions(flags), {}, editor::Searcher::kInteractiveBudget);
         if (!search.valid())
             return CE_INVALID_PATTERN;
         std::optional<editor::TextRange> scope;
@@ -770,6 +774,10 @@ int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint3
             scope = editor::TextRange{{range->start.line, range->start.column}, {range->end.line, range->end.column}};
         *count = document->countMatches(search, scope);
         return CE_OK;
+    } catch (const editor::SearchCancelled &) {
+        return CE_CANCELLED;
+    } catch (const editor::SearchLimitExceeded &) {
+        return CE_LIMIT_EXCEEDED;
     } catch (...) {
         return CE_FAILURE;
     }
@@ -831,6 +839,8 @@ int ce_finish_count_job(const CEEngine *engine, const CECountJob *job, size_t *c
         return CE_INVALID_PATTERN;
     case Status::Cancelled:
         return CE_CANCELLED;
+    case Status::LimitExceeded:
+        return CE_LIMIT_EXCEEDED;
     case Status::Failed:
         break;
     }
