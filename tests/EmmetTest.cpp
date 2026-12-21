@@ -317,6 +317,16 @@ TEST(EmmetTest, DocumentFollowsTheLanguageAtTheCursor)
     EXPECT_FALSE(script.expandAbbreviation("html", "\t"));
 }
 
+TEST(EmmetTest, EachCursorUsesTheLanguageWhereItIs)
+{
+    Document document("<?php\np\n?>\n<STYLE>\nm10\n</style>\n<script>\np\n</script>\np <?php p ?> p\n");
+    document.setSelections({{{{1, 1}, {1, 1}}, {{4, 3}, {4, 3}}, {{7, 1}, {7, 1}},
+                             {{9, 1}, {9, 1}}, {{9, 9}, {9, 9}}, {{9, 14}, {9, 14}}}, 0});
+    ASSERT_TRUE(document.expandAbbreviation("php", "\t"));
+    EXPECT_EQ(content(document), "<?php\np\n?>\n<STYLE>\nmargin: 10px;\n</style>\n<script>\np\n</script>\n"
+                                 "<p></p> <?php p ?> <p></p>\n");
+}
+
 TEST(EmmetTest, DocumentExpandsCss)
 {
     Document document("a {\n\tbd1-s#f.5\n}\n");

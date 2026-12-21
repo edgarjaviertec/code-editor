@@ -23,6 +23,25 @@ std::optional<Expansion> expand(std::string_view abbreviation, std::string_view 
 /// espacios dentro de `[]`, `{}` y `()`, y se detiene en el final de una etiqueta (`<div>`).
 std::size_t abbreviationLength(std::string_view lineBeforeCursor, std::string_view language);
 
+/// Recorre un archivo hacia delante y recuerda qué bloques siguen abiertos, para preguntar el lenguaje
+/// en varios puntos sin releer desde el principio.
+class LanguageContext {
+public:
+    explicit LanguageContext(std::string_view fileLanguage) : m_fileLanguage(fileLanguage) {}
+
+    /// Avanza sobre «text», que debe acabar en un final de línea o en el punto que se consulta: una
+    /// etiqueta partida entre dos llamadas no se reconoce.
+    void advance(std::string_view text);
+    /// Igual que «languageAt» para todo lo recorrido.
+    std::string_view language() const;
+
+private:
+    std::string_view m_fileLanguage;
+    bool m_php = false;
+    bool m_style = false;
+    bool m_script = false;
+};
+
 /// Lenguaje que corresponde al punto donde acaba «textBeforeCursor» en un archivo de «fileLanguage»:
 /// «css» dentro de `<style>`, «html» fuera de `<?php … ?>`, y vacío dentro de PHP o de `<script>`.
 std::string_view languageAt(std::string_view textBeforeCursor, std::string_view fileLanguage);

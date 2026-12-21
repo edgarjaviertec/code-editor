@@ -1004,36 +1004,26 @@ std::size_t cssAbbreviationStart(std::string_view line)
     return i;
 }
 
-std::size_t lastIndexOfNoCase(std::string_view text, std::string_view needle)
+bool startsWithNoCase(std::string_view text, std::string_view lowercasePrefix)
 {
-    if (text.size() < needle.size())
-        return std::string_view::npos;
-    for (std::size_t i = text.size() - needle.size() + 1; i-- > 0;) {
-        bool same = true;
-        for (std::size_t j = 0; j < needle.size() && same; ++j)
-            same = lower(text[i + j]) == needle[j];
-        if (same)
-            return i;
+    if (text.size() < lowercasePrefix.size())
+        return false;
+    for (std::size_t i = 0; i < lowercasePrefix.size(); ++i) {
+        if (lower(text[i]) != lowercasePrefix[i])
+            return false;
     }
-    return std::string_view::npos;
+    return true;
 }
 
-/// Posición de la última etiqueta de apertura de «name» (`<style` seguido de `>`, espacio o `/`).
-std::size_t lastOpening(std::string_view text, std::string_view name)
+/// «<style» abre un bloque; «<styles», no.
+bool opensTag(std::string_view text, std::string_view tag)
 {
-    const std::string needle = "<" + std::string(name);
-    std::size_t end = text.size();
-    for (;;) {
-        const auto at = lastIndexOfNoCase(text.substr(0, end), needle);
-        if (at == std::string_view::npos)
-            return at;
-        const std::size_t after = at + needle.size();
-        if (after >= text.size() || text[after] == '>' || text[after] == '/' || isSpace(text[after]) || text[after] == '\n')
-            return at;
-        if (at == 0)
-            return std::string_view::npos;
-        end = at + needle.size() - 1;
-    }
+    if (!startsWithNoCase(text, tag))
+        return false;
+    if (text.size() == tag.size())
+        return true;
+    const char next = text[tag.size()];
+    return next == '>' || next == '/' || next == '\n' || isSpace(next);
 }
 
 }
@@ -1059,35 +1049,46 @@ std::size_t abbreviationLength(std::string_view lineBeforeCursor, std::string_vi
     return lineBeforeCursor.size() - start;
 }
 
+void LanguageContext::advance(std::string_view text)
+{
+    for (auto at = text.find('<'); at != std::string_view::npos; at = text.find('<', at + 1)) {
+        const auto rest = text.substr(at);
+        if (opensTag(rest, "<style"))
+            m_style = true;
+        else if (startsWithNoCase(rest, "</style"))
+            m_style = false;
+        else if (opensTag(rest, "<script"))
+            m_script = true;
+        else if (startsWithNoCase(rest, "</script"))
+            m_script = false;
+    }
+    if (m_fileLanguage != "php")
+        return;
+    for (auto at = text.find('?'); at != std::string_view::npos; at = text.find('?', at + 1)) {
+        const auto rest = text.substr(at);
+        if (at > 0 && text[at - 1] == '<' && (startsWithNoCase(rest, "?php") || startsWithNoCase(rest, "?=")))
+            m_php = true;
+        else if (startsWithNoCase(rest, "?>"))
+            m_php = false;
+    }
+}
+
+std::string_view LanguageContext::language() const
+{
+    if (m_fileLanguage == "css")
+        return "css";
+    if ((m_fileLanguage != "html" && m_fileLanguage != "php") || m_php)
+        return {};
+    if (m_style)
+        return "css";
+    return m_script ? std::string_view{} : "html";
+}
+
 std::string_view languageAt(std::string_view textBeforeCursor, std::string_view fileLanguage)
 {
-    if (fileLanguage == "css")
-        return "css";
-    if (fileLanguage != "html" && fileLanguage != "php")
-        return {};
-    if (fileLanguage == "php") {
-        // npos es el mayor valor: se descarta antes de elegir la apertura más reciente.
-        std::size_t open = lastIndexOfNoCase(textBeforeCursor, "<?php");
-        const auto shortOpen = lastIndexOfNoCase(textBeforeCursor, "<?=");
-        if (open == std::string_view::npos || (shortOpen != std::string_view::npos && shortOpen > open))
-            open = shortOpen;
-        const auto close = lastIndexOfNoCase(textBeforeCursor, "?>");
-        if (open != std::string_view::npos && (close == std::string_view::npos || close < open))
-            return {};
-    }
-    const auto style = lastOpening(textBeforeCursor, "style");
-    if (style != std::string_view::npos) {
-        const auto closing = lastIndexOfNoCase(textBeforeCursor, "</style");
-        if (closing == std::string_view::npos || closing < style)
-            return "css";
-    }
-    const auto script = lastOpening(textBeforeCursor, "script");
-    if (script != std::string_view::npos) {
-        const auto closing = lastIndexOfNoCase(textBeforeCursor, "</script");
-        if (closing == std::string_view::npos || closing < script)
-            return {};
-    }
-    return "html";
+    LanguageContext context(fileLanguage);
+    context.advance(textBeforeCursor);
+    return context.language();
 }
 
 }

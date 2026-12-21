@@ -621,27 +621,44 @@ bool Document::convertIndentation(bool toSpaces)
 
 bool Document::expandAbbreviation(std::string_view language, std::string_view indent)
 {
+    if (language != "css" && language != "html" && language != "php")
+        return false;
+
     std::vector<Replacement> changes;
+    // Las selecciones están ordenadas: las líneas completas anteriores se leen una sola vez.
+    emmet::LanguageContext context(language);
+    int nextLine = 0;
     for (std::size_t source = 0; source < m_selections.items.size(); ++source) {
         const auto &selection = m_selections.items[source];
         const bool backwards = selection.cursor.line < selection.anchor.line
             || (selection.cursor.line == selection.anchor.line && selection.cursor.column < selection.anchor.column);
         TextRange range{backwards ? selection.cursor : selection.anchor, backwards ? selection.anchor : selection.cursor};
+        if (range.start.line != range.end.line)
+            continue;
         const std::string &line = m_buffer.line(range.start.line);
+        const auto prefix = std::string_view(line).substr(0, range.start.column);
+        // Sin nada que expandir en ninguno de los dos lenguajes no hace falta averiguar cuál es.
+        if (range.start == range.end && emmet::abbreviationLength(prefix, "html") == 0
+            && emmet::abbreviationLength(prefix, "css") == 0)
+            continue;
         // El lenguaje depende del punto: dentro de `<?php`, `<script>` o `<style>` cambia o no hay.
-        const auto before = m_buffer.text({{0, 0}, range.start});
-        std::string_view where = emmet::languageAt(before, language);
+        std::string_view where = "css";
+        if (language != "css") {
+            for (; nextLine < range.start.line; ++nextLine)
+                context.advance(m_buffer.line(nextLine));
+            auto here = context;
+            here.advance(prefix);
+            where = here.language();
+        }
         std::string abbreviation;
         if (range.start == range.end) {
-            const auto length = emmet::abbreviationLength(std::string_view(line).substr(0, range.start.column), where);
+            const auto length = emmet::abbreviationLength(prefix, where);
             if (length == 0)
                 continue;
             range.start.column -= static_cast<int>(length);
             abbreviation = line.substr(static_cast<std::size_t>(range.start.column), length);
-        } else if (range.start.line == range.end.line) {
-            abbreviation = m_buffer.text(range);
         } else {
-            continue;
+            abbreviation = m_buffer.text(range);
         }
         auto expansion = emmet::expand(abbreviation, where, indent);
         if (!expansion)
