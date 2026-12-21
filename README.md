@@ -82,24 +82,24 @@ Expandir abreviatura (Ctrl+Alt+E, o ⌃⌥E en macOS). Si no se reconoce, Tab sa
 
 ```sh
 cmake --build build/mac --target editor_package     # macOS: build/mac/package/code-editor-<versión>-macos.zip
-cmake --build build/linux --target editor_package   # Devuan: build/linux/package/code-editor_<versión>_amd64.deb
+cmake --build build/linux --target editor_package   # Linux (Cutefish): build/linux/package/code-editor_<versión>_amd64.deb
 ```
 
 La versión se lee al empaquetar, no al configurar. Un paquete lleva `+local` en la versión salvo
 que se pida como oficial con `-DEDITOR_PACKAGE_OFFICIAL=ON`, que exige etiqueta `vM.m.p` exacta en
 `HEAD`, árbol limpio, historial completo, un identificador propio en `cmake/Product.cmake` (no
-`com.example.…`) y, en Devuan, `-DEDITOR_PACKAGE_MAINTAINER="Nombre <correo>"`.
+`com.example.…`) y, en Linux, `-DEDITOR_PACKAGE_MAINTAINER="Nombre <correo>"`.
 
 - **macOS:** `Code Editor.app` comprimida con `ditto`. El `Info.plist` definitivo se completa al
   empaquetar (versión y número de compilación) y se comprueba con `otool -L` que el ejecutable solo
   enlaza bibliotecas del sistema (PCRE2 va estático). El paquete **no está firmado ni notarizado**:
   eso, y su publicación, se hacen a mano con credenciales que este repositorio no usa.
-- **Devuan:** `.deb` con el ejecutable, la entrada de escritorio (`MimeType=` con los tipos que
+- **Linux (Cutefish):** `.deb` con el ejecutable, la entrada de escritorio (`MimeType=` con los tipos que
   reconoce el motor, para «Abrir con»), el icono en `hicolor`, la licencia (`copyright`) y los avisos de terceros. Las
   dependencias las calcula `dpkg-shlibdeps` sobre el ejecutable compilado; `cutefish-toolkit` sale
   del fichero `shlibs` del propio toolkit (repositorio `download.cutefish.org/debian`).
 - **Icono:** diseño propio en `assets/icon/` (fuentes de FigCraft en `assets/icon/source/`).
-  `AppIcon.icns` para macOS; PNG de 16 a 512 px y SVG para Devuan.
+  `AppIcon.icns` para macOS; PNG de 16 a 512 px y SVG para Linux.
 
 ## Versión
 
