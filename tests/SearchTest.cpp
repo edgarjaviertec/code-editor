@@ -196,6 +196,42 @@ TEST(SearchTest, ReplaceOneSelectsNextAndDoesNotMergeWithTyping)
     EXPECT_EQ(document.buffer().line(0), "xa a a");
 }
 
+TEST(SearchTest, ReplaceOneDoesNotChangeASelectionOutsideTheScope)
+{
+    const Searcher query("foo", {});
+    // Alcance: los dos primeros «foo»; la tercera coincidencia queda fuera. También con el alcance invertido.
+    for (const editor::TextRange scope : {editor::TextRange{{0, 0}, {0, 7}}, editor::TextRange{{0, 7}, {0, 0}}}) {
+        Document document("foo foo foo");
+        document.setSelections({{{{0, 11}, {0, 8}}}, 0});
+        const auto revision = document.revision();
+        EXPECT_EQ(document.replaceMatches(query, "bar", false, scope), 0u);
+        EXPECT_EQ(document.buffer().line(0), "foo foo foo");
+        EXPECT_EQ(document.revision(), revision);
+        EXPECT_FALSE(document.modified());
+        // En cambio navega a una coincidencia que sí está dentro.
+        EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 0}));
+    }
+}
+
+TEST(SearchTest, ReplaceOneRejectsASelectionPartlyOutsideTheScope)
+{
+    Document document("foo foo");
+    // La coincidencia 4–7 empieza dentro del alcance 0–6 y termina fuera.
+    document.setSelections({{{{0, 7}, {0, 4}}}, 0});
+    EXPECT_EQ(document.replaceMatches(Searcher("foo", {}), "bar", false, editor::TextRange{{0, 0}, {0, 6}}), 0u);
+    EXPECT_EQ(document.buffer().line(0), "foo foo");
+}
+
+TEST(SearchTest, ReplaceOneInsideTheScopeStillReplacesWithUnicode)
+{
+    Document document("ñoño ñoño ñoño");
+    // «ñoño» ocupa 6 bytes; el alcance cubre las dos primeras (bytes 0 a 13).
+    const editor::TextRange scope{{0, 0}, {0, 13}};
+    document.setSelections({{{{0, 13}, {0, 7}}}, 0});
+    EXPECT_EQ(document.replaceMatches(Searcher("ñoño", {}), "x", false, scope), 1u);
+    EXPECT_EQ(document.buffer().line(0), "ñoño x ñoño");
+}
+
 TEST(SearchTest, ReplaceIsLiteralAndRespectsScopeAndInvalidPatterns)
 {
     Document document("ab ab\nab");

@@ -496,8 +496,12 @@ std::size_t Document::replaceMatches(const Searcher &query, std::string_view tex
         return applyBatch(std::move(changes), UndoGroup::Kind::Other) ? count : 0;
     }
     const auto current = primaryRange();
+    // Una selección fuera del alcance no se toca, aunque coincida con la consulta.
+    const auto limits = searchScope(scope);
+    const auto key = [](TextPosition position) { return std::pair(position.line, position.column); };
+    const bool insideScope = key(current.start) >= key(limits.start) && key(current.end) <= key(limits.end);
     bool isMatch = false;
-    if (current.start.line == current.end.line && current.start != current.end) {
+    if (insideScope && current.start.line == current.end.line && current.start != current.end) {
         for (const auto &hit : query.matchesInLine(m_buffer.line(current.start.line), current.start.line,
                                                    current.start.column, current.end.column))
             isMatch = isMatch || (hit.start == current.start && hit.end == current.end);
