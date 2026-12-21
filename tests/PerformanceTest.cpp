@@ -425,6 +425,24 @@ void emmetExpansion(Report &report, const Sizes &sizes)
     measureExpansion(report, sizes, "HTML, varios cursores en una línea", "html", wide);
     measureExpansion(report, sizes, "plantilla PHP mixta, varios cursores", "php",
                      emmetTemplate(sizes.emmetBig, sizes.emmetCursors));
+    // Un selector CSS de 20 001 caracteres cuyo final («d») sí se expande en CSS, pero que en HTML obliga a
+    // analizar toda la cadena `a>a>…`. El resultado esperado se toma de una primera expansión.
+    std::string selector;
+    for (int k = 0; k < 10000; ++k)
+        selector += "a>";
+    selector += "d";
+    EmmetCase longSelector;
+    longSelector.text = selector;
+    const editor::TextPosition end{0, static_cast<int>(selector.size())};
+    longSelector.carets.items.push_back({end, end});
+    {
+        editor::Document probe(selector);
+        probe.setLanguage("css");
+        probe.setSelections(longSelector.carets);
+        require(probe.expandAbbreviation("css", "  "), "el selector largo se expande en CSS");
+        longSelector.expected.push_back(probe.buffer().line(probe.selections().items[0].cursor.line));
+    }
+    measureExpansion(report, sizes, "CSS, selector de 20 001 caracteres", "css", longSelector);
 }
 
 // 5. Cincuenta mil rutas de dos proyectos.
@@ -501,22 +519,42 @@ void backgroundCount(Report &report, const Sizes &sizes)
                     && result.count == static_cast<std::size_t>(sizes.bigLines) * 4,
                 "conteo completo");
     }));
-    report.row("cancelar en marcha y esperar al hilo", sizes.repetitions / 5 + 1,
-               measureEach(1, sizes.repetitions / 5 + 1, [&] {
-                   const auto request = prepare();
-                   std::atomic_bool started{false};
-                   std::thread worker([&] {
-                       started = true;
-                       sink = sink + editor::EditorEngine::perform(request).count;
-                   });
-                   while (!started) {
-                   }
-                   std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                   const auto start = Clock::now();
-                   request.cancelled->store(true);
-                   worker.join();
-                   return elapsedMs(start);
-               }));
+    // Solo cuentan las cancelaciones que de verdad interrumpieron el trabajo: si el conteo ya había terminado a
+    // los 2 ms, medir la cancelación sería medir nada y se anota aparte.
+    std::vector<double> interrupted;
+    int finishedFirst = 0;
+    const int attempts = sizes.repetitions / 5 + 1;
+    for (int i = 0; i < attempts + 1; ++i) {
+        const auto request = prepare();
+        std::atomic_bool started{false};
+        editor::CountResult::Status status = editor::CountResult::Status::Failed;
+        std::thread worker([&] {
+            started = true;
+            const auto result = editor::EditorEngine::perform(request);
+            status = result.status;
+            sink = sink + result.count;
+        });
+        while (!started) {
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const auto start = Clock::now();
+        request.cancelled->store(true);
+        worker.join();
+        const double ms = elapsedMs(start);
+        if (i == 0)
+            continue;  // calentamiento
+        if (status == editor::CountResult::Status::Cancelled)
+            interrupted.push_back(ms);
+        else
+            ++finishedFirst;
+    }
+    char cancelNote[96];
+    std::snprintf(cancelNote, sizeof cancelNote, "%d de %d terminaron antes de cancelar y no cuentan", finishedFirst,
+                  attempts);
+    // El tamaño se toma antes: el orden de evaluación de los argumentos cambia entre compiladores.
+    const int interruptedCount = static_cast<int>(interrupted.size());
+    report.row("cancelar en marcha y esperar al hilo", interruptedCount,
+               summarize(interrupted.empty() ? std::vector<double>{0.0} : std::move(interrupted)), cancelNote);
 }
 
 // 6. Búsqueda densa y expresiones costosas, en el hilo que llama.
