@@ -223,7 +223,8 @@ bool EditorEngine::close(DocumentId id, bool discard)
     if (!found || (found->modified() && !discard))
         return false;
     if (const auto counting = m_counts.find(id); counting != m_counts.end()) {
-        counting->second.cancelled->store(true);
+        if (counting->second.cancelled)
+            counting->second.cancelled->store(true);
         m_counts.erase(counting);
     }
     m_tabs.remove(id);
@@ -238,19 +239,20 @@ CountRequest EditorEngine::prepareCount(DocumentId id, std::string_view pattern,
     const Document *target = document(id);
     if (!target)
         return request;
-    Counting &counting = m_counts[id];
-    if (counting.cancelled)
-        counting.cancelled->store(true);
-    auto text = counting.revision == target->revision() ? counting.text.lock() : nullptr;
-    if (!text) {
+    // Todo se prepara en locales y solo se publica al final: si la copia falla (bad_alloc), la entrada
+    // anterior queda intacta y no hay una petición a medias.
+    const auto found = m_counts.find(id);
+    const Counting *previous = found == m_counts.end() ? nullptr : &found->second;
+    if (previous && previous->cancelled)
+        previous->cancelled->store(true);
+    auto text = previous && previous->revision == target->revision() ? previous->text.lock() : nullptr;
+    if (!text)
         text = std::make_shared<const TextBuffer>(target->buffer());
-        counting.text = text;
-        counting.revision = target->revision();
-    }
-    counting.number = ++m_lastCount;
-    counting.cancelled = std::make_shared<std::atomic_bool>(false);
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    Counting counting{++m_lastCount, target->revision(), text, cancelled};
     request = {id, counting.revision, counting.number, std::string(pattern), options, scope, std::move(text),
-               counting.cancelled};
+               std::move(cancelled)};
+    m_counts[id] = std::move(counting);
     return request;
 }
 
