@@ -329,6 +329,7 @@ void FindBar::findAll()
 
 void FindBar::close()
 {
+    cancelCount();
     setVisible(false);
     m_scope.reset();
     m_canvas.setFocus();
@@ -365,8 +366,24 @@ void FindBar::setStatus(const std::string &text)
     requestLayout();
 }
 
+FindBar::~FindBar()
+{
+    cancelCount();
+}
+
+void FindBar::cancelCount()
+{
+    if (m_countCancel)
+        m_countCancel->store(true);
+    m_countCancel.reset();
+    m_countNumber = 0;
+    // Soltar el trabajo evita que su respuesta llegue a una barra que ya no la espera.
+    m_countJob = {};
+}
+
 void FindBar::updateCount()
 {
+    cancelCount();
     const auto *document = m_engine.document(m_document);
     if (!document || m_query->text().empty()) {
         setStatus("");
@@ -377,17 +394,48 @@ void FindBar::updateCount()
         return;
     }
     try {
-        const editor::Searcher query(m_query->text(), options());
-        if (!query.valid()) {
+        // Compilar el patrón cuesta microsegundos: el aviso de error no espera al hilo de conteo.
+        if (!editor::Searcher(m_query->text(), options()).valid()) {
             setStatus("Patrón inválido");
             return;
         }
-        const std::size_t count = document->countMatches(query, scope());
-        setStatus(count == 0 ? "Sin coincidencias"
-                             : count == 1 ? "1 coincidencia" : std::to_string(count) + " coincidencias");
-    } catch (const editor::SearchCancelled &) {
-        setStatus("Búsqueda cancelada");
+        editor::CountRequest request = m_engine.prepareCount(m_document, m_query->text(), options(), scope());
+        m_countNumber = request.number;
+        m_countCancel = request.cancelled;
+        m_countJob = cutefish::base::runInThread(
+            [request = std::move(request)]() { return editor::EditorEngine::perform(request); },
+            [this](editor::CountResult result) { finishCount(result); });
     } catch (...) {
+        setStatus("No se pudo completar la búsqueda");
+    }
+}
+
+void FindBar::finishCount(const editor::CountResult &result)
+{
+    // Otra petición, un cierre o un cambio de documento ya la dejaron atrás.
+    if (result.number != m_countNumber)
+        return;
+    m_countNumber = 0;
+    m_countCancel.reset();
+    if (!m_engine.accepts(result)) {
+        // El texto cambió mientras se contaba: se cuenta de nuevo sobre el texto visible.
+        if (m_engine.document(m_document))
+            updateCount();
+        return;
+    }
+    using Status = editor::CountResult::Status;
+    switch (result.status) {
+    case Status::Done:
+        setStatus(result.count == 0 ? "Sin coincidencias"
+                  : result.count == 1 ? "1 coincidencia" : std::to_string(result.count) + " coincidencias");
+        break;
+    case Status::InvalidPattern:
+        setStatus("Patrón inválido");
+        break;
+    case Status::Cancelled:
+        setStatus("Búsqueda cancelada");
+        break;
+    default:
         setStatus("No se pudo completar la búsqueda");
     }
 }

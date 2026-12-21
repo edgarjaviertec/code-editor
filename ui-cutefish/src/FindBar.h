@@ -1,11 +1,14 @@
 #pragma once
 
+#include "base/thread_pool.h"
 #include "editor/EditorEngine.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TextBuffer.hpp"
 #include "ui/view.h"
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace cutefish::ui {
@@ -27,6 +30,7 @@ public:
     void open(bool replace = false);
     void findAll();
     void close();
+    ~FindBar() override;
     cutefish::ui::SizeF sizeHint() const override;
     /// En una fila si cabe; si no, en dos; con reemplazo, una más.
     double heightForWidth(double width) const override;
@@ -43,6 +47,9 @@ private:
     std::optional<editor::TextRange> scope() const;
     void setStatus(const std::string &text);
     void updateCount();
+    /// Invalida el conteo en marcha: su resultado ya no se publicará.
+    void cancelCount();
+    void finishCount(const editor::CountResult &result);
     void run(bool backwards, bool all);
     void replace(bool all);
     int rowCount(double width) const;
@@ -64,4 +71,8 @@ private:
     bool m_replaceMode = false;
     std::optional<editor::TextRange> m_scope;
     std::uint64_t m_scopeRevision = 0;
+    cutefish::base::Job m_countJob;
+    std::shared_ptr<std::atomic_bool> m_countCancel;
+    /// Número de la petición vigente; 0 si no hay ninguna.
+    std::uint64_t m_countNumber = 0;
 };
