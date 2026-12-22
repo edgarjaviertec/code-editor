@@ -382,6 +382,17 @@ final class Engine {
         try changed(ce_keep_primary(handle, document))
     }
 
+    /// Lo que pide «:línea:columna»: `status` es un CE_LINE_*, y la posición solo vale con CE_LINE_OK.
+    func lineTarget(_ query: String, in document: UInt64) throws -> (status: Int, position: TextPosition) {
+        var status: Int32 = 0
+        var position = CEPosition(line: 0, column: 0)
+        let code = Array(query.utf8).withUnsafeBufferPointer { bytes in
+            ce_line_target(handle, document, CEBytes(data: bytes.baseAddress, size: bytes.count), &status, &position)
+        }
+        try check(code)
+        return (Int(status), TextPosition(position))
+    }
+
     func newline(in document: UInt64) throws -> Bool {
         try changed(ce_newline(handle, document, 1))
     }

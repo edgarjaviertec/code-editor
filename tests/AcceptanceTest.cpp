@@ -7,6 +7,7 @@
 #include "editor/Workspace.hpp"
 #include "editor_c_api.h"
 
+#include <array>
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -72,6 +73,8 @@ public:
     virtual int newline(bool autoIndent) = 0;
     virtual int indent(bool unindent) = 0;
     virtual int typeClosingBrace() = 0;
+    /// Estado, línea y columna de una entrada de «Ir a línea».
+    virtual std::array<int, 3> lineTarget(std::string_view query) = 0;
     virtual int undo() = 0;
     virtual int redo() = 0;
     virtual int setSelections(const std::vector<SelectionState> &items, std::size_t primary) = 0;
@@ -98,6 +101,11 @@ public:
     int newline(bool autoIndent) override { return code(document().insertNewline(autoIndent)); }
     int indent(bool unindent) override { return code(document().indent(unindent)); }
     int typeClosingBrace() override { return code(document().typeClosingBrace()); }
+    std::array<int, 3> lineTarget(std::string_view query) override
+    {
+        const auto target = document().lineTarget(query);
+        return {static_cast<int>(target.status), target.position.line, target.position.column};
+    }
     int undo() override { return code(document().undo()); }
     int redo() override { return code(document().redo()); }
     int setSelections(const std::vector<SelectionState> &items, std::size_t primary) override
@@ -182,6 +190,13 @@ public:
     int newline(bool autoIndent) override { return ce_newline(m_engine, m_id, autoIndent); }
     int indent(bool unindent) override { return ce_indent(m_engine, m_id, unindent); }
     int typeClosingBrace() override { return ce_type_closing_brace(m_engine, m_id); }
+    std::array<int, 3> lineTarget(std::string_view query) override
+    {
+        int status = -1;
+        CEPosition position{0, 0};
+        EXPECT_EQ(ce_line_target(m_engine, m_id, bytes(query), &status, &position), CE_OK);
+        return {status, position.line, position.column};
+    }
     int undo() override { return ce_undo(m_engine, m_id); }
     int redo() override { return ce_redo(m_engine, m_id); }
     int setSelections(const std::vector<SelectionState> &items, std::size_t primary) override
@@ -664,3 +679,11 @@ TEST(AcceptanceTest, FileIndexMatches)
 }
 
 } // namespace
+
+TEST(AcceptanceTest, LineTargetMatches)
+{
+    CppSession cpp("uno\n\tñandú\n");
+    CSession c("uno\n\tñandú\n");
+    for (const char *query : {":", ":2", ":2:6", ":2:99", ":0", ":9", ":2:", "x"})
+        EXPECT_EQ(cpp.lineTarget(query), c.lineTarget(query)) << query;
+}

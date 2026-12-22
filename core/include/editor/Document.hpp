@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -32,6 +33,14 @@ struct Indentation {
     friend bool operator==(const Indentation &, const Indentation &) = default;
 };
 
+/// Lo que pide una entrada de «Ir a línea».
+struct LineTarget {
+    /// «Incomplete» es una entrada a medias, como «», «:» o «25:».
+    enum class Status { Incomplete, Ok, BadFormat, NoSuchLine };
+    Status status = Status::BadFormat;
+    TextPosition position{0, 0};
+};
+
 /// Texto, selecciones e historial de un documento.
 class Document {
 public:
@@ -43,6 +52,12 @@ public:
 
     const TextBuffer &buffer() const { return m_buffer; }
     const Selections &selections() const { return m_selections; }
+    /// Lee «línea» o «línea:columna», con o sin «:» delante, contadas desde uno como en la barra de estado: una tabulación
+    /// avanza hasta su parada y una columna que caiga dentro de ella queda antes. No mueve el cursor.
+    /// La posición es frontera de carácter, no de grafema: eso lo ajusta la interfaz.
+    LineTarget lineTarget(std::string_view query) const;
+    /// La columna de «position» como la cuenta la barra de estado, desde uno.
+    int visualColumn(TextPosition position) const;
     /// Ajusta y normaliza las posiciones. Ignora una lista vacía o un principal fuera de ella.
     void setSelections(Selections next);
 

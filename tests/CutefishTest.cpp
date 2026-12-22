@@ -20,6 +20,7 @@
 #include "ui/row_combo_box.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
+#include "ui/text_field.h"
 #include "ui/test_input.h"
 #include "ui/theme.h"
 
@@ -1005,4 +1006,99 @@ TEST(Cutefish, OwnFileErrorsAreWordedByTheInterface)
     EXPECT_EQ(errorText(editor::make_error_code(editor::FileError::Binary)), "The file appears to be binary");
     const std::error_code missing = std::make_error_code(std::errc::no_such_file_or_directory);
     EXPECT_EQ(errorText(missing), missing.message());
+}
+
+TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    auto *palette = driver->find<FilePalette>("editor:palette");
+    ASSERT_NE(canvas, nullptr);
+    ASSERT_NE(palette, nullptr);
+    const auto first = window.currentDocument();
+    auto &document = *engine.document(first);
+    canvas->setFocus();
+    std::string text;
+    for (int i = 1; i <= 200; ++i)
+        text += "línea " + std::to_string(i) + "\n";
+    text += "e\xCC\x81z";
+    document.insertText(text);
+    document.setSelections({{{{0, 0}, {0, 0}}, {{1, 0}, {1, 0}}}, 1});
+    canvas->textEdited();
+    driver->layout();
+    const auto settle = [&] {
+        Driver::waitFor([] { return false; }, std::chrono::milliseconds(30));
+        driver->layout();
+    };
+    settle();
+    const auto selections = document.selections();
+    const auto revision = document.revision();
+    ui::ScrollView *scroll = nullptr;
+    for (ui::View *view = canvas->parent(); view && !scroll; view = view->parent())
+        scroll = dynamic_cast<ui::ScrollView *>(view);
+    ASSERT_NE(scroll, nullptr);
+    const auto origin = scroll->scrollPosition();
+
+    driver->typeKey('g', ui::ControlModifier);
+    settle();
+    ASSERT_TRUE(palette->isOpen());
+    EXPECT_TRUE(palette->isLineMode());
+    auto *field = driver->find<ui::TextField>("editor:paletteQuery");
+    ASSERT_NE(field, nullptr);
+    EXPECT_EQ(field->text(), "2:1");
+    EXPECT_EQ(field->selectedText(), "2:1");
+    EXPECT_FALSE(canvas->previewPosition());
+    driver->typeKey(ui::key::Return);
+    settle();
+    EXPECT_EQ(document.selections(), selections) << "Enter sin cambios no quita cursores";
+    driver->typeKey('g', ui::ControlModifier);
+    settle();
+    const auto type = [&](const std::string &keys) {
+        ui::TestInput::typeText(window.window(), keys);
+        settle();
+    };
+    type("150:3");
+    ASSERT_TRUE(canvas->previewPosition());
+    EXPECT_EQ(*canvas->previewPosition(), (editor::TextPosition{149, 3})) << "la «í» ocupa dos bytes";
+    EXPECT_GT(scroll->scrollPosition().y, origin.y);
+    EXPECT_EQ(document.selections(), selections);
+    driver->typeKey(ui::key::Escape);
+    settle();
+    EXPECT_FALSE(palette->isOpen());
+    EXPECT_FALSE(canvas->previewPosition());
+    EXPECT_EQ(scroll->scrollPosition().y, origin.y);
+    EXPECT_EQ(document.selections(), selections);
+
+    driver->typeKey('g', ui::ControlModifier);
+    settle();
+    type("999");
+    driver->typeKey(ui::key::Return);
+    EXPECT_TRUE(palette->isOpen()) << "una línea que no existe no se acepta";
+    EXPECT_EQ(palette->status(), "That line does not exist");
+    driver->typeKey(ui::key::Escape);
+
+    // La columna 2 cae dentro del grafema «é»: queda antes de él.
+    driver->typeKey('g', ui::ControlModifier);
+    settle();
+    type("201:2");
+    driver->typeKey(ui::key::Return);
+    settle();
+    EXPECT_FALSE(palette->isOpen());
+    ASSERT_EQ(document.selections().items.size(), 1u);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{200, 0}));
+    EXPECT_GT(scroll->scrollPosition().y, origin.y);
+    EXPECT_EQ(document.revision(), revision);
+
+    // Cambiar de pestaña cancela en la de origen y no salta en la otra.
+    driver->typeKey('g', ui::ControlModifier);
+    settle();
+    type("5");
+    driver->typeKey('t', ui::ControlModifier);
+    settle();
+    EXPECT_FALSE(palette->isOpen());
+    EXPECT_FALSE(canvas->previewPosition());
+    EXPECT_NE(window.currentDocument(), first);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{200, 0}));
 }

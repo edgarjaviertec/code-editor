@@ -19,6 +19,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     var dismissPalette: () -> Bool = { false }
     var pasteboard = NSPasteboard.general
 
+    /// El destino que se muestra mientras se escribe en «Ir a línea». Solo es de la vista: las selecciones
+    /// y el historial del motor no cambian hasta confirmar.
+    private(set) var previewPosition: TextPosition?
+    /// Dónde estaba el desplazamiento antes de la primera vista previa.
+    private var previewOrigin: NSPoint?
     private var selections = [TextSelection(TextPosition(line: 0, column: 0))]
     private var primary = 0
     private var selection: TextSelection { selections[primary] }
@@ -165,6 +170,62 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         if size != frame.size { setFrameSize(size) }
     }
 
+    // MARK: - Ir a línea
+
+    /// Como el motor, pero sin partir un grafema.
+    func lineTarget(_ query: String) -> (status: Int, position: TextPosition) {
+        guard var target = try? engine.lineTarget(query, in: document) else {
+            return (Int(CE_LINE_BAD_FORMAT), documentStart)
+        }
+        if target.status == Int(CE_LINE_OK) {
+            let line = TextLayout(documentLine(target.position.line))
+            target.position.column = line.column(utf16: line.utf16(column: target.position.column))
+        }
+        return target
+    }
+
+    /// Muestra un destino sin mover el cursor. Con nil devuelve la vista a como estaba.
+    func preview(_ position: TextPosition?) {
+        guard let position = position else { return endPreview(restoringScroll: true) }
+        if previewOrigin == nil { previewOrigin = enclosingScrollView?.contentView.bounds.origin }
+        previewPosition = position
+        needsDisplay = true
+        center(position)
+    }
+
+    func endPreview(restoringScroll: Bool) {
+        if restoringScroll, let origin = previewOrigin { scroll(origin: origin) }
+        previewOrigin = nil
+        previewPosition = nil
+        needsDisplay = true
+    }
+
+    /// Deja un solo cursor en el destino, a media altura si hay sitio.
+    func jump(to position: TextPosition) {
+        endPreview(restoringScroll: false)
+        select(TextSelection(position))
+        center(position)
+    }
+
+    private func center(_ position: TextPosition) {
+        widest = max(widest, layout(position.line).width)
+        updateSize()
+        guard let clip = enclosingScrollView?.contentView else { return }
+        let rect = caretRect(position)
+        var origin = clip.bounds.origin
+        origin.y = min(max(0, rect.midY - clip.bounds.height / 2), max(0, frame.height - clip.bounds.height))
+        // En horizontal se vuelve al principio salvo que el destino quede fuera.
+        let right = rect.maxX + CodeCanvasView.inset.x
+        origin.x = max(0, right - clip.bounds.width)
+        scroll(origin: origin)
+    }
+
+    private func scroll(origin: NSPoint) {
+        guard let scrollView = enclosingScrollView else { return }
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     // MARK: - Lo que se ve
 
     private var composing: Bool { !marked.isEmpty }
@@ -271,9 +332,13 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             let line = layout(index, text: text)
             let top = CodeCanvasView.inset.y + CGFloat(index) * height
             let left = textLeft
+            if index == previewPosition?.line {
+                NSColor.selectedTextBackgroundColor.withAlphaComponent(0.4).setFill()
+                NSRect(x: 0, y: top, width: bounds.width, height: height).fill()
+            }
             if LineGutter.isShown {
                 LineGutter.draw(number: index + 1, top: top + style.textInset, textLeft: textLeft, font: style.font,
-                                current: index == caret.line, theme: theme)
+                                current: index == (previewPosition?.line ?? caret.line), theme: theme)
             }
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
             var scanned = low
@@ -306,6 +371,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                         NSRect(x: x, y: top, width: 1.5, height: height).fill()
                     }
                 }
+            }
+            // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
+            if let target = previewPosition, target.line == index {
+                theme.text.setFill()
+                NSRect(x: left + line.x(column: target.column), y: top, width: 1.5, height: height).fill()
             }
             if line.width > widest {
                 widest = line.width
@@ -507,6 +577,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: - Ratón
 
     override func mouseDown(with event: NSEvent) {
+        // El clic cae donde se ve: la vista previa se descarta sin devolver el desplazamiento.
+        endPreview(restoringScroll: false)
         _ = dismissPalette()
         window?.makeFirstResponder(self)
         if composing {

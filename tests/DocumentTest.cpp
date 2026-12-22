@@ -158,3 +158,32 @@ TEST(DocumentTest, EngineAccess)
     ASSERT_TRUE(engine.document(id)->insertText("y"));
     EXPECT_EQ(engine.line(id, 0), "yx");
 }
+
+TEST(DocumentTest, LineTarget)
+{
+    using Status = editor::LineTarget::Status;
+    // La segunda línea: tabulación, ñ, un emoji de cuatro bytes y una «e» con acento combinado.
+    editor::Document document("uno\n\tñ😀e\xCC\x81z\ntres");
+    document.setIndentation({false, 4});
+    const auto selections = document.selections();
+    const auto column = [&](const char *query) {
+        const auto target = document.lineTarget(query);
+        EXPECT_EQ(target.status, Status::Ok) << query;
+        return target.position.column;
+    };
+    EXPECT_EQ(document.lineTarget(":2").position, (editor::TextPosition{1, 0}));
+    EXPECT_EQ(column(":2:1"), 0);
+    EXPECT_EQ(column("2:5"), 1) << "sin el «:» delante";
+    EXPECT_EQ(column(":2:3"), 0) << "dentro de la tabulación queda antes de ella";
+    EXPECT_EQ(column(":2:5"), 1);
+    EXPECT_EQ(column(":2:6"), 3);
+    EXPECT_EQ(column(":2:7"), 7);
+    EXPECT_EQ(column(":2:999"), 11) << "más allá, el final de la línea";
+    for (const char *query : {"", ":", ":2:", "2:"})
+        EXPECT_EQ(document.lineTarget(query).status, Status::Incomplete) << query;
+    for (const char *query : {"::2", ":0", ":abc", ":-1", ":2:0", ":2:x", ":2:3:4", ": 2", ":9999999999"})
+        EXPECT_EQ(document.lineTarget(query).status, Status::BadFormat) << query;
+    EXPECT_EQ(document.lineTarget(":4").status, Status::NoSuchLine);
+    EXPECT_EQ(document.lineTarget(":4:").status, Status::NoSuchLine);
+    EXPECT_EQ(document.selections(), selections) << "preguntar no mueve el cursor";
+}

@@ -58,6 +58,7 @@ public:
     void chooseFolder();
     void openFind(bool replace = false);
     void openPalette();
+    void openLinePalette();
     /// Agrega la carpeta a la barra y la muestra.
     void addFolder(const std::string &path);
     editor::DocumentId currentDocument() const { return m_current; }

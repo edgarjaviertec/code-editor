@@ -241,6 +241,18 @@ msgstr "Reemplazar…"
 msgid "Go to File…"
 msgstr "Ir a archivo…"
 
+msgid "Go to Line…"
+msgstr "Ir a línea…"
+
+msgid "That line does not exist"
+msgstr "Esa línea no existe"
+
+msgid "Type line or line:column"
+msgstr "Escribe línea o línea:columna"
+
+msgid "Line:column"
+msgstr "Línea:columna"
+
 msgid "Select Next Occurrence"
 msgstr "Seleccionar siguiente coincidencia"
 

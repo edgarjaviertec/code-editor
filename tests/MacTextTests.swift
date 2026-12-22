@@ -184,6 +184,36 @@ struct MacTextTests {
             command("deleteBackward:")
         }
 
+        // Ir a línea: la vista previa no toca las selecciones y Escape la devuelve.
+        let linePalette = FilePalette(canvas: view)
+        type((1...200).map { "línea \($0)\n" }.joined() + "e\u{301}z")
+        command("moveToBeginningOfDocument:")
+        let untouched = try engine.selections(of: id).items
+        let origin = scroll.contentView.bounds.origin
+        linePalette.openLine()
+        check(linePalette.isOpen && linePalette.isLineMode && linePalette.matches.isEmpty, "sin lista")
+        check(linePalette.query == "1:1" && view.previewPosition == nil, "abre con la posición del cursor")
+        linePalette.accept()
+        check(!linePalette.isOpen && scroll.contentView.bounds.origin == origin, "Enter sin cambios solo cierra")
+        linePalette.openLine()
+        linePalette.updateQuery(":150:3")
+        check(view.previewPosition == TextPosition(line: 149, column: 3), "vista previa")
+        check(scroll.contentView.bounds.origin.y > origin.y, "la vista previa desplaza")
+        check(try engine.selections(of: id).items == untouched, "la vista previa no mueve el cursor")
+        linePalette.close(restoreFocus: true)
+        check(view.previewPosition == nil && scroll.contentView.bounds.origin == origin, "Escape restaura")
+        linePalette.openLine()
+        linePalette.updateQuery(":999")
+        linePalette.accept()
+        check(linePalette.isOpen && !linePalette.lineError.isEmpty, "una línea que no existe no se acepta")
+        // La columna 2 cae dentro del grafema «é».
+        linePalette.updateQuery(":201:2")
+        linePalette.accept()
+        check(!linePalette.isOpen, "Enter cierra")
+        check(try engine.selections(of: id).items == [TextSelection(TextPosition(line: 200, column: 0))],
+              "salta al inicio del grafema")
+        clear()
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

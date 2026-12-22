@@ -178,6 +178,17 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private var shownSelection: [Int] = []
     private var indexer: FileIndexer?
     private var pendingQuery: DispatchWorkItem?
+    /// El campo pide una línea, «25:10» o «:25:10», y no hay lista.
+    private(set) var isLineMode = false
+    /// Abierta como «Ir a línea»: borrar el «:» no la convierte en la paleta de archivos.
+    private var lineOnly = false
+    private var lineQuery = ""
+    /// «línea:columna» del cursor con que se abrió «Ir a línea»; dejarla igual no mueve nada.
+    private var currentLine = ""
+    var query: String { field.stringValue }
+    var querySelection: NSRange? { field.currentEditor()?.selectedRange }
+    /// Por qué no vale lo escrito; vacío si vale o está a medias.
+    private(set) var lineError = ""
 
     /// Del borde del panel al campo, medidos a la vista: el borde del campo queda alineado con la selección.
     private static let marginX: CGFloat = 8
@@ -274,6 +285,10 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     /// Alto que pide el contenido, sin pasar de `available`: si no caben 5 filas se muestran
     /// menos, hasta 3. La lista se desplaza por dentro.
     func preferredHeight(available: CGFloat) -> CGFloat {
+        if isLineMode {
+            return FilePalette.marginY + FilePalette.fieldHeight
+                + (lineError.isEmpty ? FilePalette.marginY : FilePalette.statusHeight)
+        }
         let fixed = FilePalette.marginY + FilePalette.fieldHeight + FilePalette.listGap
             + FilePalette.listTopPadding + FilePalette.listBottomPadding + FilePalette.statusHeight
         let fitting = Int(max(0, available - fixed) / FilePalette.rowHeight)
@@ -294,6 +309,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         status.frame = NSRect(x: PaletteCellView.inset, y: ((FilePalette.statusHeight - height) / 2).rounded(),
                               width: max(0, bounds.width - 2 * PaletteCellView.inset), height: height)
         scroll.isHidden = rowCount == 0
+        status.isHidden = isLineMode && lineError.isEmpty
         let top = field.frame.minY - FilePalette.listGap
         scroll.frame = NSRect(x: 0, y: FilePalette.statusHeight, width: bounds.width,
                               height: max(0, top - FilePalette.statusHeight))
@@ -305,6 +321,9 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // Buscar en el documento y esta paleta no capturan texto a la vez.
         canvas?.unmarkText()
         pendingQuery?.cancel()
+        leaveLineMode()
+        lineOnly = false
+        currentLine = ""
         field.stringValue = ""
         matches = []
         offersFolder = !project.hasRoots
@@ -314,7 +333,75 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         window?.makeFirstResponder(field)
     }
 
+    /// «Ir a línea»: no necesita carpetas ni índice.
+    func openLine() {
+        canvas?.unmarkText()
+        stopSearching()
+        leaveLineMode()
+        lineOnly = true
+        matches = []
+        offersFolder = false
+        isHidden = false
+        let cursor = canvas?.statusState()
+        currentLine = cursor.map { "\($0.line):\($0.column)" } ?? ""
+        field.stringValue = currentLine
+        updateQuery(currentLine)
+        reloadList()
+        window?.makeFirstResponder(field)
+        // Todo seleccionado: lo que se escriba sustituye la posición actual.
+        field.currentEditor()?.selectedRange = NSRange(location: 0, length: currentLine.utf16.count)
+    }
+
+    private func stopSearching() {
+        pendingQuery?.cancel()
+        indexer?.pause()
+        indexer?.onResults = nil
+        indexer = nil
+    }
+
+    /// Sin lupa ni botón de borrar mientras pide una línea.
+    private func setPlainField(_ plain: Bool) {
+        guard let cell = field.cell as? NSSearchFieldCell else { return }
+        if plain {
+            cell.searchButtonCell = nil
+            cell.cancelButtonCell = nil
+        } else {
+            cell.resetSearchButtonCell()
+            cell.resetCancelButtonCell()
+        }
+        let hint = localized(plain ? "Line:column" : "Go to File")
+        field.placeholderString = hint
+        field.setAccessibilityLabel(hint)
+        field.needsDisplay = true
+    }
+
+    private func leaveLineMode() {
+        if isLineMode { canvas?.preview(nil) }
+        isLineMode = false
+        lineError = ""
+        setPlainField(false)
+    }
+
+    private func showLine(_ query: String) {
+        lineQuery = query
+        lineError = ""
+        let target = canvas?.lineTarget(query)
+        // Sin cambiar el destino del cursor no hay nada que mostrar: la vista se queda donde estaba.
+        switch query == currentLine ? nil : target?.status {
+        case Int(CE_LINE_OK): canvas?.preview(target?.position)
+        case Int(CE_LINE_NO_SUCH_LINE): lineError = localized("That line does not exist")
+        case Int(CE_LINE_BAD_FORMAT): lineError = localized("Type line or line:column")
+        default: break
+        }
+        // Con «25:» se sigue viendo la 25; sin número o con un error, la vista vuelve.
+        if !lineError.isEmpty || query.isEmpty || query == ":" || query == currentLine { canvas?.preview(nil) }
+        status.stringValue = lineError
+        superview?.needsLayout = true
+        needsLayout = true
+    }
+
     func close(restoreFocus: Bool) {
+        leaveLineMode()
         pendingQuery?.cancel()
         indexer?.pause()
         indexer?.onResults = nil
@@ -326,6 +413,26 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 
     func updateQuery(_ query: String) {
         pendingQuery?.cancel()
+        if lineOnly || query.hasPrefix(":") {
+            if !isLineMode {
+                isLineMode = true
+                setPlainField(true)
+                indexer?.pause()
+                matches = []
+                offersFolder = false
+                reloadList()
+            }
+            showLine(query)
+            return
+        }
+        if isLineMode {
+            leaveLineMode()
+            offersFolder = !(project?.hasRoots ?? false)
+            status.stringValue = ""
+            attachIndexer(query: query)
+            reloadList()
+            return
+        }
         let work = DispatchWorkItem { [weak self] in self?.indexer?.search(query) }
         pendingQuery = work
         DispatchQueue.main.asyncAfter(deadline: .now() + FilePalette.debounce, execute: work)
@@ -339,6 +446,19 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     }
 
     func accept() {
+        if isLineMode {
+            // Enter sin escribir nada solo cierra: no quita los demás cursores.
+            if lineQuery == currentLine { return close(restoreFocus: true) }
+            let target = canvas?.lineTarget(lineQuery)
+            guard let position = target?.position, target?.status == Int(CE_LINE_OK) else {
+                if !lineError.isEmpty { NSSound.beep() }
+                return
+            }
+            canvas?.endPreview(restoringScroll: false)
+            close(restoreFocus: true)
+            canvas?.jump(to: position)
+            return
+        }
         if offersFolder {
             close(restoreFocus: true)
             addFolder?()
@@ -375,6 +495,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             attachIndexer(query: field.stringValue)
             return
         }
+        if isLineMode { return }
         matches = found
         status.stringValue = !complete ? localized("Indexing folders…") : found.isEmpty ? localized("No results") : found.count == 1 ? localized("1 file") : localized("%ld files", found.count)
         reloadList()

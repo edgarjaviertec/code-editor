@@ -21,6 +21,10 @@
 "Find…" = "Find…";
 "Replace…" = "Replace…";
 "Go to File…" = "Go to File…";
+"Go to Line…" = "Go to Line…";
+"That line does not exist" = "That line does not exist";
+"Type line or line:column" = "Type line or line:column";
+"Line:column" = "Line:column";
 "Select Next Occurrence" = "Select Next Occurrence";
 "Expand Abbreviation" = "Expand Abbreviation";
 "View" = "View";

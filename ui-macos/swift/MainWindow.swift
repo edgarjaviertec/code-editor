@@ -234,6 +234,13 @@ final class MainWindow: NSObject, NSWindowDelegate {
         split.page.palette.open()
     }
 
+    func openLinePalette() {
+        guard let id = currentDocument, let split = split(of: id) else { return }
+        split.page.find.close(restoreFocus: false)
+        split.page.palette.project = split.sidebar.project
+        split.page.palette.openLine()
+    }
+
     private func makeWindow(for id: UInt64) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
@@ -397,6 +404,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         if let window = notification.object as? NSWindow, let id = document(of: window) {
             lastActive = id
+        }
+        // Al cambiar de pestaña, la vista previa de «Ir a línea» se cancela en la de origen.
+        for (id, other) in windows where other !== notification.object as? NSWindow {
+            guard let palette = split(of: id)?.page.palette, palette.isLineMode else { continue }
+            palette.close(restoreFocus: true)
         }
         syncTabs()
     }

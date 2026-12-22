@@ -203,8 +203,87 @@ void CodeCanvas::post(std::function<void()> task)
         });
 }
 
+std::string CodeCanvas::currentLineQuery() const
+{
+    const auto *current = document();
+    if (!current)
+        return "";
+    const editor::TextPosition cursor = selection().cursor;
+    return std::to_string(cursor.line + 1) + ':' + std::to_string(current->visualColumn(cursor));
+}
+
+editor::LineTarget CodeCanvas::lineTarget(const std::string &query) const
+{
+    const auto *current = document();
+    if (!current)
+        return {};
+    auto target = current->lineTarget(query);
+    if (target.status == editor::LineTarget::Status::Ok) {
+        const ui::EditableText text = segments(line(target.position.line));
+        const auto column = static_cast<std::size_t>(target.position.column);
+        std::size_t start = 0;
+        while (start < column && text.nextGrapheme(start) <= column)
+            start = text.nextGrapheme(start);
+        target.position.column = static_cast<int>(start);
+    }
+    return target;
+}
+
+void CodeCanvas::preview(std::optional<editor::TextPosition> position)
+{
+    if (!position) {
+        endPreview(true);
+        return;
+    }
+    if (!m_previewOrigin)
+        m_previewOrigin = m_scroll.scrollPosition();
+    m_preview = position;
+    requestPaint();
+    center(*position);
+}
+
+void CodeCanvas::endPreview(bool restoreScroll)
+{
+    ++m_previewGeneration;
+    if (restoreScroll && m_previewOrigin)
+        m_scroll.setScrollPosition(*m_previewOrigin);
+    m_previewOrigin.reset();
+    m_preview.reset();
+    requestPaint();
+}
+
+void CodeCanvas::jumpTo(editor::TextPosition position)
+{
+    endPreview(false);
+    select({position, position});
+    // Después del desplazamiento que encola «select», que solo acerca el cursor al borde.
+    center(position);
+    if (onStateChanged)
+        onStateChanged();
+}
+
+void CodeCanvas::center(editor::TextPosition position)
+{
+    m_widest = std::max(m_widest, lineLayout(position.line, modeOf(*this)).width());
+    requestLayout();
+    // Después de que el ScrollView conozca el tamaño nuevo.
+    post([this, position, document = m_documentGeneration, preview = ++m_previewGeneration] {
+        if (document != m_documentGeneration || preview != m_previewGeneration)
+            return;
+        const ui::RectF at = caretRect(position);
+        const auto viewport = m_scroll.geometry();
+        const double bottom = std::max(0.0, sizeHint().height - viewport.height);
+        // En horizontal se vuelve al principio salvo que el destino quede fuera.
+        m_scroll.setScrollPosition({std::max(0.0, at.x + at.width + insetX - viewport.width),
+                                    std::clamp(at.y + at.height / 2 - viewport.height / 2, 0.0, bottom)});
+        requestPaint();
+    });
+}
+
 void CodeCanvas::setDocument(editor::DocumentId id)
 {
+    if (id != m_id && onDocumentLeaving)
+        onDocumentLeaving();
     if (id == m_id) {
         requestPaint();
         return;
@@ -309,8 +388,10 @@ void CodeCanvas::paint(ui::Painter &painter)
             const double to = i == toPosition.line ? layout.cursorToX(toPosition.column) : layout.width() + 6;
             painter.fillRect({left + from, y, to - from, height}, theme.selection);
         }
+        if (m_preview && m_preview->line == i)
+            painter.fillRect({0, y, geometry().width, height}, theme.selection.withAlpha(0.4));
         if (LineGutter::isShown())
-            LineGutter::draw(painter, i + 1, left, y, scale, m_zoom, i == caret().line);
+            LineGutter::draw(painter, i + 1, left, y, scale, m_zoom, i == (m_preview ? m_preview->line : caret().line));
         layout.draw(painter, {left, y});
         if (!m_preedit.empty() && i == start.line) {
             const double from = layout.cursorToX(start.column);
@@ -324,6 +405,9 @@ void CodeCanvas::paint(ui::Painter &painter)
                     painter.fillRect({left + layout.cursorToX(cursor.column), y, 1.5, height}, theme.text);
             }
         }
+        // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
+        if (m_preview && m_preview->line == i)
+            painter.fillRect({left + layout.cursorToX(m_preview->column), y, 1.5, height}, theme.text);
         if (layout.width() > m_widest) {
             m_widest = layout.width();
             grew = true;
@@ -695,6 +779,8 @@ void CodeCanvas::textInput(const ui::TextInputEvent &event)
 
 void CodeCanvas::pointerPress(const ui::PointerEvent &event)
 {
+    // El clic cae donde se ve: la vista previa se descarta sin devolver el desplazamiento.
+    endPreview(false);
     if (dismissPalette)
         dismissPalette();
     setFocus(ui::FocusReason::Mouse);

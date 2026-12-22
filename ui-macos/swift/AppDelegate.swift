@@ -119,6 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.openPalette()
     }
 
+    @objc func openLinePalette(_ sender: Any?) {
+        mainWindow?.openLinePalette()
+    }
+
     @objc func addFolder(_ sender: Any?) {
         mainWindow?.addFolder()
     }
@@ -182,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, localized("Find…"), #selector(openFind(_:)), "f")
         add(editing, localized("Replace…"), #selector(openReplace(_:)), "r")
         add(editing, localized("Go to File…"), #selector(openPalette(_:)), "p")
+        add(editing, localized("Go to Line…"), #selector(openLinePalette(_:)), "g", .control)
         add(editing, localized("Select Next Occurrence"), #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
         add(editing, localized("Expand Abbreviation"), #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])
         let view = submenu(localized("View"))

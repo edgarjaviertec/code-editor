@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/timer.h"
+#include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/UndoStack.hpp"
 #include "ui/view.h"
@@ -44,6 +45,18 @@ public:
     /// Expande con Emmet la abreviatura antes de cada cursor, en el lenguaje del documento.
     /// false, sin cambiar nada, si ninguna se reconoce.
     bool expandAbbreviation();
+    /// «línea:columna» del cursor principal, como las muestra la barra de estado.
+    std::string currentLineQuery() const;
+    /// Como el motor, pero sin partir un grafema.
+    editor::LineTarget lineTarget(const std::string &query) const;
+    /// Muestra un destino sin mover el cursor. Sin valor devuelve la vista a como estaba.
+    void preview(std::optional<editor::TextPosition> position);
+    void endPreview(bool restoreScroll);
+    /// Deja un solo cursor en el destino, a media altura si hay sitio.
+    void jumpTo(editor::TextPosition position);
+    std::optional<editor::TextPosition> previewPosition() const { return m_preview; }
+    /// Se llama antes de cambiar de documento, todavía con el anterior a la vista.
+    std::function<void()> onDocumentLeaving;
     /// La primera línea.
     std::string text() const;
     /// La posición del texto más cercana a un punto de la vista.
@@ -101,6 +114,7 @@ private:
     void setZoom(double zoom);
     void changed();
     void reveal();
+    void center(editor::TextPosition position);
     /// Una tarea para después que se anula si la vista ya no existe.
     void post(std::function<void()> task);
 
@@ -113,6 +127,12 @@ private:
     int m_preeditCursor = 0;
     /// La columna en puntos que intentan conservar las flechas verticales.
     double m_desiredX = -1;
+    /// El destino de «Ir a línea» mientras se escribe: las selecciones del motor no cambian hasta confirmar.
+    std::optional<editor::TextPosition> m_preview;
+    /// Dónde estaba el desplazamiento antes de la primera vista previa.
+    std::optional<ui::PointF> m_previewOrigin;
+    /// Anula un centrado pendiente cuando la vista previa ya es otra.
+    std::uint64_t m_previewGeneration = 0;
     /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
     double m_widest = 0;
     double m_zoom = 1;

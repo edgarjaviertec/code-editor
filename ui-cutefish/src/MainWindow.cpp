@@ -335,6 +335,14 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         m_palette->close(false);
         return true;
     };
+    m_palette->onCurrentLine = [this] { return m_canvas->currentLineQuery(); };
+    m_palette->onLineTarget = [this](const std::string &query) { return m_canvas->lineTarget(query); };
+    m_palette->onLinePreview = [this](std::optional<editor::TextPosition> position) { m_canvas->preview(position); };
+    m_palette->onLineAccept = [this](editor::TextPosition position) { m_canvas->jumpTo(position); };
+    m_canvas->onDocumentLeaving = [this] {
+        if (m_palette->isLineMode())
+            m_palette->close();
+    };
     m_palette->onAddFolder = [this] { post([this] { chooseFolder(); }); };
     m_palette->onOpenFile = [this](const std::string &path) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
@@ -378,6 +386,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 'f', [this] { openFind(); });
     shortcut(ui::ControlModifier, 'r', [this] { openFind(true); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
+    shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
@@ -453,6 +462,7 @@ void MainWindow::buildMenu()
     add(editing, tr("Find…"), [this] { openFind(); }, "f", control);
     add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
+    add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
     edit(editing, tr("Select Next Occurrence"), 'd', control);
     add(editing, tr("Expand Abbreviation"), [this] {
         m_canvas->setFocus();
@@ -522,6 +532,12 @@ void MainWindow::openPalette()
 {
     m_findBar->close();
     m_palette->open();
+}
+
+void MainWindow::openLinePalette()
+{
+    m_findBar->close();
+    m_palette->openLine();
 }
 
 void MainWindow::moveCurrentTabToNewWindow()
@@ -892,16 +908,7 @@ void MainWindow::updateStatus()
     const editor::TextPosition cursor = selections.items[selections.primary].cursor;
     StatusBar::State state;
     state.line = cursor.line + 1;
-    // Columna visual: la tabulación avanza hasta el siguiente múltiplo de 4, como dibuja el lienzo.
-    const std::string &text = document->buffer().line(cursor.line);
-    int column = 0;
-    for (std::size_t i = 0; i < static_cast<std::size_t>(cursor.column) && i < text.size(); ++i) {
-        // Cuenta cada carácter una vez: se saltan los bytes de continuación UTF-8.
-        if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-            continue;
-        column += text[i] == '\t' ? document->indentation().tabSize - column % document->indentation().tabSize : 1;
-    }
-    state.column = column + 1;
+    state.column = document->visualColumn(cursor);
     const editor::TextRange range = document->primaryRange();
     if (!(range.start == range.end))
         state.selected = static_cast<long long>(editor::Unicode::utf16Length(document->buffer().text(range)));

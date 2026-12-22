@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/thread_pool.h"
+#include "editor/Document.hpp"
 #include "editor/FileIndex.hpp"
 #include "editor/Workspace.hpp"
 #include "ui/view.h"
@@ -8,6 +9,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,9 @@ public:
     ~FilePalette() override;
 
     void open();
+    /// «Ir a línea»: el campo con la posición del cursor y sin lista; no necesita carpetas ni índice.
+    void openLine();
+    bool isLineMode() const { return m_lineMode; }
     void close(bool restoreFocus = true);
     void moveSelection(int delta);
     /// Abre el archivo seleccionado; sin carpetas, ofrece agregar una.
@@ -45,6 +50,13 @@ public:
     std::function<void(const std::string &path)> onOpenFile;
     std::function<void()> onAddFolder;
     std::function<void()> onRestoreFocus;
+    /// «línea:columna» del cursor, con lo que se abre «Ir a línea».
+    std::function<std::string()> onCurrentLine;
+    /// Lo que pide «:línea:columna» en el documento a la vista.
+    std::function<editor::LineTarget(const std::string &query)> onLineTarget;
+    /// Muestra un destino sin mover el cursor; sin valor, devuelve la vista a como estaba.
+    std::function<void(std::optional<editor::TextPosition>)> onLinePreview;
+    std::function<void(editor::TextPosition)> onLineAccept;
 
 protected:
     void layout() override;
@@ -70,6 +82,11 @@ private:
     void finishStep(Step step);
     void showHits(std::vector<editor::FileHit> hits);
     void cancelTimer();
+    void showLine(const std::string &query);
+    void leaveLineMode();
+    /// Vuelve a la lista de archivos de una paleta recién abierta o que deja de pedir una línea.
+    void startSearch(const std::string &query);
+    void relayout();
 
     editor::Workspace &m_workspace;
     std::shared_ptr<editor::FileIndex> m_index;
@@ -82,6 +99,12 @@ private:
     std::string m_query;
     int m_timer = -1;
     bool m_offersFolder = false;
+    bool m_lineMode = false;
+    /// Abierta como «Ir a línea»: borrar el «:» no la convierte en la paleta de archivos.
+    bool m_lineOnly = false;
+    std::string m_lineQuery;
+    /// La entrada con que se abrió «Ir a línea»; dejarla igual no mueve nada.
+    std::string m_currentLine;
     std::vector<editor::FileHit> m_hits;
     int m_selected = -1;
     std::string m_status;

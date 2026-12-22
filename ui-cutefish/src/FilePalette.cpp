@@ -57,6 +57,23 @@ class FilePalette::Field final : public ui::SearchField {
 public:
     explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette) {}
 
+    /// Sin lupa ni botón de borrar mientras pide una línea.
+    void setPlain(bool plain)
+    {
+        if (m_plain == plain)
+            return;
+        m_plain = plain;
+        setPlaceholder(plain ? tr("Line:column") : tr("Go to File"));
+        for (const auto &child : children())
+            child->setVisible(true);
+        // Devuelve los márgenes de los iconos y la visibilidad del botón según el texto.
+        setIconMetrics(12, 8, 7);
+        SearchField::textChanged();
+        applyPlain();
+        requestLayout();
+        requestPaint();
+    }
+
 protected:
     // Solo la píldora de relleno: sin borde ni anillo de foco (decisión del usuario, como en macOS).
     // SearchField::paint los dibujaría siempre, así que se salta y se llama al de TextField.
@@ -66,6 +83,18 @@ protected:
         painter.drawRoundedRect(bounds, {bounds.height / 2, 0, ui::Corners::Circular},
                                 ui::Theme::current().text.withAlpha(0.06));
         ui::TextField::paint(painter);
+    }
+
+    void layout() override
+    {
+        SearchField::layout();
+        applyPlain();
+    }
+
+    void textChanged() override
+    {
+        SearchField::textChanged();
+        applyPlain();
     }
 
     bool keyPress(const ui::KeyEvent &event) override
@@ -89,7 +118,18 @@ protected:
     }
 
 private:
+    // Las lupas son vistas hijas privadas del campo del toolkit: solo se pueden ocultar así.
+    void applyPlain()
+    {
+        if (!m_plain)
+            return;
+        for (const auto &child : children())
+            child->setVisible(false);
+        setTextMargins(12, 12);
+    }
+
     FilePalette &m_palette;
+    bool m_plain = false;
 };
 
 class FilePalette::Row final : public ui::View {
@@ -227,11 +267,15 @@ double FilePalette::preferredHeight(double available) const
     const double field = m_field->sizeHint().height;
     const double strip = statusStrip();
     const double fixed = edge() + field + kListGap + strip;
+    const double scale = window() ? window()->scale() : 1.0;
+    if (m_lineMode) {
+        const double line = m_status.empty() ? edge() * 2 + field : edge() + field + kEmptyGap + strip;
+        return std::round(line * scale) / scale;
+    }
     const auto fitting = static_cast<std::size_t>(std::max(0.0, available - fixed) / kRow);
     const std::size_t limit = std::min(std::max(fitting, kMinimumRows), kVisibleRows);
     const std::size_t rows = std::min(rowCount(), limit);
     // En píxeles físicos enteros: con un alto fraccionario el borde inferior se difumina.
-    const double scale = window() ? window()->scale() : 1.0;
     const double height = rows == 0 ? edge() + field + kEmptyGap + strip : fixed + static_cast<double>(rows) * kRow;
     return std::round(height * scale) / scale;
 }
@@ -263,12 +307,22 @@ void FilePalette::paint(ui::Painter &painter)
 void FilePalette::open()
 {
     cancelTimer();
+    leaveLineMode();
+    m_lineOnly = false;
+    m_currentLine.clear();
+    setVisible(true);
     m_field->setText("");
-    m_query.clear();
+    cancelTimer();
+    startSearch("");
+    m_field->setFocus();
+}
+
+void FilePalette::startSearch(const std::string &query)
+{
+    m_query = query;
     m_hits.clear();
     m_selected = -1;
     m_offersFolder = m_workspace.roots().empty();
-    setVisible(true);
     if (m_offersFolder) {
         m_status = tr("No folders open");
         select(0);
@@ -278,16 +332,69 @@ void FilePalette::open()
         startStep();
     }
     m_statusLabel->setText(m_status);
+    m_statusLabel->setVisible(true);
     m_list->setRowCount(rowCount());
     m_list->reload();
+    relayout();
+}
+
+void FilePalette::openLine()
+{
+    cancelTimer();
+    leaveLineMode();
+    m_lineOnly = true;
+    setVisible(true);
+    // El cambio del texto entra en el modo de línea.
+    m_currentLine = onCurrentLine ? onCurrentLine() : "";
+    m_field->setText(m_currentLine);
+    updateQuery(m_currentLine);
+    m_field->setFocus();
+    // Todo seleccionado: lo que se escriba sustituye la posición actual.
+    m_field->select(0, m_currentLine.size());
+}
+
+void FilePalette::leaveLineMode()
+{
+    if (m_lineMode && onLinePreview)
+        onLinePreview(std::nullopt);
+    m_lineMode = false;
+    m_field->setPlain(false);
+}
+
+void FilePalette::showLine(const std::string &query)
+{
+    using Status = editor::LineTarget::Status;
+    m_lineQuery = query;
+    // Sin cambiar el destino del cursor no hay nada que mostrar: la vista se queda donde estaba.
+    const bool unchanged = query == m_currentLine;
+    const auto target = unchanged ? editor::LineTarget{Status::Incomplete}
+        : onLineTarget ? onLineTarget(query) : editor::LineTarget{};
+    m_status = target.status == Status::NoSuchLine ? std::string(tr("That line does not exist"))
+        : target.status == Status::BadFormat ? std::string(tr("Type line or line:column"))
+                                              : std::string();
+    if (onLinePreview) {
+        // Con «25:» se sigue viendo la 25; sin número o con un error, la vista vuelve.
+        if (target.status == Status::Ok)
+            onLinePreview(target.position);
+        else if (!m_status.empty() || query.empty() || query == ":" || unchanged)
+            onLinePreview(std::nullopt);
+    }
+    m_statusLabel->setText(m_status);
+    m_statusLabel->setVisible(!m_status.empty());
+    relayout();
+}
+
+void FilePalette::relayout()
+{
+    requestLayout();
     if (ui::View *container = parent())
         container->requestLayout();
-    m_field->setFocus();
 }
 
 void FilePalette::close(bool restoreFocus)
 {
     cancelTimer();
+    leaveLineMode();
     // Los tramos futuros se pausan; el que está en vuelo termina y su respuesta se descarta.
     if (m_cancel)
         m_cancel->store(true);
@@ -301,6 +408,27 @@ void FilePalette::close(bool restoreFocus)
 void FilePalette::updateQuery(const std::string &query)
 {
     cancelTimer();
+    // Pedir una línea es inmediato: no hay nada que recorrer.
+    if (m_lineOnly || query.starts_with(':')) {
+        if (!m_lineMode) {
+            m_lineMode = true;
+            m_field->setPlain(true);
+            if (m_cancel)
+                m_cancel->store(true);
+            m_offersFolder = false;
+            m_hits.clear();
+            m_selected = -1;
+            m_list->setRowCount(0);
+            m_list->reload();
+        }
+        showLine(query);
+        return;
+    }
+    if (m_lineMode) {
+        leaveLineMode();
+        startSearch(query);
+        return;
+    }
     m_timer = cutefish::base::EventLoop::current()->startTimer(kDebounce, false, [this, query] {
         m_timer = -1;
         m_query = query;
@@ -332,6 +460,23 @@ void FilePalette::moveSelection(int delta)
 
 void FilePalette::accept()
 {
+    if (m_lineMode) {
+        // Enter sin escribir nada solo cierra: no quita los demás cursores.
+        if (m_lineQuery == m_currentLine) {
+            close();
+            return;
+        }
+        const auto target = onLineTarget ? onLineTarget(m_lineQuery) : editor::LineTarget{};
+        if (target.status != editor::LineTarget::Status::Ok)
+            return;
+        // El destino se confirma sin devolver antes la vista.
+        m_lineMode = false;
+        m_field->setPlain(false);
+        close();
+        if (onLineAccept)
+            onLineAccept(target.position);
+        return;
+    }
     if (m_offersFolder) {
         close();
         if (onAddFolder)
@@ -368,7 +513,7 @@ void FilePalette::ensureIndex()
 
 void FilePalette::startStep()
 {
-    if (m_busy || !isOpen() || m_offersFolder)
+    if (m_busy || !isOpen() || m_offersFolder || m_lineMode)
         return;
     m_busy = true;
     m_cancel = std::make_shared<std::atomic_bool>(false);
@@ -390,7 +535,7 @@ void FilePalette::finishStep(Step step)
         return;
     m_busy = false;
     m_indexComplete = step.complete;
-    if (!isOpen())
+    if (!isOpen() || m_lineMode)
         return;
     if (m_workspace.revision() != m_indexRevision) {
         ensureIndex();

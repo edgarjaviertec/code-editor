@@ -338,6 +338,68 @@ void Document::setSelections(Selections next)
     m_undo.seal();
 }
 
+LineTarget Document::lineTarget(std::string_view query) const
+{
+    using Status = LineTarget::Status;
+    // Nueve cifras caben en un int; más que eso no es una línea ni una columna.
+    const auto number = [](std::string_view text) -> int {
+        if (text.empty() || text.size() > 9)
+            return 0;
+        int value = 0;
+        for (const char c : text) {
+            if (c < '0' || c > '9')
+                return 0;
+            value = value * 10 + (c - '0');
+        }
+        return value;
+    };
+    // El «:» solo lo necesita la paleta de archivos, para no confundir un número con un nombre.
+    if (query.starts_with(':'))
+        query.remove_prefix(1);
+    if (query.empty())
+        return {Status::Incomplete};
+    const auto separator = query.find(':');
+    const int line = number(query.substr(0, separator));
+    if (line == 0)
+        return {Status::BadFormat};
+    if (line > m_buffer.lineCount())
+        return {Status::NoSuchLine};
+    int column = 1;
+    if (separator != std::string_view::npos) {
+        const auto rest = query.substr(separator + 1);
+        if (rest.empty())
+            return {Status::Incomplete};
+        column = number(rest);
+        if (column == 0)
+            return {Status::BadFormat};
+    }
+    const std::string &text = m_buffer.line(line - 1);
+    std::size_t at = 0;
+    for (int visual = 0; at < text.size();) {
+        visual += text[at] == '\t' ? m_indentation.tabSize - visual % m_indentation.tabSize : 1;
+        if (visual > column - 1)
+            break;
+        do {
+            ++at;
+        } while (at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80);
+    }
+    return {Status::Ok, {line - 1, static_cast<int>(at)}};
+}
+
+int Document::visualColumn(TextPosition position) const
+{
+    position = m_buffer.clamp(position);
+    const std::string &text = m_buffer.line(position.line);
+    int column = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(position.column) && i < text.size(); ++i) {
+        // Cada carácter cuenta una vez: se saltan los bytes de continuación UTF-8.
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
+            continue;
+        column += text[i] == '\t' ? m_indentation.tabSize - column % m_indentation.tabSize : 1;
+    }
+    return column + 1;
+}
+
 bool Document::insertText(std::string_view utf8)
 {
     if (!Unicode::isValid(utf8))

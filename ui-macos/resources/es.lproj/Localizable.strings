@@ -21,6 +21,10 @@
 "Find…" = "Buscar…";
 "Replace…" = "Reemplazar…";
 "Go to File…" = "Ir a archivo…";
+"Go to Line…" = "Ir a línea…";
+"That line does not exist" = "Esa línea no existe";
+"Type line or line:column" = "Escribe línea o línea:columna";
+"Line:column" = "Línea:columna";
 "Select Next Occurrence" = "Seleccionar siguiente coincidencia";
 "Expand Abbreviation" = "Expandir abreviatura";
 "View" = "Visualización";

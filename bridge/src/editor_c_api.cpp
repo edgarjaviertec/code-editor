@@ -229,6 +229,27 @@ int ce_indent(CEEngine *engine, CEDocument id, int unindent)
     });
 }
 
+int ce_line_target(const CEEngine *engine, CEDocument id, CEBytes query, int *status, CEPosition *position)
+{
+    if (!engine || !status || !position || (!query.data && query.size > 0))
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    try {
+        const std::string_view view = query.size == 0
+            ? std::string_view() : std::string_view(reinterpret_cast<const char *>(query.data), query.size);
+        const auto target = document->lineTarget(view);
+        static_assert(static_cast<int>(editor::LineTarget::Status::Ok) == CE_LINE_OK
+                      && static_cast<int>(editor::LineTarget::Status::NoSuchLine) == CE_LINE_NO_SUCH_LINE);
+        *status = static_cast<int>(target.status);
+        *position = {target.position.line, target.position.column};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
 int ce_indentation(const CEEngine *engine, CEDocument id, CEIndentation *out)
 {
     if (!engine || !out)
