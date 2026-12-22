@@ -28,6 +28,7 @@ struct LineStarts {
 struct CEEngine {
     editor::EditorEngine engine;
     std::string error;
+    int fileError = CE_FILE_NO_ERROR;
     std::string clipboard;
     // Se rehace entera tras cada edición; bastaría rehacer desde la línea tocada.
     mutable std::unordered_map<CEDocument, LineStarts> starts;
@@ -97,9 +98,20 @@ bool readPath(CEBytes bytes, std::string &path)
     return path.find('\0') == std::string::npos;
 }
 
+static_assert(CE_FILE_NOT_REGULAR == static_cast<int>(editor::FileError::NotRegularFile)
+              && CE_FILE_UNSAVED == static_cast<int>(editor::FileError::Unsaved));
+
+void clearError(CEEngine *engine)
+{
+    engine->error.clear();
+    engine->fileError = CE_FILE_NO_ERROR;
+}
+
 int fail(CEEngine *engine, const std::error_code &ec)
 {
     engine->error = ec.message();
+    const bool own = ec.category() == editor::make_error_code(editor::FileError::Binary).category();
+    engine->fileError = own ? ec.value() : CE_FILE_NO_ERROR;
     return ec == editor::FileError::Conflict ? CE_CONFLICT : CE_FAILURE;
 }
 
@@ -116,7 +128,7 @@ int saveTo(CEEngine *engine, CEDocument id, CEBytes bytes, bool overwrite)
     if (!engine)
         return CE_INVALID_ARGUMENT;
     try {
-        engine->error.clear();
+        clearError(engine);
         std::string path;
         if (!readPath(bytes, path))
             return CE_INVALID_ARGUMENT;
@@ -290,7 +302,7 @@ int ce_open(CEEngine *engine, CEBytes path, CEDocument *out)
     if (!engine || !out)
         return CE_INVALID_ARGUMENT;
     try {
-        engine->error.clear();
+        clearError(engine);
         std::string name;
         if (!readPath(path, name))
             return CE_INVALID_ARGUMENT;
@@ -320,7 +332,7 @@ int ce_save(CEEngine *engine, CEDocument id)
     if (!engine)
         return CE_INVALID_ARGUMENT;
     try {
-        engine->error.clear();
+        clearError(engine);
         const editor::Document *document = engine->engine.document(id);
         if (!document)
             return CE_NOT_FOUND;
@@ -338,7 +350,7 @@ int ce_close(CEEngine *engine, CEDocument id, int discard)
     if (!engine)
         return CE_INVALID_ARGUMENT;
     try {
-        engine->error.clear();
+        clearError(engine);
         if (!engine->engine.document(id))
             return CE_NOT_FOUND;
         engine->starts.erase(id);
@@ -448,7 +460,7 @@ int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding)
     try {
         if (!engine->engine.document(id))
             return CE_NOT_FOUND;
-        engine->error.clear();
+        clearError(engine);
         std::error_code ec;
         const std::string_view name(reinterpret_cast<const char *>(encoding.data), encoding.size);
         if (!engine->engine.reopen(id, name, ec))
@@ -466,7 +478,7 @@ int ce_reload_from_disk(CEEngine *engine, CEDocument id)
     try {
         if (!engine->engine.document(id))
             return CE_NOT_FOUND;
-        engine->error.clear();
+        clearError(engine);
         std::error_code ec;
         if (!engine->engine.reload(id, ec))
             return fail(engine, ec);
@@ -474,6 +486,11 @@ int ce_reload_from_disk(CEEngine *engine, CEDocument id)
     } catch (...) {
         return CE_FAILURE;
     }
+}
+
+int ce_file_error(const CEEngine *engine)
+{
+    return engine ? engine->fileError : CE_FILE_NO_ERROR;
 }
 
 int ce_error_message(const CEEngine *engine, CEBytes *out)
@@ -534,7 +551,7 @@ int ce_finish_file_job(CEEngine *engine, CEFileJob *job, CEDocument *out)
     if (!engine || !job || !out || !job->performed)
         return CE_INVALID_ARGUMENT;
     try {
-        engine->error.clear();
+        clearError(engine);
         job->performed = false;
         std::error_code ec;
         const CEDocument id = engine->engine.finish(std::move(job->result), ec);

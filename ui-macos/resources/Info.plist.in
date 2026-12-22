@@ -6,7 +6,7 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Archivo de texto o código</string>
+            <string>Text or code file</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <!-- Alternate: aparece en «Abrir con» sin quitarle a otra app el programa predeterminado. -->
@@ -21,7 +21,7 @@
         </dict>
     </array>
     <key>CFBundleDevelopmentRegion</key>
-    <string>es</string>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>${EDITOR_DISPLAY_NAME}</string>
     <key>CFBundleIdentifier</key>

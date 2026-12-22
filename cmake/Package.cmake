@@ -20,7 +20,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
         set(CPACK_GENERATOR DEB)
         set(CPACK_PACKAGE_NAME "${EDITOR_EXECUTABLE}")
         set(CPACK_PACKAGE_VERSION "${EDITOR_INITIAL_VERSION}") # se sustituye al empaquetar
-        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Editor de código con motor común en C++")
+        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Code editor with a shared C++ engine")
         set(CPACK_PACKAGE_CONTACT "${EDITOR_PACKAGE_MAINTAINER}")
         set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
         set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${EDITOR_PACKAGE_MAINTAINER}")

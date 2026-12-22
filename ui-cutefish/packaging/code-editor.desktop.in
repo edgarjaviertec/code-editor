@@ -2,12 +2,14 @@
 Version=1.0
 Type=Application
 Name=@EDITOR_DISPLAY_NAME@
-Comment=Editor de código
+Comment=Code editor
+Comment[es]=Editor de código
 Exec=@EDITOR_EXECUTABLE@ %F
 Icon=@EDITOR_EXECUTABLE@
 Terminal=false
 Categories=Development;TextEditor;Utility;
-Keywords=código;editor;texto;html;css;javascript;php;
+Keywords=code;editor;text;html;css;javascript;php;
+Keywords[es]=código;editor;texto;html;css;javascript;php;
 # Debe coincidir con setApplicationId(): así el escritorio asocia la ventana con esta entrada.
 StartupWMClass=@EDITOR_EXECUTABLE@
 # Los tipos que el motor reconoce (resaltado y apertura); las carpetas se abren con «Abrir carpeta…».

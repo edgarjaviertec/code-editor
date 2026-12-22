@@ -973,3 +973,11 @@ TEST_F(CutefishTest, FilePaletteFindsInCollapsedRoots)
     fs::remove_all(folder, ignored);
     fs::remove_all(extra, ignored);
 }
+
+// Sin catálogo salen en inglés; lo que no es del motor lo redacta el sistema.
+TEST(Cutefish, OwnFileErrorsAreWordedByTheInterface)
+{
+    EXPECT_EQ(errorText(editor::make_error_code(editor::FileError::Binary)), "The file appears to be binary");
+    const std::error_code missing = std::make_error_code(std::errc::no_such_file_or_directory);
+    EXPECT_EQ(errorText(missing), missing.message());
+}

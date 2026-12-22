@@ -37,6 +37,16 @@
 "Tab Width: %ld" = "Tab Width: %ld";
 "Plain Text" = "Plain Text";
 "Engine error (%d)" = "Engine error (%d)";
+"Not a regular file" = "Not a regular file";
+"The file appears to be binary" = "The file appears to be binary";
+"The file is not valid UTF-8" = "The file is not valid UTF-8";
+"The file mixes LF and CRLF line endings" = "The file mixes LF and CRLF line endings";
+"The file changed on disk or already exists" = "The file changed on disk or already exists";
+"The destination is already open in another document" = "The destination is already open in another document";
+"The document has no path yet" = "The document has no path yet";
+"The file is not valid in that encoding" = "The file is not valid in that encoding";
+"Some characters cannot be represented in the chosen encoding" = "Some characters cannot be represented in the chosen encoding";
+"The document has unsaved changes" = "The document has unsaved changes";
 "Could not open “%@”" = "Could not open “%@”";
 "Untitled.txt" = "Untitled.txt";
 "Could not save “%@”" = "Could not save “%@”";

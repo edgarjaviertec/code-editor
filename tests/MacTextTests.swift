@@ -581,6 +581,17 @@ struct MacTextTests {
         check(try engine.line(0, in: syntaxID) == sample, "tema y resaltado conservan el texto")
         check(try !engine.undo(in: syntaxID), "tema y resaltado no escriben en el historial")
 
+        // Las causas propias del motor llegan a la interfaz por código; sin catálogo, en inglés.
+        let binaryURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ce-binary-\(getpid())")
+        try Data([0x61, 0x00, 0x62]).write(to: binaryURL)
+        defer { try? FileManager.default.removeItem(at: binaryURL) }
+        do {
+            _ = try engine.open(binaryURL)
+            check(false, "un archivo binario no se abre")
+        } catch {
+            check(error.localizedDescription == "The file appears to be binary", "causa del archivo binario")
+        }
+
         if failures > 0 { exit(1) }
     }
 }

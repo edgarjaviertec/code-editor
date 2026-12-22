@@ -862,7 +862,7 @@ void MainWindow::reopenWithEncoding(const std::string &encoding)
         const editor::DocumentId id = m_current;
         std::error_code ec;
         if (!m_files.engine().reopen(id, encoding, ec)) {
-            report(tr("Could not reopen with another encoding"), ec.message());
+            report(tr("Could not reopen with another encoding"), errorText(ec));
             return;
         }
         m_canvas->indentationChanged(true);
@@ -874,7 +874,7 @@ bool MainWindow::reloadFromDisk(editor::DocumentId id)
 {
     std::error_code ec;
     if (!m_files.engine().reload(id, ec)) {
-        report(tr("Could not reload the file"), ec.message());
+        report(tr("Could not reload the file"), errorText(ec));
         return false;
     }
     if (id == m_current)

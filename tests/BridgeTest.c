@@ -104,8 +104,10 @@ int main(void)
         CHECK(ce_new_document(engine, bytes("uno\ndos\n", 8), &doc) == CE_OK);
         CHECK(ce_save(engine, doc) == CE_FAILURE);
         CHECK(ce_error_message(engine, &text) == CE_OK && text.size > 0);
+        CHECK(ce_file_error(engine) == CE_FILE_NO_PATH);
         CHECK(ce_save_as(engine, doc, path) == CE_OK);
         CHECK(ce_error_message(engine, &text) == CE_OK && text.size == 0);
+        CHECK(ce_file_error(engine) == CE_FILE_NO_ERROR);
         CHECK(ce_path(engine, doc, &text) == CE_OK && text.size >= sizeof name - 1);
         CHECK(ce_open(engine, path, &again) == CE_OK && again == doc);
 

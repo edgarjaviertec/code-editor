@@ -157,6 +157,13 @@ int ce_reopen_with_encoding(CEEngine *engine, CEDocument id, CEBytes encoding);
 int ce_reload_from_disk(CEEngine *engine, CEDocument id);
 /* Detalle del último fallo de abrir, guardar o cerrar; vale hasta la siguiente de ellas. */
 int ce_error_message(const CEEngine *engine, CEBytes *out);
+
+/* Causa propia del último fallo de archivo; CE_FILE_NO_ERROR si no hubo o si lo redactó el sistema.
+   Las interfaces traducen por este código y usan ce_error_message para el resto. */
+enum { CE_FILE_NO_ERROR = 0, CE_FILE_NOT_REGULAR = 1, CE_FILE_BINARY = 2, CE_FILE_INVALID_UTF8 = 3,
+       CE_FILE_MIXED_LINE_ENDINGS = 4, CE_FILE_CONFLICT = 5, CE_FILE_ALREADY_OPEN = 6, CE_FILE_NO_PATH = 7,
+       CE_FILE_UNDECODABLE = 8, CE_FILE_UNENCODABLE = 9, CE_FILE_UNSAVED = 10 };
+int ce_file_error(const CEEngine *engine);
 /* E/S en tres pasos: preparar y terminar en el hilo del motor; ejecutar en
    cualquiera. Cada trabajo se destruye siempre, se termine o no. */
 typedef struct CEFileJob CEFileJob;

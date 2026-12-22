@@ -13,6 +13,25 @@
 namespace i18n = cutefish::i18n;
 using i18n::tr;
 
+std::string errorText(const std::error_code &ec)
+{
+    if (ec.category() != editor::make_error_code(editor::FileError::Binary).category())
+        return ec.message();
+    switch (static_cast<editor::FileError>(ec.value())) {
+    case editor::FileError::NotRegularFile: return tr("Not a regular file");
+    case editor::FileError::Binary: return tr("The file appears to be binary");
+    case editor::FileError::InvalidUtf8: return tr("The file is not valid UTF-8");
+    case editor::FileError::MixedLineEndings: return tr("The file mixes LF and CRLF line endings");
+    case editor::FileError::Conflict: return tr("The file changed on disk or already exists");
+    case editor::FileError::AlreadyOpen: return tr("The destination is already open in another document");
+    case editor::FileError::NoPath: return tr("The document has no path yet");
+    case editor::FileError::Undecodable: return tr("The file is not valid in that encoding");
+    case editor::FileError::Unencodable: return tr("Some characters cannot be represented in the chosen encoding");
+    case editor::FileError::Unsaved: return tr("The document has unsaved changes");
+    }
+    return ec.message();
+}
+
 namespace {
 
 std::string name(const std::string &path)
@@ -130,7 +149,7 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
                 host = m_windows.begin()->second.get();
             if (ec) {
                 if (host)
-                    host->report(i18n::format(tr("Could not open “{name}”"), {{"name", name(path)}}), ec.message());
+                    host->report(i18n::format(tr("Could not open “{name}”"), {{"name", name(path)}}), errorText(ec));
                 return;
             }
             if (MainWindow *owner = windowOf(id)) {
@@ -223,7 +242,7 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
             return;
         }
         if (ec && host)
-            host->report(i18n::format(tr("Could not save “{name}”"), {{"name", name(path)}}), ec.message());
+            host->report(i18n::format(tr("Could not save “{name}”"), {{"name", name(path)}}), errorText(ec));
         if (done)
             done(!ec);
     });

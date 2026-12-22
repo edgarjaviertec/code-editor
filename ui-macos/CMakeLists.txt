@@ -51,7 +51,8 @@ foreach(language ${languages})
         VERBATIM
     )
     # La copia va detrás del enlazado: sin esta dependencia, cambiar solo un texto no la repite.
-    set_property(TARGET code_editor_mac APPEND PROPERTY LINK_DEPENDS "${lproj}/Localizable.strings")
+    set_property(TARGET code_editor_mac APPEND PROPERTY LINK_DEPENDS
+        "${lproj}/Localizable.strings" "${lproj}/InfoPlist.strings")
 endforeach()
 target_compile_options(code_editor_mac PRIVATE
     "SHELL:-import-objc-header \"${bridging_header}\"")

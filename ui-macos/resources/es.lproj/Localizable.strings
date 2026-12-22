@@ -37,6 +37,16 @@
 "Tab Width: %ld" = "Ancho de tabulación: %ld";
 "Plain Text" = "Texto sin formato";
 "Engine error (%d)" = "Error del motor (%d)";
+"Not a regular file" = "No es un archivo normal";
+"The file appears to be binary" = "El archivo parece binario";
+"The file is not valid UTF-8" = "El archivo no es UTF-8 válido";
+"The file mixes LF and CRLF line endings" = "El archivo mezcla finales de línea LF y CRLF";
+"The file changed on disk or already exists" = "El archivo cambió en el disco o ya existe";
+"The destination is already open in another document" = "El destino ya está abierto en otro documento";
+"The document has no path yet" = "El documento todavía no tiene ruta";
+"The file is not valid in that encoding" = "El archivo no es válido en esa codificación";
+"Some characters cannot be represented in the chosen encoding" = "Hay caracteres que la codificación elegida no puede representar";
+"The document has unsaved changes" = "El documento tiene cambios sin guardar";
 "Could not open “%@”" = "No se pudo abrir «%@»";
 "Untitled.txt" = "Sin título.txt";
 "Could not save “%@”" = "No se pudo guardar «%@»";

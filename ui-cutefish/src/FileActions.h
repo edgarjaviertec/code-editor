@@ -9,9 +9,13 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 class MainWindow;
+
+/// Las causas propias del motor, en el idioma del sistema; las demás, como las redacta el sistema.
+std::string errorText(const std::error_code &ec);
 
 /// Las ventanas del proceso y lo que se hace con sus documentos. El disco va en
 /// segundo plano; el motor se toca siempre en el hilo de la interfaz.

@@ -24,18 +24,18 @@ public:
     std::string message(int value) const override
     {
         switch (static_cast<FileError>(value)) {
-        case FileError::NotRegularFile: return "No es un archivo normal";
-        case FileError::Binary: return "El archivo parece binario";
-        case FileError::InvalidUtf8: return "El archivo no es UTF-8 válido";
-        case FileError::MixedLineEndings: return "El archivo mezcla finales de línea LF y CRLF";
-        case FileError::Conflict: return "El archivo cambió en el disco o ya existe";
-        case FileError::AlreadyOpen: return "El destino ya está abierto en otro documento";
-        case FileError::NoPath: return "El documento todavía no tiene ruta";
-        case FileError::Undecodable: return "El archivo no es válido en esa codificación";
-        case FileError::Unencodable: return "Hay caracteres que la codificación elegida no puede representar";
-        case FileError::Unsaved: return "El documento tiene cambios sin guardar";
+        case FileError::NotRegularFile: return "Not a regular file";
+        case FileError::Binary: return "The file appears to be binary";
+        case FileError::InvalidUtf8: return "The file is not valid UTF-8";
+        case FileError::MixedLineEndings: return "The file mixes LF and CRLF line endings";
+        case FileError::Conflict: return "The file changed on disk or already exists";
+        case FileError::AlreadyOpen: return "The destination is already open in another document";
+        case FileError::NoPath: return "The document has no path yet";
+        case FileError::Undecodable: return "The file is not valid in that encoding";
+        case FileError::Unencodable: return "Some characters cannot be represented in the chosen encoding";
+        case FileError::Unsaved: return "The document has unsaved changes";
         }
-        return "Error desconocido";
+        return "Unknown error";
     }
 };
 

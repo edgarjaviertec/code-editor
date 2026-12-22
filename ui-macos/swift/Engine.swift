@@ -3,7 +3,28 @@ import Foundation
 struct EngineError: LocalizedError {
     let code: Int32
     var message = ""
-    var errorDescription: String? { message.isEmpty ? localized("Engine error (%d)", code) : message }
+    /// Uno de `CE_FILE_*`: las causas propias se traducen; las del sistema llegan ya redactadas en `message`.
+    var fileError = Int32(CE_FILE_NO_ERROR)
+    var errorDescription: String? {
+        if let own = fileErrorDescription { return own }
+        return message.isEmpty ? localized("Engine error (%d)", code) : message
+    }
+
+    private var fileErrorDescription: String? {
+        switch Int(fileError) {
+        case CE_FILE_NOT_REGULAR: return localized("Not a regular file")
+        case CE_FILE_BINARY: return localized("The file appears to be binary")
+        case CE_FILE_INVALID_UTF8: return localized("The file is not valid UTF-8")
+        case CE_FILE_MIXED_LINE_ENDINGS: return localized("The file mixes LF and CRLF line endings")
+        case CE_FILE_CONFLICT: return localized("The file changed on disk or already exists")
+        case CE_FILE_ALREADY_OPEN: return localized("The destination is already open in another document")
+        case CE_FILE_NO_PATH: return localized("The document has no path yet")
+        case CE_FILE_UNDECODABLE: return localized("The file is not valid in that encoding")
+        case CE_FILE_UNENCODABLE: return localized("Some characters cannot be represented in the chosen encoding")
+        case CE_FILE_UNSAVED: return localized("The document has unsaved changes")
+        default: return nil
+        }
+    }
 }
 
 /// Un trabajo de archivo. perform() puede ir en otro hilo: no toca el motor.
@@ -256,7 +277,7 @@ final class Engine {
         guard code != Int32(CE_OK) else { return }
         var bytes = CEBytes(data: nil, size: 0)
         ce_error_message(handle, &bytes)
-        throw EngineError(code: code, message: string(bytes))
+        throw EngineError(code: code, message: string(bytes), fileError: ce_file_error(handle))
     }
 
     /// Los bytes de la ruta tal como los entiende el sistema de archivos.
