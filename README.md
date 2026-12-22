@@ -11,6 +11,12 @@ provisional.
 
 ![Code Editor en Cutefish](docs/images/cutefish.png)
 
+## Idioma
+
+La interfaz sigue el idioma del sistema: español o inglés, con inglés cuando no hay traducción. No
+hay ajuste dentro de la app. Los mensajes que redacta el sistema operativo quedan como él los da.
+En Linux las traducciones se leen de `/usr/share/locale`: compilada sin instalar, la app sale en inglés.
+
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2

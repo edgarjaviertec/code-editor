@@ -74,6 +74,22 @@ Seguimiento (2026-12-19, tras el guion): los fallos de arriba se corrigieron y s
 Medido el 2026-12-19. Observaciones sin criterio: a 640 px la barra de estado solapa «Lín., col.» con «Ancho de
 tabulación» en las dos apps; en el Mac la etiqueta de la pestaña de `p.css` desapareció un momento.
 
+## Idioma del sistema (0.2.0)
+
+Probado el 2026-12-21, en macOS con `-AppleLanguages` para forzar otro idioma y en Cutefish con
+`LANGUAGE`. Salvo la primera fila, con compilaciones de prueba y no con los paquetes.
+
+| | macOS | Cutefish |
+| --- | --- | --- |
+| Paquete instalado, inicio normal | Inglés | Español |
+| Menús, barra de estado, barra lateral, búsqueda, paleta, diálogo de cambios y «Acerca de» | Inglés y español | Inglés y español |
+| Archivo binario | Inglés y español | Inglés y español |
+| Conflicto al guardar, UTF-8 no válido y expresión costosa | Inglés y español | Sin ver en pantalla |
+| Idioma sin traducción (francés) | Inglés | Sin probar |
+| Selector de archivos | Sigue el idioma de la app | Sigue el de la sesión (es otro proceso) |
+
+Sin ver: nombre del tipo de documento en Finder y descripción en el lanzador de Cutefish.
+
 ## Rendimiento
 
 `performance_test` mide el trabajo del motor con los escenarios del plan. Se ejecuta a mano con una
