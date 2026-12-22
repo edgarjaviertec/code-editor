@@ -393,6 +393,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
     shortcut(ui::ControlModifier | ui::AltModifier, 'j', [this] { m_canvas->surround(); });
+    shortcut(ui::ControlModifier | ui::AltModifier, '[', [this] { m_canvas->foldBlock(); });
+    shortcut(ui::ControlModifier | ui::AltModifier, ']', [this] { m_canvas->unfoldBlock(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
@@ -483,6 +485,8 @@ void MainWindow::buildMenu()
     add(view, tr("Show or Hide Sidebar"), [this] { toggleSidebar(); }, "b", control);
     add(view, tr("Show Line Numbers"), [this] { toggleLineNumbers(); });
     add(view, tr("Word Wrap"), [this] { m_canvas->setWraps(!m_canvas->wraps()); });
+    add(view, tr("Fold"), [this] { m_canvas->foldBlock(); }, "[", control | ui::AltModifier);
+    add(view, tr("Unfold"), [this] { m_canvas->unfoldBlock(); }, "]", control | ui::AltModifier);
     view->addSeparator();
     view->onAboutToShow = [this, view] {
         view->setItemChecked(1, LineGutter::isShown());

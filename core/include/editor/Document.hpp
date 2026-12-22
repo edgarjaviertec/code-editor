@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,14 @@ struct LineTarget {
 struct MatchingPair {
     TextRange open;
     TextRange close;
+};
+
+/// Un bloque que se puede plegar. «anchor» es su apertura («{», «[», «(», «<nombre» o «<!--») y «hidden», lo que
+/// el marcador sustituye: los delimitadores con su contenido, o lo que va entre una etiqueta y su cierre.
+struct Fold {
+    TextPosition anchor;
+    TextRange hidden;
+    std::string_view label;
 };
 
 /// Por qué no se puede envolver. «Unavailable»: no hay una sola selección en HTML.
@@ -92,6 +101,29 @@ public:
     WrapStatus commitTagWrap();
     void cancelTagWrap();
     bool tagWrapActive() const { return m_tagWrap && m_tagWrap->revision == m_revision; }
+    /// El bloque multilínea que abre en «anchor», o el más exterior de los que abren en la línea.
+    std::optional<Fold> foldFrom(TextPosition anchor) const;
+    std::optional<Fold> foldableAt(int line) const;
+    /// Los plegados que se ven, en orden y sin los que quedan dentro de otro; esos conservan su estado.
+    const std::vector<Fold> &folds() const;
+    /// Cambia cada vez que se pliega o se abre algo.
+    std::uint64_t foldVersion() const { return m_foldVersion; }
+    /// Pliega o abre el bloque de la línea. No pliega si escondería una selección o varios cursores.
+    bool toggleFold(int line);
+    /// El bloque más interior sin plegar que contiene el cursor principal; y abrir el de su línea.
+    bool foldAtCursor();
+    bool unfoldAtCursor();
+    bool unfold(TextPosition anchor);
+    /// Abre lo necesario para que «position» se vea.
+    bool reveal(TextPosition position);
+    /// Como «reveal», pero «endFoldPreview» vuelve a plegar lo que había.
+    void previewReveal(TextPosition position);
+    void endFoldPreview();
+    /// Una posición escondida pasa al principio o al final de lo plegado.
+    TextPosition skipFold(TextPosition position, bool forward) const;
+    /// La primera y la última línea del texto que comparten la fila visible de «line».
+    int viewStart(int line) const;
+    int viewEnd(int line) const;
     /// Lleva cada cursor sin selección al otro extremo de su pareja, en el mismo punto relativo si desde ahí
     /// se puede volver. Los cursores sin pareja y las selecciones no cambian. false si ninguno se movió.
     bool jumpToMatchingPair();
@@ -202,6 +234,25 @@ private:
     TextRange searchScope(std::optional<TextRange> scope) const;
     bool applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections = false);
     void apply(const EditStep &step, bool reverse);
+
+    /// Si el cambio tocaría a medias algo plegado: lo abre y no se aplica, para no borrar lo que no se ve.
+    bool revealInstead(const std::vector<Replacement> &changes);
+    /// Tras recargar no hay cambios que seguir: cada pliegue se busca por el texto de su línea.
+    void restoreFolds(const std::vector<std::pair<TextPosition, std::string>> &previous);
+    void revealSelections();
+    void foldsChanged() { ++m_foldVersion; }
+
+    /// Las aperturas plegadas, incluidas las que quedan dentro de otra.
+    std::vector<TextPosition> m_folded;
+    std::optional<std::vector<TextPosition>> m_foldPreview;
+    std::uint64_t m_foldVersion = 0;
+    mutable std::vector<Fold> m_folds;
+    mutable std::uint64_t m_foldsRevision = 0;
+    mutable std::uint64_t m_foldsVersion = 0;
+    mutable std::string m_foldsLanguage;
+    mutable std::unordered_map<int, std::optional<Fold>> m_foldable;
+    mutable std::uint64_t m_foldableRevision = 0;
+    mutable std::string m_foldableLanguage;
 
     TextBuffer m_buffer;
     Selections m_selections{{Selection{{0, 0}, {0, 0}}}, 0};

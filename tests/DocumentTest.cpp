@@ -1,5 +1,6 @@
 #include "editor/Document.hpp"
 #include "editor/RowMap.hpp"
+#include "editor/ViewLine.hpp"
 #include "editor/EditorEngine.hpp"
 
 #include <gtest/gtest.h>
@@ -566,4 +567,172 @@ TEST(RowMapTest, ConvertsBetweenLinesAndRows)
     document.reload("otro\ntexto", {});
     map.sync(document);
     EXPECT_EQ(map.rowCount(), 2) << "al recargar se mide de nuevo";
+}
+
+namespace {
+
+const char *const webp = "function f(a) {\n    if (!a) {\n        return \"\";\n    }\n    return a;\n}\nfin";
+
+void caretAt(editor::Document &document, editor::TextPosition at)
+{
+    document.setSelections({{{at, at}}, 0});
+}
+
+}
+
+TEST(FoldingTest, FoldsBlocksAndKeepsTheInnerState)
+{
+    editor::Document document(webp);
+    document.setLanguage("js");
+    caretAt(document, {6, 0});
+    ASSERT_TRUE(document.foldableAt(0));
+    EXPECT_FALSE(document.foldableAt(2));
+    ASSERT_TRUE(document.toggleFold(1));
+    ASSERT_TRUE(document.toggleFold(0));
+    ASSERT_EQ(document.folds().size(), 1u);
+    EXPECT_EQ(editor::viewLine(document, 0).text, "function f(a) {...}");
+    EXPECT_EQ(document.viewStart(4), 0);
+    EXPECT_EQ(document.viewEnd(0), 5);
+    ASSERT_TRUE(document.toggleFold(0));
+    EXPECT_EQ(editor::viewLine(document, 1).text, "    if (!a) {...}") << "lo de dentro sigue plegado";
+}
+
+TEST(FoldingTest, MapsColumnsAroundTheMarker)
+{
+    editor::Document document("if (a) {\n    b();\n} else {\n    c();\n}");
+    document.setLanguage("js");
+    ASSERT_TRUE(document.toggleFold(0));
+    ASSERT_TRUE(document.toggleFold(2));
+    const auto view = editor::viewLine(document, 0);
+    EXPECT_EQ(view.text, "if (a) {...} else {...}");
+    EXPECT_EQ(view.column({2, 1}), 12);
+    EXPECT_EQ(view.column({1, 2}), 7) << "lo escondido cae en el marcador";
+    EXPECT_EQ(view.position(12), (editor::TextPosition{2, 1}));
+    EXPECT_EQ(view.position(9), (editor::TextPosition{0, 7}));
+    EXPECT_EQ(view.position(11), (editor::TextPosition{2, 1}));
+    EXPECT_EQ(document.skipFold({1, 0}, true), (editor::TextPosition{2, 1}));
+}
+
+TEST(FoldingTest, FoldsTagsAndComments)
+{
+    editor::Document document("<header class=\"a\">\n    <p>x</p>\n</header>\n<!-- uno\n dos -->");
+    document.setLanguage("html");
+    caretAt(document, {4, 8});
+    ASSERT_TRUE(document.toggleFold(0));
+    ASSERT_TRUE(document.toggleFold(3));
+    EXPECT_EQ(editor::viewLine(document, 0).text, "<header class=\"a\">...</header>");
+    EXPECT_EQ(editor::viewLine(document, 3).text, "<!--...-->");
+}
+
+TEST(FoldingTest, NeverHidesTheCursorNorDeletesWhatIsNotSeen)
+{
+    editor::Document document(webp);
+    document.setLanguage("js");
+    caretAt(document, {2, 8});
+    ASSERT_TRUE(document.foldAtCursor()) << "el más interior";
+    EXPECT_EQ(document.folds().front().anchor.line, 1);
+    EXPECT_EQ(document.selections().items[0].cursor.line, 1);
+    ASSERT_TRUE(document.foldAtCursor());
+    EXPECT_EQ(document.folds().front().anchor.line, 0);
+
+    // Retroceso tras el marcador: primero se abre; no se borra la llave escondida.
+    caretAt(document, {5, 1});
+    ASSERT_EQ(document.folds().size(), 1u);
+    EXPECT_FALSE(document.erase(true, false));
+    EXPECT_EQ(document.buffer().line(5), "}");
+    EXPECT_TRUE(document.folds().front().anchor.line == 1) << "solo se abre la que se iba a tocar";
+    EXPECT_TRUE(document.erase(true, false));
+
+    document.undo();
+    caretAt(document, {6, 0});
+    ASSERT_TRUE(document.toggleFold(0));
+    caretAt(document, {2, 8});
+    EXPECT_TRUE(document.folds().empty()) << "ir a una línea escondida abre lo necesario";
+}
+
+TEST(FoldingTest, ArrowsSkipWhatClosesOnItsLine)
+{
+    // La flecha es la del primer abridor de la línea que se puede plegar, igual que probándolos todos.
+    const std::pair<const char *, const char *> cases[] = {
+        {"js", "a({b: [1]}, (2), {\nc\n})\n"},
+        {"js", "f(\"{\", /[(]/, x => { // {\n[\n1]\n})\n"},
+        {"js", "} else {\n x\n}\n) (\n)\n"},
+        {"js", "`${a}` + { b: `\n${c}` }\n"},
+        {"html", "<ul><li>a</li><li><br><img/><x a=\">\"/></li><li>\nb\n</li></ul>\n"},
+        {"html", "<div></div><DIV><div/><!-- a --><!--\n-->\n</div>\n"},
+        {"html", "<p a=\"<b>\"\n  c=\"d\">\ne\n</p><span></p></span>\n"},
+        {"php", "<?php if (a) { ?><div>\n<?= f([1]) ?>\n</div><?php } ?>\n"},
+    };
+    for (const auto &[language, source] : cases) {
+        editor::Document document(source);
+        document.setLanguage(language);
+        for (int line = 0; line < document.buffer().lineCount(); ++line) {
+            std::optional<editor::Fold> expected;
+            const std::string &text = document.buffer().line(line);
+            for (std::size_t column = 0; column < text.size() && !expected; ++column)
+                expected = document.foldFrom({line, static_cast<int>(column)});
+            const auto found = document.foldableAt(line);
+            ASSERT_EQ(found.has_value(), expected.has_value()) << source << " línea " << line;
+            if (found)
+                EXPECT_EQ(found->anchor, expected->anchor) << source << " línea " << line;
+        }
+    }
+}
+
+TEST(FoldingTest, ArrowsFollowTheText)
+{
+    editor::Document document("a {\nb\n}\n");
+    document.setLanguage("js");
+    ASSERT_TRUE(document.foldableAt(0));
+    caretAt(document, {2, 0});
+    document.insertText("x");
+    EXPECT_TRUE(document.foldableAt(0));
+    caretAt(document, {0, 3});
+    document.insertText("}");
+    EXPECT_FALSE(document.foldableAt(0));
+    document.undo();
+    EXPECT_TRUE(document.foldableAt(0));
+}
+
+TEST(FoldingTest, KeepsIntactFoldsOnReload)
+{
+    editor::Document document(webp);
+    document.setLanguage("js");
+    caretAt(document, {6, 0});
+    ASSERT_TRUE(document.toggleFold(1));
+    ASSERT_TRUE(document.toggleFold(0));
+    document.reload("// a\n" + std::string(webp), {});
+    ASSERT_EQ(document.folds().size(), 1u);
+    EXPECT_EQ(document.folds().front().anchor.line, 1);
+    ASSERT_TRUE(document.unfold(document.folds().front().anchor));
+    ASSERT_EQ(document.folds().size(), 1u) << "el interior sigue plegado";
+    EXPECT_EQ(document.folds().front().anchor.line, 2);
+    document.reload("nada\n", {});
+    EXPECT_TRUE(document.folds().empty());
+}
+
+TEST(FoldingTest, FollowsEditsAndRestoresAPreview)
+{
+    editor::Document document(webp);
+    document.setLanguage("js");
+    caretAt(document, {6, 0});
+    ASSERT_TRUE(document.toggleFold(0));
+    caretAt(document, {0, 0});
+    document.insertText("// a\n");
+    ASSERT_EQ(document.folds().size(), 1u);
+    EXPECT_EQ(document.folds().front().anchor.line, 1);
+    document.undo();
+    EXPECT_EQ(document.folds().front().anchor.line, 0);
+    document.previewReveal({2, 8});
+    EXPECT_TRUE(document.folds().empty());
+    document.endFoldPreview();
+    EXPECT_EQ(document.folds().size(), 1u);
+
+    editor::RowMap rows;
+    rows.sync(document);
+    EXPECT_EQ(rows.rowCount(), 2);
+    EXPECT_EQ(rows.rowAt(1).line, 6);
+    document.toggleFold(0);
+    rows.sync(document);
+    EXPECT_EQ(rows.rowCount(), 7);
 }

@@ -412,6 +412,45 @@ final class Engine {
         _ = ce_rows_sync(rows, handle, document)
     }
 
+    // MARK: - Plegado
+
+    func hasFolds(in document: UInt64) -> Bool { ce_has_folds(handle, document) != 0 }
+    func viewStart(_ line: Int, in document: UInt64) -> Int { Int(ce_view_start(handle, document, Int32(line))) }
+    /// 0 sin plegado, 1 se puede plegar, 2 plegado.
+    func foldState(_ line: Int, in document: UInt64) -> Int { Int(ce_fold_state(handle, document, Int32(line))) }
+    func isFolded(_ line: Int, in document: UInt64) -> Bool { ce_is_folded(handle, document, Int32(line)) != 0 }
+    @discardableResult
+    func toggleFold(_ line: Int, in document: UInt64) -> Bool { ce_toggle_fold(handle, document, Int32(line)) != 0 }
+    func foldAtCursor(in document: UInt64) -> Bool { ce_fold_at_cursor(handle, document) != 0 }
+    func unfoldAtCursor(in document: UInt64) -> Bool { ce_unfold_at_cursor(handle, document) != 0 }
+    func unfold(_ anchor: TextPosition, in document: UInt64) {
+        _ = ce_unfold(handle, document, CEPosition(line: Int32(anchor.line), column: Int32(anchor.column)))
+    }
+    func previewReveal(_ position: TextPosition, in document: UInt64) {
+        ce_preview_reveal(handle, document, CEPosition(line: Int32(position.line), column: Int32(position.column)))
+    }
+    func endFoldPreview(in document: UInt64) { ce_end_fold_preview(handle, document) }
+    func skipFold(_ position: TextPosition, forward: Bool, in document: UInt64) -> TextPosition {
+        TextPosition(ce_skip_fold(handle, document,
+                                  CEPosition(line: Int32(position.line), column: Int32(position.column)),
+                                  forward ? 1 : 0))
+    }
+
+    /// Los trozos y marcadores de la fila visible que empieza en «line».
+    func viewParts(_ line: Int, in document: UInt64) -> ([ViewLine.Piece], [(column: Int, label: String, anchor: TextPosition)]) {
+        let count = Int(ce_view_line(handle, document, Int32(line), nil, nil, 0))
+        guard count > 0 else { return ([], []) }
+        var pieces = [CEViewPiece](repeating: CEViewPiece(), count: count)
+        var markers = [CEViewMarker](repeating: CEViewMarker(), count: count)
+        _ = ce_view_line(handle, document, Int32(line), &pieces, &markers, Int32(count))
+        return (pieces.map { ViewLine.Piece(column: Int($0.column), line: Int($0.line), from: Int($0.from), to: Int($0.to)) },
+                markers.prefix(count - 1).map { marker in
+                    var raw = marker.label
+                    let label = withUnsafeBytes(of: &raw) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                    return (Int(marker.column), label, TextPosition(marker.anchor))
+                })
+    }
+
     func canWrap(in document: UInt64) throws -> Bool {
         var can: Int32 = 0
         try check(ce_can_wrap(handle, document, &can))

@@ -195,6 +195,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(view, localized("Show or Hide Sidebar"), #selector(toggleProjectSidebar(_:)), "b")
         add(view, localized("Show Line Numbers"), #selector(CodeCanvasView.toggleLineNumbers(_:)), "")
         add(view, localized("Word Wrap"), #selector(CodeCanvasView.toggleWordWrap(_:)), "")
+        add(view, localized("Fold"), #selector(CodeCanvasView.foldBlock(_:)), "[", [.command, .option])
+        add(view, localized("Unfold"), #selector(CodeCanvasView.unfoldBlock(_:)), "]", [.command, .option])
         view.addItem(.separator())
         add(view, localized("Increase Text Size"), #selector(CodeCanvasView.zoomIn(_:)), "+")
         add(view, localized("Decrease Text Size"), #selector(CodeCanvasView.zoomOut(_:)), "-")

@@ -276,6 +276,25 @@ struct MacTextTests {
         check(at.line == 1, "sin ajuste, abajo es la línea siguiente")
         clear()
 
+        type("uno {\n    dos\n}\nfin")
+        command("moveToBeginningOfDocument:")
+        view.foldBlock(nil)
+        command("moveDown:")
+        var caretNow = try engine.selections(of: id).items[0].cursor
+        check(caretNow.line == 3, "con el bloque plegado, abajo salta lo escondido")
+        command("moveToBeginningOfDocument:")
+        command("moveToEndOfLine:")
+        caretNow = try engine.selections(of: id).items[0].cursor
+        check(caretNow == TextPosition(line: 2, column: 1), "Fin va tras el cierre")
+        command("moveLeft:")
+        caretNow = try engine.selections(of: id).items[0].cursor
+        check(caretNow == TextPosition(line: 0, column: 4), "la flecha salta el marcador")
+        command("moveRight:")
+        command("deleteBackward:")
+        check(!engine.hasFolds(in: id), "borrar tras el marcador abre el bloque")
+        check(try engine.lineCount(of: id) == 4 && engine.lines(2, count: 1, in: id) == ["}"], "sin borrar nada")
+        clear()
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

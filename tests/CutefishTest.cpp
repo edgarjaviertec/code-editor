@@ -1189,6 +1189,41 @@ TEST_F(CutefishTest, WrappedRowsConvertBothWays)
     EXPECT_EQ(document.selections().items[0].cursor.line, 1);
 }
 
+TEST_F(CutefishTest, FoldsAndSkipsWhatIsHidden)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    document.setLanguage("js");
+    canvas->setFocus();
+    document.insertText("uno {\n    dos\n}\nfin");
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->textEdited();
+    driver->layout();
+    const double open = canvas->sizeHint().height;
+    canvas->foldBlock();
+    driver->layout();
+    ASSERT_EQ(document.folds().size(), 1u);
+    EXPECT_LT(canvas->sizeHint().height, open);
+    driver->typeKey(ui::key::Down, 0);
+    EXPECT_EQ(document.selections().items[0].cursor.line, 3) << "abajo salta lo escondido";
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    driver->typeKey(ui::key::End, 0);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{2, 1})) << "Fin va tras el cierre";
+    driver->typeKey(ui::key::Left, 0);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 4})) << "salta el marcador";
+    driver->typeKey(ui::key::Right, 0);
+    const ui::RectF where = canvas->caretRectAt({2, 1});
+    EXPECT_EQ(canvas->positionAt({where.x + 0.1, where.y + where.height / 2}), (editor::TextPosition{2, 1}));
+    driver->typeKey(ui::key::BackSpace, 0);
+    EXPECT_TRUE(document.folds().empty()) << "borrar tras el marcador abre el bloque";
+    EXPECT_EQ(document.buffer().lineCount(), 4);
+    EXPECT_EQ(document.buffer().line(2), "}") << "sin borrar nada";
+}
+
 TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
 {
     MainWindow &window = files.newWindow();

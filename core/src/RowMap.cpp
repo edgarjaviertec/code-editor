@@ -46,10 +46,42 @@ std::vector<int> wrapColumns(std::string_view line, const std::function<int(int 
 void RowMap::reset(int lines)
 {
     m_rows.assign(static_cast<std::size_t>(std::max(lines, 0)), 0);
+    m_stale = true;
     rebuild();
 }
 
 void RowMap::sync(const Document &document)
+{
+    const bool folded = m_foldVersion != document.foldVersion();
+    const bool edited = m_revision != document.revision();
+    followText(document);
+    if (folded)
+        reset(lineCount());
+    m_foldVersion = document.foldVersion();
+    m_revision = document.revision();
+    if (document.folds().empty() || (!folded && !edited && !m_stale))
+        return;
+    m_stale = false;
+    bool changed = false;
+    for (const Fold &fold : document.folds()) {
+        const int start = document.viewStart(fold.hidden.start.line);
+        // La fila visible junta texto de varias líneas: cualquier edición puede cambiarla.
+        if (edited && !folded && m_rows[static_cast<std::size_t>(start)] != 0) {
+            m_rows[static_cast<std::size_t>(start)] = 0;
+            changed = true;
+        }
+        for (int line = fold.hidden.start.line + 1; line <= fold.hidden.end.line; ++line) {
+            if (m_rows[static_cast<std::size_t>(line)] != -1) {
+                m_rows[static_cast<std::size_t>(line)] = -1;
+                changed = true;
+            }
+        }
+    }
+    if (changed)
+        rebuild();
+}
+
+void RowMap::followText(const Document &document)
 {
     const auto changes = document.lineChangesSince(m_changes);
     m_changes = document.lineChangeCount();
@@ -83,7 +115,7 @@ void RowMap::rebuild()
     const std::size_t size = m_rows.size();
     m_sums.assign(size + 1, 0);
     for (std::size_t i = 1; i <= size; ++i) {
-        m_sums[i] += std::max(1, m_rows[i - 1]);
+        m_sums[i] += rows(static_cast<int>(i - 1));
         const std::size_t parent = i + (i & (~i + 1));
         if (parent <= size)
             m_sums[parent] += m_sums[i];
@@ -97,6 +129,8 @@ int RowMap::rowCount() const
 
 void RowMap::setRows(int line, int rows)
 {
+    if (m_rows[static_cast<std::size_t>(line)] == -1)
+        return;
     const int delta = std::max(1, rows) - this->rows(line);
     m_rows[static_cast<std::size_t>(line)] = std::max(1, rows);
     for (auto i = static_cast<std::size_t>(line) + 1; delta && i < m_sums.size(); i += i & (~i + 1))
@@ -105,7 +139,8 @@ void RowMap::setRows(int line, int rows)
 
 int RowMap::rows(int line) const
 {
-    return std::max(1, m_rows[static_cast<std::size_t>(line)]);
+    const int rows = m_rows[static_cast<std::size_t>(line)];
+    return rows < 0 ? 0 : std::max(1, rows);
 }
 
 int RowMap::firstRow(int line) const

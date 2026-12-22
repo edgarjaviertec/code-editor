@@ -84,6 +84,25 @@ void ce_rows_at(const CERows *rows, int row, int *line, int *index);
 typedef int (*CEFit)(void *context, int from);
 int ce_wrap_columns(CEBytes line, CEFit fit, void *context, int *columns, int capacity);
 
+/* Plegado. Una fila visible junta trozos de varias líneas, separados por marcadores. */
+typedef struct { int column, line, from, to; } CEViewPiece;
+typedef struct { int column; CEPosition anchor; char label[8]; } CEViewMarker;
+/* Escribe como mucho «capacity» de cada uno y devuelve cuántos trozos hay; hay un marcador menos. */
+int ce_view_line(const CEEngine *engine, CEDocument id, int line, CEViewPiece *pieces, CEViewMarker *markers,
+                 int capacity);
+int ce_has_folds(const CEEngine *engine, CEDocument id);
+int ce_view_start(const CEEngine *engine, CEDocument id, int line);
+/* 0 sin plegado, 1 se puede plegar, 2 plegado. */
+int ce_fold_state(const CEEngine *engine, CEDocument id, int line);
+int ce_is_folded(const CEEngine *engine, CEDocument id, int line);
+int ce_toggle_fold(CEEngine *engine, CEDocument id, int line);
+int ce_fold_at_cursor(CEEngine *engine, CEDocument id);
+int ce_unfold_at_cursor(CEEngine *engine, CEDocument id);
+int ce_unfold(CEEngine *engine, CEDocument id, CEPosition anchor);
+void ce_preview_reveal(CEEngine *engine, CEDocument id, CEPosition position);
+void ce_end_fold_preview(CEEngine *engine, CEDocument id);
+CEPosition ce_skip_fold(const CEEngine *engine, CEDocument id, CEPosition position, int forward);
+
 /* Envolver la selección en HTML. CE_WRAP_UNAVAILABLE: no hay una sola selección en HTML. */
 enum CEWrapStatus { CE_WRAP_OK, CE_WRAP_INVALID, CE_WRAP_UNAVAILABLE };
 int ce_can_wrap(const CEEngine *engine, CEDocument id, int *can);

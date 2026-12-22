@@ -1,5 +1,6 @@
 #include "editor_c_api.h"
 #include "editor/RowMap.hpp"
+#include "editor/ViewLine.hpp"
 
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
@@ -1449,4 +1450,108 @@ int ce_wrap_columns(CEBytes line, CEFit fit, void *context, int *columns, int ca
     } catch (...) {
         return 0;
     }
+}
+
+int ce_view_line(const CEEngine *engine, CEDocument id, int line, CEViewPiece *pieces, CEViewMarker *markers,
+                 int capacity)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    if (!document || line < 0 || line >= document->buffer().lineCount() || (capacity && (!pieces || !markers)))
+        return 0;
+    try {
+        const editor::ViewLine view = editor::viewLine(*document, line);
+        for (std::size_t i = 0; i < view.pieces.size() && static_cast<int>(i) < capacity; ++i) {
+            const auto &piece = view.pieces[i];
+            pieces[i] = {piece.column, piece.line, piece.from, piece.to};
+        }
+        for (std::size_t i = 0; i < view.markers.size() && static_cast<int>(i) < capacity; ++i) {
+            const auto &marker = view.markers[i];
+            markers[i] = {marker.column, {marker.anchor.line, marker.anchor.column}, {}};
+            marker.label.copy(markers[i].label, sizeof markers[i].label - 1);
+        }
+        return static_cast<int>(view.pieces.size());
+    } catch (...) {
+        return 0;
+    }
+}
+
+int ce_has_folds(const CEEngine *engine, CEDocument id)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document && !document->folds().empty();
+}
+
+int ce_view_start(const CEEngine *engine, CEDocument id, int line)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document ? document->viewStart(line) : line;
+}
+
+int ce_is_folded(const CEEngine *engine, CEDocument id, int line)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    if (!document)
+        return 0;
+    for (const editor::Fold &fold : document->folds()) {
+        if (fold.anchor.line == line)
+            return 1;
+    }
+    return 0;
+}
+
+int ce_fold_state(const CEEngine *engine, CEDocument id, int line)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    if (!document)
+        return 0;
+    for (const editor::Fold &fold : document->folds()) {
+        if (fold.anchor.line == line)
+            return 2;
+    }
+    return document->foldableAt(line) ? 1 : 0;
+}
+
+int ce_toggle_fold(CEEngine *engine, CEDocument id, int line)
+{
+    editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document && document->toggleFold(line);
+}
+
+int ce_fold_at_cursor(CEEngine *engine, CEDocument id)
+{
+    editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document && document->foldAtCursor();
+}
+
+int ce_unfold_at_cursor(CEEngine *engine, CEDocument id)
+{
+    editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document && document->unfoldAtCursor();
+}
+
+int ce_unfold(CEEngine *engine, CEDocument id, CEPosition anchor)
+{
+    editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    return document && document->unfold({anchor.line, anchor.column});
+}
+
+void ce_preview_reveal(CEEngine *engine, CEDocument id, CEPosition position)
+{
+    if (editor::Document *document = engine ? engine->engine.document(id) : nullptr)
+        document->previewReveal({position.line, position.column});
+}
+
+void ce_end_fold_preview(CEEngine *engine, CEDocument id)
+{
+    if (editor::Document *document = engine ? engine->engine.document(id) : nullptr)
+        document->endFoldPreview();
+}
+
+CEPosition ce_skip_fold(const CEEngine *engine, CEDocument id, CEPosition position, int forward)
+{
+    const editor::Document *document = engine ? engine->engine.document(id) : nullptr;
+    if (!document)
+        return position;
+    const auto found = document->skipFold({position.line, position.column}, forward != 0);
+    return {found.line, found.column};
 }

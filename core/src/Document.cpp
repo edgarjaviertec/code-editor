@@ -312,7 +312,12 @@ void Document::reload(std::string_view utf8, FileInfo file)
     const std::string language(m_syntax.language());
     const std::uint64_t revision = m_revision + 1;
     const std::uint64_t changes = m_lineChangeCount + 1;
+    const std::uint64_t foldVersion = m_foldVersion + 1;
+    std::vector<std::pair<TextPosition, std::string>> folded;
+    for (const TextPosition anchor : m_folded)
+        folded.emplace_back(anchor, std::string(m_buffer.line(anchor.line)));
     *this = Document(utf8);
+    m_foldVersion = foldVersion;
     // El texto es otro entero: no quedan cambios que seguir.
     m_lineChangeCount = changes;
     m_revision = revision;
@@ -321,6 +326,7 @@ void Document::reload(std::string_view utf8, FileInfo file)
     m_savedLineEnding = file.lineEnding;
     m_savedEncoding = file.encoding;
     m_file = std::move(file);
+    restoreFolds(folded);
 }
 
 bool Document::setLanguage(std::string_view id)
@@ -339,6 +345,7 @@ void Document::setSelections(Selections next)
         return;
     m_selections = std::move(next);
     m_undo.seal();
+    revealSelections();
 }
 
 LineTarget Document::lineTarget(std::string_view query) const
@@ -1072,6 +1079,8 @@ bool Document::applyBatch(std::vector<Replacement> changes)
 
 bool Document::applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections)
 {
+    if (revealInstead(changes))
+        return false;
     auto group = EditBatch::prepare(m_buffer, m_selections, std::move(changes), preserveSelections);
     if (!group)
         return false;
@@ -1091,6 +1100,7 @@ bool Document::applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind
     m_selections = group->after;
     m_undo.push(std::move(*group));
     ++m_revision;
+    revealSelections();
     return true;
 }
 
@@ -1101,6 +1111,28 @@ void Document::apply(const EditStep &step, bool reverse)
     const auto oldEnd = TextBuffer::endOf(step.at, remove);
     m_buffer.remove({step.at, oldEnd});
     const auto newEnd = m_buffer.insert(step.at, insert);
+    // Los plegados siguen a su apertura; si el cambio se la lleva, se descartan.
+    const auto follow = [&](std::vector<TextPosition> &anchors) {
+        const auto before = [](TextPosition a, TextPosition b) {
+            return std::pair(a.line, a.column) < std::pair(b.line, b.column);
+        };
+        std::erase_if(anchors, [&](TextPosition &anchor) {
+            if (before(anchor, step.at))
+                return false;
+            if (before(anchor, oldEnd))
+                return true;
+            if (anchor.line == oldEnd.line)
+                anchor.column += newEnd.column - oldEnd.column;
+            anchor.line += newEnd.line - oldEnd.line;
+            return false;
+        });
+    };
+    const std::size_t folded = m_folded.size();
+    follow(m_folded);
+    if (m_foldPreview)
+        follow(*m_foldPreview);
+    if (folded != m_folded.size())
+        foldsChanged();
     constexpr std::size_t keptChanges = 512;
     if (m_lineChanges.size() == keptChanges)
         m_lineChanges.erase(m_lineChanges.begin());
@@ -1123,6 +1155,7 @@ bool Document::undo()
         apply(*step, true);
     m_selections = group->before;
     ++m_revision;
+    revealSelections();
     return true;
 }
 
@@ -1135,6 +1168,7 @@ bool Document::redo()
         apply(step, false);
     m_selections = group->after;
     ++m_revision;
+    revealSelections();
     return true;
 }
 

@@ -2,6 +2,7 @@
 #include "editor/Emmet.hpp"
 
 #include <algorithm>
+#include <map>
 #include <span>
 #include <string>
 #include <utility>
@@ -193,6 +194,75 @@ std::optional<MatchingPair> delimiterPair(const Document &document, int originLi
     return std::nullopt;
 }
 
+/// Las columnas de la línea que abren algo sin cerrarlo en ella, de izquierda a derecha. Lo que abre y cierra
+/// en la misma línea no se pliega, y buscar la pareja de cada uno es carísimo en un archivo minificado.
+std::vector<int> openColumns(const Document &document, int line)
+{
+    std::vector<int> columns;
+    if (unreliable(document, line))
+        return columns;
+    const std::string &text = document.buffer().line(line);
+    if (text.find_first_of("{([<") == std::string::npos)
+        return columns;
+    const auto spans = document.syntaxSpans(line);
+
+    std::vector<bool> literal(text.size(), false);
+    for (const auto &span : spans) {
+        const auto start = static_cast<std::size_t>(span.start);
+        if (start >= text.size() || !isLiteral({&span, 1}, text, start))
+            continue;
+        const auto end = std::min(start + static_cast<std::size_t>(span.length), text.size());
+        for (std::size_t i = start; i < end; ++i)
+            literal[i] = true;
+    }
+    std::vector<int> open[openers.size()];
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (literal[i])
+            continue;
+        if (const auto kind = openers.find(text[i]); kind != std::string_view::npos)
+            open[kind].push_back(static_cast<int>(i));
+        else if (const auto closing = closers.find(text[i]); closing != std::string_view::npos && !open[closing].empty())
+            open[closing].pop_back();
+    }
+    for (const auto &left : open)
+        columns.insert(columns.end(), left.begin(), left.end());
+
+    if (document.language() == "html" || document.language() == "php") {
+        for (auto at = text.find("<!--"); at != std::string::npos; at = text.find("<!--", at + 4)) {
+            if (text.find("-->", at + 4) == std::string::npos) {
+                columns.push_back(static_cast<int>(at));
+                break;
+            }
+        }
+        std::map<std::string, std::vector<int>> tags;
+        for (const Tag &tag : tagsIn(document, line)) {
+            if (tag.closing) {
+                if (auto &same = tags[tag.name]; !same.empty())
+                    same.pop_back();
+                continue;
+            }
+            if (emmet::isVoidElement(tag.name))
+                continue;
+            // El «/>» de una autocerrada: no abre nada que un cierre posterior pueda reclamar.
+            auto span = std::lower_bound(spans.begin(), spans.end(), tag.nameEnd,
+                                         [](const SyntaxSpan &item, int column) { return item.start < column; });
+            char end = 0;
+            for (; span != spans.end() && !end; ++span) {
+                const char first = text[static_cast<std::size_t>(span->start)];
+                if (static_cast<SyntaxStyle>(span->style) == SyntaxStyle::Tag
+                    && (first == '>' || first == '/' || first == '<'))
+                    end = first;
+            }
+            if (end != '/' && end != '<')
+                tags[tag.name].push_back(tag.nameStart - 1);
+        }
+        for (const auto &[name, left] : tags)
+            columns.insert(columns.end(), left.begin(), left.end());
+    }
+    std::sort(columns.begin(), columns.end());
+    return columns;
+}
+
 bool equalsIgnoringCase(std::string_view text, std::string_view lowerName)
 {
     return std::equal(text.begin(), text.end(), lowerName.begin(), lowerName.end(), [](char a, char b) {
@@ -311,6 +381,83 @@ std::string closingNameFor(const Document &document, Syntax &syntax, TextPositio
     return wanted ? name : std::string();
 }
 
+}
+
+std::optional<Fold> Document::foldFrom(TextPosition anchor) const
+{
+    if (anchor.line < 0 || anchor.line >= m_buffer.lineCount()
+        || (!language().empty() && (m_buffer.byteSize() > Syntax::maxBytes || m_buffer.lineCount() > Syntax::maxLines))
+        || unreliable(*this, anchor.line))
+        return std::nullopt;
+    const std::string &text = m_buffer.line(anchor.line);
+    const auto column = static_cast<std::size_t>(anchor.column);
+    if (anchor.column < 0 || column >= text.size())
+        return std::nullopt;
+    const bool markup = language() == "html" || language() == "php";
+    std::optional<Fold> fold;
+    if (const auto kind = openers.find(text[column]); kind != std::string_view::npos) {
+        if (isLiteral(syntaxSpans(anchor.line), text, column))
+            return std::nullopt;
+        constexpr std::string_view labels[] = {"{...}", "(...)", "[...]"};
+        if (const auto pair = delimiterPair(*this, anchor.line, anchor.column))
+            fold = Fold{anchor, {anchor, pair->close.end}, labels[kind]};
+    } else if (markup && std::string_view(text).substr(column).starts_with("<!--")) {
+        const auto spans = syntaxSpans(anchor.line);
+        if (std::none_of(spans.begin(), spans.end(), [&](const SyntaxSpan &span) {
+                return span.start == anchor.column && static_cast<SyntaxStyle>(span.style) == SyntaxStyle::Comment;
+            }))
+            return std::nullopt;
+        for (int line = anchor.line; !fold && line < m_buffer.lineCount(); ++line) {
+            const auto end = m_buffer.line(line).find("-->", line == anchor.line ? column + 4 : 0);
+            if (end != std::string::npos)
+                fold = Fold{anchor, {{anchor.line, anchor.column + 4}, {line, static_cast<int>(end)}}, "..."};
+        }
+    } else if (markup && text[column] == '<') {
+        for (const Tag &tag : tagsIn(*this, anchor.line)) {
+            if (tag.closing || tag.nameStart != anchor.column + 1 || !hasContent(*this, tag))
+                continue;
+            const auto pair = tagPair(*this, {anchor.line, tag.nameStart});
+            if (!pair)
+                break;
+            // Lo que se esconde empieza tras el «>» de la apertura y acaba antes del «</».
+            for (int line = anchor.line; !fold && line <= pair->close.start.line; ++line) {
+                const std::string &source = m_buffer.line(line);
+                for (const auto &span : syntaxSpans(line)) {
+                    if (static_cast<SyntaxStyle>(span.style) == SyntaxStyle::Tag
+                        && source[static_cast<std::size_t>(span.start)] == '>'
+                        && (line > anchor.line || span.start >= tag.nameEnd)) {
+                        fold = Fold{anchor, {{line, span.start + 1},
+                                             {pair->close.start.line, pair->close.start.column - 2}}, "..."};
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (!fold || fold->hidden.end.line <= fold->hidden.start.line)
+        return std::nullopt;
+    return fold;
+}
+
+std::optional<Fold> Document::foldableAt(int line) const
+{
+    if (line < 0 || line >= m_buffer.lineCount())
+        return std::nullopt;
+    // Las flechas se piden en cada redibujado: el resultado vale mientras no cambie el texto.
+    if (m_foldableRevision != m_revision || m_foldableLanguage != language() || m_foldable.size() > 20000) {
+        m_foldable.clear();
+        m_foldableRevision = m_revision;
+        m_foldableLanguage = language();
+    }
+    if (const auto known = m_foldable.find(line); known != m_foldable.end())
+        return known->second;
+    std::optional<Fold> fold;
+    for (const int column : openColumns(*this, line)) {
+        if ((fold = foldFrom({line, column})))
+            break;
+    }
+    m_foldable.emplace(line, fold);
+    return fold;
 }
 
 bool Document::typeTagEnd()

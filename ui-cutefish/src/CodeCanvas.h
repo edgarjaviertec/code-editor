@@ -4,6 +4,7 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/RowMap.hpp"
+#include "editor/ViewLine.hpp"
 #include "editor/UndoStack.hpp"
 #include "ui/view.h"
 
@@ -28,6 +29,8 @@ using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
 
 /// El ajuste de línea de un documento y las medidas con que se calcularon sus filas.
 struct WrapState {
+    bool wraps = false;
+    /// También sirve sin ajuste, mientras haya algo plegado.
     editor::RowMap rows;
     double width = 0;
     double zoom = 0;
@@ -48,8 +51,15 @@ public:
     ~CodeCanvas() override;
 
     void setDocument(editor::DocumentId id);
-    bool wraps() const { return m_wraps.count(m_id) != 0; }
+    bool wraps() const
+    {
+        const auto found = m_wraps.find(m_id);
+        return found != m_wraps.end() && found->second.wraps;
+    }
     void setWraps(bool wraps);
+    /// El bloque más interior que contiene el cursor, y el de su fila.
+    void foldBlock();
+    void unfoldBlock();
     void selectionChanged();
     /// Tras un cambio del texto hecho desde fuera del lienzo, como el reemplazo de la barra de búsqueda.
     void textEdited() { changed(); }
@@ -114,6 +124,8 @@ protected:
     void layout() override;
     void pointerPress(const ui::PointerEvent &event) override;
     void pointerMove(const ui::PointerEvent &event) override;
+    void hoverMove(const ui::PointerEvent &event) override;
+    void hoverChanged() override;
     void pointerRelease(const ui::PointerEvent &event) override;
     void focusIn(ui::FocusReason reason) override;
     void focusOut() override;
@@ -144,6 +156,17 @@ private:
     std::vector<int> breaks(int index, const CodeLayout &layout) const;
     /// Las mismas columnas, sin anotarlas.
     std::vector<int> rowStarts(const std::string &text, const CodeLayout &layout) const;
+    /// La fila visible que empieza en «index».
+    editor::ViewLine viewAt(int index) const;
+    int visibleStart(int line) const;
+    /// Tras plegar o abrir sin mover el cursor: no se desplaza la vista hasta él.
+    void foldsChanged();
+    /// Un clic en la flecha del margen o en un marcador; false si no cayó en ninguno.
+    bool clickFold(ui::PointF point);
+    void drawFoldArrow(ui::Painter &painter, int line, double top, double height) const;
+    void hoverGutter(bool inside);
+    /// Con el ratón sobre el margen se ven las flechas de plegado.
+    bool m_gutterHovered = false;
     /// Mide lo que falte de un documento que no es muy grande, y así no salta la vista al subir.
     void measureAll() const;
     /// Lo que se repite de la sangría en las filas de continuación.
