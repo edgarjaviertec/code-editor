@@ -108,6 +108,9 @@ public:
     /// Para una «}» tecleada; la que llega pegada va por «insertText». Cada cursor sin selección que solo tenga
     /// espacios o tabuladores delante retira además un nivel de sangría, salvo dentro de comentarios y cadenas.
     bool typeClosingBrace();
+    /// Para un «>» tecleado. En HTML y en el HTML de PHP, si termina una apertura que admite contenido y aún
+    /// no tiene cierre, lo añade en el mismo paso de deshacer y deja el cursor dentro. Lo pegado va por «insertText».
+    bool typeTagEnd();
     /// Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
     /// el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»);
     /// «indent» es lo que se añade por nivel. Las abreviaturas que no se reconocen no cambian. Es un solo paso del

@@ -709,6 +709,11 @@ int ce_keep_primary(CEEngine *engine, CEDocument id)
     });
 }
 
+int ce_type_tag_end(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.typeTagEnd(); });
+}
+
 int ce_jump_to_matching_pair(CEEngine *engine, CEDocument id)
 {
     return edit(engine, id, [](editor::Document &document) { return document.jumpToMatchingPair(); });

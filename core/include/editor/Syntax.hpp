@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,11 @@ public:
     std::vector<SyntaxSpan> spans(const TextBuffer &buffer, int line);
     /// La vista prestada vence al consultar otra línea, invalidar la caché o cambiar de lenguaje.
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
+
+    /// Los intervalos que tendrían «line» y las siguientes, hasta «count», si «line» dijera «text». No cambia
+    /// el documento ni lo que ya está resaltado. «visit» devuelve false para parar.
+    void preview(const TextBuffer &buffer, int line, std::string_view text, int count,
+                 const std::function<bool(int, std::string_view, std::span<const SyntaxSpan>)> &visit);
 
 private:
     enum class Language { Plain, C, Cpp, Html, Css, Js, Json, Php };

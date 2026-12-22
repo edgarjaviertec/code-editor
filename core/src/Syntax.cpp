@@ -1586,6 +1586,27 @@ std::span<const SyntaxSpan> Syntax::spanView(const TextBuffer &buffer, int line)
     return cached.spans;
 }
 
+void Syntax::preview(const TextBuffer &buffer, int line, std::string_view text, int count,
+                     const std::function<bool(int, std::string_view, std::span<const SyntaxSpan>)> &visit)
+{
+    if (m_language == Language::Plain || line < 0 || line >= buffer.lineCount() || buffer.byteSize() > maxBytes
+        || buffer.lineCount() > maxLines)
+        return;
+    updateStates(buffer, line - 1);
+    State state = line == 0 ? initialState() : m_states[line - 1].outgoing;
+    std::vector<SyntaxSpan> spans;
+    for (int at = line; at < buffer.lineCount() && at - line < count; ++at) {
+        const std::string_view current = at == line ? text : std::string_view(buffer.line(at));
+        // Sin resaltar una línea enorme no se sabe en qué estado deja la siguiente.
+        if (current.size() > maxLineUnits)
+            return;
+        spans.clear();
+        state = highlight(current, state, &spans);
+        if (!visit(at, current, spans))
+            return;
+    }
+}
+
 std::vector<SyntaxSpan> Syntax::spans(const TextBuffer &buffer, int line)
 {
     const auto result = spanView(buffer, line);

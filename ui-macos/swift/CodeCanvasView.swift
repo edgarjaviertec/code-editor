@@ -820,11 +820,15 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
            range.start != selection.start || range.end != selection.end {
             try? engine.select(range, in: document)
         }
-        // Lo que confirma una composición se conserva tal cual; solo la tecla puede quitar sangría.
-        let typedBrace = text == "}" && !composing
+        // Lo que confirma una composición se conserva tal cual; solo la tecla puede quitar sangría o cerrar etiquetas.
+        let typed = composing ? "" : text
         marked = ""
         edit {
-            if typedBrace { try engine.typeClosingBrace(in: document) } else { try engine.insert(text, in: document) }
+            switch typed {
+            case "}": try engine.typeClosingBrace(in: document)
+            case ">": try engine.typeTagEnd(in: document)
+            default: try engine.insert(text, in: document)
+            }
         }
     }
 

@@ -222,6 +222,13 @@ struct MacTextTests {
         check(try engine.selections(of: id).items == [TextSelection(TextPosition(line: 0, column: 0))], "y vuelve")
         clear()
 
+        try check(engine.setLanguage("html", in: id), "pasa a HTML")
+        type("<p")
+        type(">")
+        check(try engine.line(0, in: id) == "<p></p>", "el «>» tecleado cierra la etiqueta")
+        clear()
+        _ = try engine.setLanguage("", in: id)
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

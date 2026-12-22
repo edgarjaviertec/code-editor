@@ -1103,6 +1103,20 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{200, 0}));
 }
 
+TEST_F(CutefishTest, TypingGreaterThanClosesTheTag)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    ASSERT_TRUE(document.setLanguage("html"));
+    driver->typeText("<p>x");
+    EXPECT_EQ(document.buffer().line(0), "<p>x</p>");
+}
+
 TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
 {
     MainWindow &window = files.newWindow();

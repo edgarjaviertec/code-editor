@@ -297,3 +297,103 @@ TEST(DocumentTest, JumpToMatchingPair)
     EXPECT_EQ(code.selections().primary, 3u);
     EXPECT_EQ(code.revision(), 0u);
 }
+
+namespace {
+
+std::string contents(const editor::Document &document)
+{
+    std::string text = document.buffer().line(0);
+    for (int line = 1; line < document.buffer().lineCount(); ++line)
+        text += '\n' + document.buffer().line(line);
+    return text;
+}
+
+/// El texto tras teclear «>» donde está «|» (uno o varios); «|» marca después cada cursor.
+std::string typedTagEnd(std::string marked, const char *language = "html")
+{
+    std::vector<editor::Selection> carets;
+    std::string text;
+    int line = 0, column = 0;
+    for (const char c : marked) {
+        if (c == '|') {
+            carets.push_back({{line, column}, {line, column}});
+            continue;
+        }
+        text += c;
+        column = c == '\n' ? 0 : column + 1;
+        line += c == '\n';
+    }
+    editor::Document document(text);
+    document.setLanguage(language);
+    document.setSelections({carets, 0});
+    document.typeTagEnd();
+    std::string result = contents(document);
+    auto items = document.selections().items;
+    for (auto item = items.rbegin(); item != items.rend(); ++item) {
+        std::size_t offset = 0;
+        for (int i = 0; i < item->cursor.line; ++i)
+            offset = result.find('\n', offset) + 1;
+        result.insert(offset + static_cast<std::size_t>(item->cursor.column), "|");
+    }
+    return result;
+}
+
+}
+
+TEST(DocumentTest, TypedTagEndAddsTheClosingTag)
+{
+    EXPECT_EQ(typedTagEnd("<section class=\"hero\"|"), "<section class=\"hero\">|</section>");
+    EXPECT_EQ(typedTagEnd("<Mi-Tarjeta\n  título=\"canción\"|"), "<Mi-Tarjeta\n  título=\"canción\">|</Mi-Tarjeta>");
+    EXPECT_EQ(typedTagEnd("<script|"), "<script>|</script>");
+    EXPECT_EQ(typedTagEnd("<div class=\"<?= $clase ?>\"|", "php"), "<div class=\"<?= $clase ?>\">|</div>");
+}
+
+TEST(DocumentTest, TypedTagEndStaysLiteral)
+{
+    for (const char *text : {"<br|", "<IMG src=\"foto.jpg\"|", "<input|", "<componente /|", "</div|", "<!DOCTYPE html|",
+                             "<!-- <div| -->", "<a title=\"x|\">", "a |", "<p>1 |", "<script>if (a<b|</script>",
+                             "<style>a::after { content: \"<p| }</style>"}) {
+        std::string expected = text;
+        expected.insert(expected.find('|'), ">");
+        EXPECT_EQ(typedTagEnd(text), expected) << text;
+    }
+    for (const char *text : {"<?php $obj-| ?>", "<?php if ($a | $b) {} ?>", "<?php echo \"<div|\"; ?>",
+                             "<div class=\"<?= $c ?|"}) {
+        std::string expected = text;
+        expected.insert(expected.find('|'), ">");
+        EXPECT_EQ(typedTagEnd(text, "php"), expected) << text;
+    }
+    EXPECT_EQ(typedTagEnd("<div|", "js"), "<div>|") << "solo HTML y PHP";
+}
+
+TEST(DocumentTest, TypedTagEndDoesNotDuplicateTheClosingTag)
+{
+    EXPECT_EQ(typedTagEnd("<div|</div>"), "<div>|</div>");
+    EXPECT_EQ(typedTagEnd("<div><div|</div>"), "<div><div>|</div></div>");
+    EXPECT_EQ(typedTagEnd("<div|\n  <div></div>\n</div>"), "<div>|\n  <div></div>\n</div>");
+    EXPECT_EQ(typedTagEnd("<div>\n  <div|\n</div>"), "<div>\n  <div>|</div>\n</div>");
+    EXPECT_EQ(typedTagEnd("<p>uno</p>\n<p|"), "<p>uno</p>\n<p>|</p>");
+}
+
+TEST(DocumentTest, TypedTagEndWithSeveralCursorsAndUndo)
+{
+    EXPECT_EQ(typedTagEnd("<section|\n<img|"), "<section>|</section>\n<img>|");
+
+    editor::Document document("");
+    document.setLanguage("html");
+    for (const char *key : {"<", "p"})
+        document.insertText(key);
+    ASSERT_TRUE(document.typeTagEnd());
+    EXPECT_EQ(contents(document), "<p></p>");
+    document.undo();
+    EXPECT_EQ(contents(document), "<p") << "un solo deshacer quita lo que puso la tecla";
+    document.redo();
+    EXPECT_EQ(contents(document), "<p></p>");
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 3}));
+
+    editor::Document selected("<p x");
+    selected.setLanguage("html");
+    selected.setSelections({{{{0, 3}, {0, 4}}}, 0});
+    selected.typeTagEnd();
+    EXPECT_EQ(contents(selected), "<p >") << "con selección solo se reemplaza";
+}

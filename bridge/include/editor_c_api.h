@@ -68,6 +68,8 @@ int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position);
 int ce_select_next(CEEngine *engine, CEDocument id);
 int ce_keep_primary(CEEngine *engine, CEDocument id);
 /* Lleva cada cursor sin selección al otro extremo de su pareja; CE_NO_CHANGE si ninguno la tiene. */
+/* Para un «>» tecleado; puede añadir el cierre de la etiqueta. */
+int ce_type_tag_end(CEEngine *engine, CEDocument id);
 int ce_jump_to_matching_pair(CEEngine *engine, CEDocument id);
 /* Lee «línea» o «línea:columna», con o sin «:» delante, para «Ir a línea», sin mover el cursor. «position» solo vale con CE_LINE_OK;
    es frontera de carácter, no de grafema. */

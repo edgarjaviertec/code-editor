@@ -2,12 +2,18 @@
 #include "editor/Emmet.hpp"
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace editor {
 namespace {
+
+// Lo que se mira alrededor de un «>» tecleado, para no recorrer un archivo enorme en cada pulsación.
+constexpr int closingScanLines = 5000;
+// Las mismas líneas hacia atrás que admite la sangría para una apertura repartida.
+constexpr int openTagLines = 20;
 
 constexpr std::string_view openers = "{([";
 constexpr std::string_view closers = "})]";
@@ -187,6 +193,168 @@ std::optional<MatchingPair> delimiterPair(const Document &document, int originLi
     return std::nullopt;
 }
 
+bool equalsIgnoringCase(std::string_view text, std::string_view lowerName)
+{
+    return std::equal(text.begin(), text.end(), lowerName.begin(), lowerName.end(), [](char a, char b) {
+        return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+    });
+}
+
+/// Cuántas aperturas de «name» siguen sin cerrar antes de «before».
+int unclosedBefore(const Document &document, TextPosition before, std::string_view name)
+{
+    int closed = 0;
+    int unclosed = 0;
+    for (int line = before.line; line >= std::max(0, before.line - closingScanLines); --line) {
+        const auto tags = tagsIn(document, line);
+        for (auto tag = tags.rbegin(); tag != tags.rend(); ++tag) {
+            if ((line == before.line && tag->nameStart >= before.column) || tag->name != name)
+                continue;
+            if (tag->closing)
+                ++closed;
+            else if (!hasContent(document, *tag))
+                continue;
+            else if (closed > 0)
+                --closed;
+            else
+                ++unclosed;
+        }
+    }
+    return unclosed;
+}
+
+/// El nombre del cierre que pide un «>» tecleado en «caret», tal como está escrito; vacío si no pide ninguno
+/// o hay duda sobre dónde cae.
+std::string closingNameFor(const Document &document, Syntax &syntax, TextPosition caret)
+{
+    const TextBuffer &buffer = document.buffer();
+    const std::string &line = buffer.line(caret.line);
+    const auto column = static_cast<std::size_t>(caret.column);
+    if (column == 0 || line.size() > Syntax::maxLineUnits)
+        return {};
+    const std::string typed = line.substr(0, column) + '>' + line.substr(column);
+
+    std::string name;
+    std::string lower;
+    int ancestors = 0;
+    int depth = 0;
+    int excess = 0;
+    bool opening = false;
+    bool wanted = false;
+    syntax.preview(buffer, caret.line, typed, closingScanLines,
+                   [&](int at, std::string_view text, std::span<const SyntaxSpan> spans) {
+        std::size_t first = 0;
+        if (at == caret.line) {
+            // El «>» tiene que cerrar una etiqueta: ni «/>», ni «?>», ni texto, cadena, comentario o código.
+            while (first < spans.size() && spans[first].start != caret.column)
+                ++first;
+            if (first == spans.size() || spans[first].length != 1
+                || static_cast<SyntaxStyle>(spans[first].style) != SyntaxStyle::Tag)
+                return false;
+            // La apertura es el «<nombre» anterior más cercano; los de PHP («<?») no cuentan.
+            bool found = false;
+            for (int back = caret.line; !found && back >= std::max(0, caret.line - openTagLines); --back) {
+                const std::string_view source = back == caret.line ? text : std::string_view(buffer.line(back));
+                const auto lineSpans = back == caret.line ? spans.first(first) : document.syntaxSpans(back);
+                for (auto span = lineSpans.rbegin(); span != lineSpans.rend(); ++span) {
+                    const auto start = static_cast<std::size_t>(span->start);
+                    if (static_cast<SyntaxStyle>(span->style) != SyntaxStyle::Tag || source[start] != '<'
+                        || source.substr(start).starts_with("<?"))
+                        continue;
+                    const auto end = std::min(source.find_first_of(" \t/<>", start + 1), source.size());
+                    name = source.substr(start + 1, end - start - 1);
+                    if (name.empty() || name.front() == '!')
+                        return false;
+                    lower = name;
+                    for (char &c : lower) {
+                        if (c >= 'A' && c <= 'Z')
+                            c = static_cast<char>(c - 'A' + 'a');
+                    }
+                    if (emmet::isVoidElement(lower))
+                        return false;
+                    ancestors = unclosedBefore(document, {back, static_cast<int>(start)}, lower);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                return false;
+            wanted = true;
+            ++first;
+        }
+        // Un cierre que sobra más adelante es de esta apertura, salvo que lo reclame un contenedor.
+        for (std::size_t i = first; i < spans.size(); ++i) {
+            if (static_cast<SyntaxStyle>(spans[i].style) != SyntaxStyle::Tag)
+                continue;
+            auto start = static_cast<std::size_t>(spans[i].start);
+            if (text[start] == '>') {
+                depth += opening;
+                opening = false;
+            } else if (text[start] == '/') {
+                opening = false;
+            } else if (text[start] == '<' && !text.substr(start).starts_with("<?")) {
+                const bool closing = text.substr(start).starts_with("</");
+                start += closing ? 2 : 1;
+                const auto end = std::min(text.find_first_of(" \t/<>", start), text.size());
+                const bool same = equalsIgnoringCase(text.substr(start, end - start), lower);
+                opening = same && !closing;
+                if (same && closing) {
+                    if (depth > 0)
+                        --depth;
+                    else if (++excess > ancestors)
+                        wanted = false;
+                }
+            }
+        }
+        return wanted;
+    });
+    return wanted ? name : std::string();
+}
+
+}
+
+bool Document::typeTagEnd()
+{
+    const bool markup = language() == "html" || language() == "php";
+    // Cada cursor se analiza con los «>» de los anteriores ya puestos: sin ellos, lo que sigue a una apertura
+    // se lee como parte de ella. Con varios se trabaja sobre una copia.
+    std::optional<Document> copy;
+    if (markup && m_selections.items.size() > 1)
+        copy = *this;
+    Document &probe = copy ? *copy : *this;
+
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    bool closed = false;
+    int shiftedLine = -1;
+    int shift = 0;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const Selection &item = m_selections.items[i];
+        const bool empty = item.cursor == item.anchor;
+        const bool forward = std::pair(item.anchor.line, item.anchor.column) <= std::pair(item.cursor.line, item.cursor.column);
+        const TextRange range = forward ? TextRange{item.anchor, item.cursor} : TextRange{item.cursor, item.anchor};
+        std::string text = ">";
+        if (markup && empty) {
+            if (item.cursor.line != shiftedLine) {
+                shiftedLine = item.cursor.line;
+                shift = 0;
+            }
+            const TextPosition at{item.cursor.line, item.cursor.column + shift};
+            const std::string name = closingNameFor(probe, probe.m_syntax, at);
+            if (!name.empty()) {
+                closed = true;
+                text = "></" + name + '>';
+            }
+            if (copy) {
+                copy->m_buffer.insert(at, text);
+                copy->m_syntax.invalidate(at.line, 1, 1);
+                shift += static_cast<int>(text.size());
+            }
+        }
+        changes.push_back({range, std::move(text), i, 1});
+    }
+    // Sin cierre que añadir es una escritura corriente, que se agrupa al deshacer.
+    return closed ? applyBatch(std::move(changes)) : insertText(">");
 }
 
 std::optional<MatchingPair> Document::matchingPair(TextPosition caret) const
