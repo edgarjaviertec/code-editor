@@ -1049,6 +1049,11 @@ std::size_t abbreviationLength(std::string_view lineBeforeCursor, std::string_vi
     return lineBeforeCursor.size() - start;
 }
 
+bool isVoidElement(std::string_view name)
+{
+    return contains(voidTags, lowered(name));
+}
+
 void LanguageContext::advance(std::string_view text)
 {
     for (auto at = text.find('<'); at != std::string_view::npos; at = text.find('<', at + 1)) {

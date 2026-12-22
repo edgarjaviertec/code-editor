@@ -73,7 +73,8 @@ public:
     /// Aplica los reemplazos en coordenadas originales. Cada origen es un índice de selecciones().
     bool applyBatch(std::vector<Replacement> changes);
     /// Con «autoIndent» copia la sangría. Además, cada cursor sin selección que siga a «{», «(» o «[» fuera
-    /// de comentarios y cadenas gana un nivel; si le sigue su cierre, este baja a una tercera línea.
+    /// de comentarios y cadenas gana un nivel; si le sigue su cierre, este baja a una tercera línea. En HTML y
+    /// PHP hace lo mismo tras una etiqueta de apertura que no sea vacía ni se cierre sola.
     bool insertNewline(bool autoIndent);
     /// Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
     /// el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»);

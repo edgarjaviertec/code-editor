@@ -23,6 +23,9 @@ std::optional<Expansion> expand(std::string_view abbreviation, std::string_view 
 /// espacios dentro de `[]`, `{}` y `()`, y se detiene en el final de una etiqueta (`<div>`).
 std::size_t abbreviationLength(std::string_view lineBeforeCursor, std::string_view language);
 
+/// Si «name» es un elemento HTML sin contenido ni cierre, como «br» o «img»; no distingue mayúsculas.
+bool isVoidElement(std::string_view name);
+
 /// Recorre un archivo hacia delante y recuerda qué bloques siguen abiertos, para preguntar el lenguaje
 /// en varios puntos sin releer desde el principio.
 class LanguageContext {

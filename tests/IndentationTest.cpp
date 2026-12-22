@@ -203,3 +203,53 @@ TEST(IndentationTest, EnterCountsColumnsInBytes)
 {
     EXPECT_EQ(enter("añ😀 = {|}"), "añ😀 = {\n    |\n}");
 }
+
+TEST(IndentationTest, EnterOpensAnHtmlElement)
+{
+    for (const auto *language : {"html", "php"}) {
+        EXPECT_EQ(enter("    <div class=\"producto\">|</div>", language),
+                  "    <div class=\"producto\">\n        |\n    </div>");
+        EXPECT_EQ(enter("<section>|", language), "<section>\n    |");
+        EXPECT_EQ(enter("<div title=\"a > b\">|</div>", language), "<div title=\"a > b\">\n    |\n</div>");
+        EXPECT_EQ(enter("<DIV>|</div >", language), "<DIV>\n    |\n</div >");
+        // Un cierre que no corresponde no forma pareja.
+        EXPECT_EQ(enter("<div>|</span>", language), "<div>\n    |</span>");
+        EXPECT_EQ(enter("<script>|</script>", language), "<script>\n    |\n</script>");
+        EXPECT_EQ(enter("<style>|</style>", language), "<style>\n    |\n</style>");
+    }
+}
+
+TEST(IndentationTest, EnterKeepsTheLevelAfterTagsWithoutContent)
+{
+    for (const auto *text : {"  <br>|", "  <BR>|", "  <br/>|", "  <img src=\"foto.jpg\">|", "  <input>|",
+                             "  <componente />|", "  </div>|", "  <!DOCTYPE html>|", "  <!-- <div>|",
+                             "  a >|", "  <div title=\"a >|"}) {
+        std::string expected(text);
+        expected.insert(expected.size() - 1, "\n  ");
+        EXPECT_EQ(enter(text, "html"), expected);
+    }
+}
+
+TEST(IndentationTest, EnterFindsATagSplitAcrossLines)
+{
+    EXPECT_EQ(enter("  <div\n      class=\"a\">|</div>", "html"),
+              "  <div\n      class=\"a\">\n      |\n  </div>");
+    EXPECT_EQ(enter("  <img\n      src=\"a\">|", "html"), "  <img\n      src=\"a\">\n  |");
+}
+
+TEST(IndentationTest, EnterDistinguishesPhpFromItsTemplate)
+{
+    EXPECT_EQ(enter("<div class=\"<?php echo $c ?>\">|</div>", "php"),
+              "<div class=\"<?php echo $c ?>\">\n    |\n</div>");
+    EXPECT_EQ(enter("<?php if ($activo) {|} ?>", "php"), "<?php if ($activo) {\n    |\n} ?>");
+    EXPECT_EQ(enter("<?php $s = '<div>|';", "php"), "<?php $s = '<div>\n|';");
+    EXPECT_EQ(enter("<?php echo $nombre; ?>|", "php"), "<?php echo $nombre; ?>\n|");
+    EXPECT_EQ(enter("<?php $a->|", "php"), "<?php $a->\n|");
+}
+
+TEST(IndentationTest, EnterAppliesTagRulesOnlyToMarkup)
+{
+    EXPECT_EQ(enter("<div>|", ""), "<div>\n|");
+    EXPECT_EQ(enter("s = \"<div>|\"", "js"), "s = \"<div>\n|\"");
+    EXPECT_EQ(enter("<script>\n  if (a >|\n</script>", "html"), "<script>\n  if (a >\n  |\n</script>");
+}

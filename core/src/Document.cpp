@@ -166,6 +166,57 @@ bool isLiteralText(std::span<const SyntaxSpan> spans, std::string_view line, std
     return false;
 }
 
+struct OpenTag {
+    int line;
+    std::string name;
+    bool hasContent;
+};
+
+/// La etiqueta de apertura cuyo «>» acaba en «end», aunque empiece unas líneas antes. Se apoya en el
+/// resaltado para saltarse cadenas, comentarios y bloques PHP, así que sin él no encuentra ninguna.
+std::optional<OpenTag> openTagEndingAt(const Document &document, TextPosition end)
+{
+    constexpr int maxLinesBack = 20;
+    const auto isTag = [](const SyntaxSpan &span) {
+        return static_cast<SyntaxStyle>(span.style) == SyntaxStyle::Tag;
+    };
+    const std::string &last = document.buffer().line(end.line);
+    const auto endSpans = document.syntaxSpans(end.line);
+    if (std::none_of(endSpans.begin(), endSpans.end(), [&](const SyntaxSpan &span) {
+            return isTag(span) && span.start + span.length == end.column;
+        }))
+        return std::nullopt;
+    const bool selfClosing = end.column > 1 && last[static_cast<std::size_t>(end.column) - 2] == '/';
+
+    for (int line = end.line; line >= std::max(0, end.line - maxLinesBack); --line) {
+        const std::string &text = document.buffer().line(line);
+        const auto spans = document.syntaxSpans(line);
+        for (auto span = spans.rbegin(); span != spans.rend(); ++span) {
+            const auto start = static_cast<std::size_t>(span->start);
+            if (!isTag(*span) || (line == end.line && span->start >= end.column) || text[start] != '<')
+                continue;
+            const auto nameEnd = std::min(text.find_first_of(" \t/<>", start + 1), text.size());
+            const std::string name = text.substr(start + 1, nameEnd - start - 1);
+            // Cierres («</»), declaraciones («<!») y PHP («<?») no abren un elemento.
+            if (name.empty() || name.front() == '!' || name.front() == '?')
+                return std::nullopt;
+            return OpenTag{line, name, !selfClosing && !emmet::isVoidElement(name)};
+        }
+    }
+    return std::nullopt;
+}
+
+bool startsWithClosingTag(std::string_view text, std::string_view name)
+{
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    if (text.size() < name.size() + 3 || !text.starts_with("</")
+        || !std::equal(name.begin(), name.end(), text.begin() + 2,
+                       [&](char a, char b) { return lower(a) == lower(b); }))
+        return false;
+    const auto close = text.find_first_not_of(" \t", name.size() + 2);
+    return close != std::string_view::npos && text[close] == '>';
+}
+
 /// Lo que se deduce del texto: tabulaciones si dominan las líneas que empiezan con una;
 /// si no, espacios con el paso de sangría más repetido entre una línea y la anterior.
 std::optional<Indentation> deduceIndentation(const TextBuffer &buffer, Indentation current)
@@ -566,6 +617,7 @@ std::size_t Document::countMatches(const Searcher &query, std::optional<TextRang
 
 bool Document::insertNewline(bool autoIndent)
 {
+    const bool markup = m_syntax.language() == "html" || m_syntax.language() == "php";
     std::vector<Replacement> changes;
     changes.reserve(m_selections.items.size());
     for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
@@ -575,14 +627,28 @@ bool Document::insertNewline(bool autoIndent)
         if (autoIndent) {
             const auto &line = m_buffer.line(range.start.line);
             const auto column = static_cast<std::size_t>(range.start.column);
-            const std::string base = line.substr(0, std::min(indentLength(line), column));
-            text += base;
             const bool hasSelection = m_selections.items[i].cursor != m_selections.items[i].anchor;
-            const char closer = hasSelection || column == 0 ? '\0' : closerFor(line[column - 1]);
-            // El resaltado solo se consulta cuando hay una apertura junto al cursor.
-            if (closer && !isLiteralText(syntaxSpans(range.start.line), line, column - 1)) {
+            const char previous = hasSelection || column == 0 ? '\0' : line[column - 1];
+            std::string base = line.substr(0, std::min(indentLength(line), column));
+            bool addsLevel = false;
+            bool opensBlock = false;
+            // El resaltado solo se consulta cuando junto al cursor hay algo que pueda abrir un bloque.
+            if (const char closer = closerFor(previous)) {
+                addsLevel = !isLiteralText(syntaxSpans(range.start.line), line, column - 1);
+                opensBlock = column < line.size() && line[column] == closer;
+            } else if (previous == '>' && markup) {
+                if (const auto tag = openTagEndingAt(*this, range.start)) {
+                    // Con la etiqueta repartida en varias líneas, la base es la de la línea donde empieza.
+                    const auto &first = m_buffer.line(tag->line);
+                    base = first.substr(0, indentLength(first));
+                    addsLevel = tag->hasContent;
+                    opensBlock = startsWithClosingTag(std::string_view(line).substr(column), tag->name);
+                }
+            }
+            text += base;
+            if (addsLevel) {
                 text += indentUnit(m_indentation);
-                if (column < line.size() && line[column] == closer) {
+                if (opensBlock) {
                     caret = static_cast<int>(text.size());
                     text += "\n" + base;
                 }
