@@ -110,11 +110,11 @@ y en Cutefish sobre Devuan.
 | Flecha, `…` y plegado anidado funcionan con y sin ajuste de línea | ✔ | ✔ |
 | Buscar e ir a línea revelan destinos ocultos. Cancelar restaura los pliegues | ✔ | ✔ |
 | Copiar, pegar, guardar, deshacer y rehacer preservan el contenido esperado | ✔ | ✔ |
-| Menús en inglés y español, atajos y foco correctos | ✔ | Parcial |
+| Menús en inglés y español, atajos y foco correctos | ✔ | ✔ |
 | La sangría inteligente de 0.3.0 sigue funcionando | ✔ | ✔ |
 
-El caso 14 queda parcial en Cutefish: los atajos y el foco están probados, pero sin instalar el
-paquete «Word Wrap», «Fold» y «Unfold» salen en inglés. Falta revisarlo en la instalación.
+En Cutefish, el caso 14 se completó con el paquete 0.4.0 instalado: menús Edición y Visualización en
+español y «Acerca de» con la versión 0.4.0.
 
 En el primer recorrido se corrigieron en macOS un cierre inesperado (la vista se redibujaba con su
 documento ya cerrado) y cuatro textos de Envolver sin traducir; ambos tienen ahora prueba automática.
