@@ -17,6 +17,19 @@ La interfaz sigue el idioma del sistema: español o inglés, con inglés cuando 
 hay ajuste dentro de la app. Los mensajes que redacta el sistema operativo quedan como él los da.
 En Linux las traducciones se leen de `/usr/share/locale`: compilada sin instalar, la app sale en inglés.
 
+## Sangría inteligente
+
+Con un cursor sin selección, y con la sangría de cada documento (espacios o tabuladores):
+
+- Enter tras `{`, `(` o `[` añade un nivel. Entre una pareja (`{|}`) abre el bloque y deja el cursor en medio.
+- En HTML y PHP hace lo mismo tras una etiqueta de apertura y en `<div>|</div>`, también con la etiqueta
+  repartida en varias líneas. `<br>`, `<img>`, `<input>` y las etiquetas autocerradas no añaden nivel.
+- Teclear `}` en una línea que solo tiene sangría quita un nivel. Pegarla la conserva como llega.
+
+No se aplica en los comentarios y cadenas que reconoce el resaltado. En texto plano y en archivos o líneas
+demasiado grandes para resaltarlos no hay ese filtro, y las reglas de etiquetas no actúan. Enter solo mira el
+carácter pegado al cursor: en `{ |}` se comporta como un salto normal.
+
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2
