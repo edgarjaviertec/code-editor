@@ -90,6 +90,35 @@ Probado el 2026-12-21, en macOS con `-AppleLanguages` para forzar otro idioma y 
 
 Sin ver: nombre del tipo de documento en Finder y descripción en el lanzador de Cutefish.
 
+## Navegación y lectura (0.4.0)
+
+Probado el 2026-12-22 con compilaciones de prueba (sin instalar), con ratón y teclado, en macOS 12.7.6
+y en Cutefish sobre Devuan.
+
+| Caso | macOS | Cutefish |
+| --- | :---: | :---: |
+| `Ctrl+G` funciona sin proyecto, previsualiza y Esc restaura la vista | ✔ | ✔ |
+| Línea y columna coinciden con la barra tras tabuladores y emoji | ✔ | ✔ |
+| El resaltado distingue parejas anidadas y omite comentarios y cadenas | ✔ | ✔ |
+| `Ctrl+M` permite ir y volver en código y etiquetas | ✔ | ✔ |
+| `>` crea el cierre y Enter abre el bloque en HTML y en plantillas PHP | ✔ | ✔ |
+| Etiquetas vacías, PHP, pegado y Emmet se conservan sin cierres extra | ✔ | ✔ |
+| Las dos opciones de Envolver conservan el texto. Esc cancela y Deshacer revierte | ✔ | ✔ |
+| El campo de Emmet sigue a la selección con ajuste de línea, zoom y plegado | ✔ | ✔ |
+| Solo A usa el ajuste de línea, incluso al mover A a otra ventana | ✔ | ✔ |
+| Clic, selección y navegación coinciden después de ajustar o cambiar el zoom | ✔ | ✔ |
+| Flecha, `…` y plegado anidado funcionan con y sin ajuste de línea | ✔ | ✔ |
+| Buscar e ir a línea revelan destinos ocultos. Cancelar restaura los pliegues | ✔ | ✔ |
+| Copiar, pegar, guardar, deshacer y rehacer preservan el contenido esperado | ✔ | ✔ |
+| Menús en inglés y español, atajos y foco correctos | ✔ | Parcial |
+| La sangría inteligente de 0.3.0 sigue funcionando | ✔ | ✔ |
+
+El caso 14 queda parcial en Cutefish: los atajos y el foco están probados, pero sin instalar el
+paquete «Word Wrap», «Fold» y «Unfold» salen en inglés. Falta revisarlo en la instalación.
+
+En el primer recorrido se corrigieron en macOS un cierre inesperado (la vista se redibujaba con su
+documento ya cerrado) y cuatro textos de Envolver sin traducir; ambos tienen ahora prueba automática.
+
 ## Rendimiento
 
 `performance_test` mide el trabajo del motor con los escenarios del plan. Se ejecuta a mano con una

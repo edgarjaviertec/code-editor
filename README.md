@@ -30,6 +30,35 @@ No se aplica en los comentarios y cadenas que reconoce el resaltado. En texto pl
 demasiado grandes para resaltarlos no hay ese filtro, y las reglas de etiquetas no actúan. Enter solo mira el
 carácter pegado al cursor: en `{ |}` se comporta como un salto normal.
 
+## Navegación y lectura
+
+| Función | macOS | Cutefish |
+| --- | --- | --- |
+| Ir a línea y columna (`:línea:columna`), con vista previa | Control+G | Ctrl+G |
+| Saltar al delimitador o a la etiqueta correspondiente | Control+M | Ctrl+M |
+| Envolver la selección con una etiqueta o con Emmet | ⌥⌘J | Ctrl+Alt+J |
+| Plegar y desplegar el bloque | ⌥⌘[ y ⌥⌘] | Ctrl+Alt+[ y Ctrl+Alt+] |
+| Ajuste de línea, por pestaña | Menú Visualización | Menú Visualización |
+
+Además:
+
+- Se resaltan la línea del cursor y la pareja del delimitador o de la etiqueta en la que está.
+- En HTML y PHP, teclear `>` al final de una etiqueta de apertura añade su cierre. No actúa al pegar, ni en
+  elementos vacíos o autocerrados.
+- Los bloques también se pliegan con la flecha que aparece al pasar el puntero por el margen. Ir a línea y
+  Buscar abren lo que haga falta.
+
+Con el teclado «Español ISO», macOS muestra los atajos de plegado como ⌥⌘Ñ y ⌥⌘´.
+
+Límites:
+
+- Los bloques de más de 5 000 líneas no se pueden plegar, y más allá de esa distancia el cierre automático
+  puede añadir una etiqueta de más.
+- Componer un acento en una fila con un bloque plegado lo abre, y deshacer un borrado que incluía un pliegue
+  recupera el texto desplegado.
+- La columna cuenta cada punto de código: un emoji compuesto ocupa varias.
+- En Cutefish, un `>` que llega por un método de entrada no añade el cierre.
+
 ## Compilar y probar el motor
 
 Requiere CMake 3.22+, Ninja, un compilador C++20 y las cabeceras y la biblioteca de PCRE2
