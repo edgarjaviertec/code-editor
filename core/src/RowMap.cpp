@@ -28,7 +28,11 @@ std::vector<int> wrapColumns(std::string_view line, const std::function<int(int 
             int space = end;
             while (space > from && !isSpace(space - 1))
                 --space;
-            if (space > from)
+            // No deja una fila solo con la sangría delante de una palabra larga.
+            int text = from;
+            while (text < space && isSpace(text))
+                ++text;
+            if (text < space)
                 end = space;
         }
         if (end >= size)

@@ -80,6 +80,40 @@ struct TextLayout {
         return index == kCFNotFound ? 0 : column(utf16: index)
     }
 
+    /// Lo que se repite de la sangría en las filas de continuación; nunca más de media fila.
+    func continuationIndent(width: CGFloat) -> CGFloat {
+        let blank = text.utf8.prefix { $0 == 32 || $0 == 9 }.count
+        return min(x(column: blank), floor(width / 2))
+    }
+
+    /// Las columnas donde empieza cada fila al ajustar a «width». Convierte la línea una sola vez: medir cada
+    /// fila desde el principio sería cuadrático en una línea muy larga.
+    func rowStarts(width: CGFloat) -> [Int] {
+        var columns = [0]
+        var units = [0]
+        for character in text {
+            columns.append(columns[columns.count - 1] + character.utf8.count)
+            units.append(units[units.count - 1] + character.utf16.count)
+        }
+        func offset(_ index: Int) -> CGFloat { CTLineGetOffsetForStringIndex(line, units[index], nil) }
+        /// El último índice que cumple «holds», que se cumple hasta cierto punto y luego ya no.
+        func last(from: Int, _ holds: (Int) -> Bool) -> Int {
+            var low = from
+            var high = columns.count - 1
+            while low < high {
+                let middle = (low + high + 1) / 2
+                if holds(middle) { low = middle } else { high = middle - 1 }
+            }
+            return low
+        }
+        let indent = continuationIndent(width: width)
+        return RowMap.columns(text) { from in
+            let index = last(from: 0) { columns[$0] <= from }
+            let limit = offset(index) + (from == 0 ? width : width - indent)
+            return columns[last(from: index) { offset($0) <= limit }]
+        }
+    }
+
     func utf16(column: Int) -> Int {
         let end = text.utf8.index(text.startIndex, offsetBy: column, limitedBy: text.endIndex) ?? text.endIndex
         return text.utf16.distance(from: text.startIndex, to: end)

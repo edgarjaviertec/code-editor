@@ -530,6 +530,7 @@ TEST(RowMapTest, WrapsAfterSpacesAndCutsLongWords)
     EXPECT_EQ(rows("uno cuatrocientos"), (V{0, 4, 12})) << "sin espacio, corta la palabra";
     EXPECT_EQ(rows("ocho1234     fin"), (V{0, 13})) << "los espacios que no caben se quedan arriba";
     EXPECT_EQ(rows("ocho1234     "), V{0});
+    EXPECT_EQ(rows("    cuatrocientos"), (V{0, 8, 16})) << "la sangría no queda sola en su fila";
     EXPECT_EQ(editor::wrapColumns("ññ", [](int from) { return from; }), (V{0, 2})) << "avanza por caracteres";
 }
 

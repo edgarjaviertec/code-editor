@@ -482,8 +482,12 @@ void MainWindow::buildMenu()
     ui::Menu *view = m_menu->addSubmenu(tr("View"));
     add(view, tr("Show or Hide Sidebar"), [this] { toggleSidebar(); }, "b", control);
     add(view, tr("Show Line Numbers"), [this] { toggleLineNumbers(); });
+    add(view, tr("Word Wrap"), [this] { m_canvas->setWraps(!m_canvas->wraps()); });
     view->addSeparator();
-    view->onAboutToShow = [view] { view->setItemChecked(1, LineGutter::isShown()); };
+    view->onAboutToShow = [this, view] {
+        view->setItemChecked(1, LineGutter::isShown());
+        view->setItemChecked(2, m_canvas->wraps());
+    };
     const auto zoom = [this, &add, view, control](const std::string &text, char key) {
         add(view, text, [this, key, control] {
             ui::KeyEvent event;

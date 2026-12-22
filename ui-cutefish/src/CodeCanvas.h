@@ -32,6 +32,8 @@ struct WrapState {
     double width = 0;
     double zoom = 0;
     int tabSize = 0;
+    /// La composición cuenta filas de líneas que aún no existen: al acabar se mide otra vez.
+    bool composing = false;
 };
 /// Los documentos con ajuste activo; se quitan al cerrarlos.
 using WrapStates = std::map<editor::DocumentId, WrapState>;
@@ -140,6 +142,14 @@ private:
     double wrapWidth() const;
     /// Las columnas donde empieza cada fila de la línea; anota cuántas son.
     std::vector<int> breaks(int index, const CodeLayout &layout) const;
+    /// Las mismas columnas, sin anotarlas.
+    std::vector<int> rowStarts(const std::string &text, const CodeLayout &layout) const;
+    /// Mide lo que falte de un documento que no es muy grande, y así no salta la vista al subir.
+    void measureAll() const;
+    /// Lo que se repite de la sangría en las filas de continuación.
+    double continuationIndent(const CodeLayout &layout, const std::string &text) const;
+    /// Cuánto se corre una fila respecto a donde caería la línea sin ajustar.
+    double shift(int row, const std::vector<int> &starts, const CodeLayout &layout, const std::string &text) const;
     int firstRow(int index) const;
     int rowCount() const;
     /// La fila de la posición y su x desde donde empieza el texto.
@@ -165,6 +175,7 @@ private:
     editor::EditorEngine &m_engine;
     ui::ScrollView &m_scroll;
     ScrollPositions &m_positions;
+    int m_laidRows = 0;
     WrapStates &m_wraps;
     editor::DocumentId m_id = 0;
     /// El nombre y atributos que se están escribiendo para envolver con una etiqueta.

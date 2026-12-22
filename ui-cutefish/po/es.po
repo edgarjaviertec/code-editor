@@ -392,3 +392,6 @@ msgid "1 selected"
 msgid_plural "{n} selected"
 msgstr[0] "1 seleccionado"
 msgstr[1] "{n} seleccionados"
+
+msgid "Word Wrap"
+msgstr "Ajuste de línea"

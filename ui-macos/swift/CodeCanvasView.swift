@@ -46,6 +46,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var rowMap: RowMap?
     /// El ancho con que se midieron las filas.
     private var measuredWidth: CGFloat = 0
+    /// La composición cuenta filas de líneas que aún no existen: al acabar se mide otra vez.
+    private var measuredComposing = false
+    private var scrolledX: CGFloat = 0
+    /// Hasta este tamaño se miden todas las líneas, y así no salta la vista al subir.
+    private static let measuredLines = 5000
     var wraps: Bool {
         get { rowMap != nil }
         set {
@@ -54,6 +59,9 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             measuredWidth = 0
             widest = 0
             reload()
+            if newValue { scroll(origin: NSPoint(x: 0, y: enclosingScrollView?.contentView.bounds.minY ?? 0)) }
+            revealCaret()
+            needsDisplay = true
         }
     }
 
@@ -86,10 +94,14 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
         if let clip = superview as? NSClipView {
             clip.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self, selector: #selector(updateSize), name: NSView.frameDidChangeNotification, object: clip)
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
         }
         updateSize()
     }
@@ -176,7 +188,17 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         onStateChanged()
     }
 
+    /// Los números no se desplazan en horizontal, así que al moverse hay que repintar entero.
+    @objc private func scrolled() {
+        let x = enclosingScrollView?.contentView.bounds.minX ?? 0
+        if x != scrolledX {
+            scrolledX = x
+            needsDisplay = true
+        }
+    }
+
     @objc private func updateSize() {
+        measureAll()
         let visible = enclosingScrollView?.contentSize ?? bounds.size
         let rows = currentRows()
         let size = NSSize(
@@ -305,25 +327,39 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func currentRows() -> RowMap? {
         guard let rows = rowMap else { return nil }
         rows.sync(engine, document: document)
-        if wrapWidth != measuredWidth {
+        if wrapWidth != measuredWidth || (measuredComposing && !composing) {
             measuredWidth = wrapWidth
             rows.reset()
         }
+        measuredComposing = composing
         return rows
     }
 
     /// Las columnas donde empieza cada fila de la línea; anota cuántas son.
     private func breaks(_ line: Int, _ layout: TextLayout) -> [Int] {
         guard let rows = currentRows() else { return [0] }
-        let width = wrapWidth
-        let columns = RowMap.columns(layout.text) { from in
-            let limit = layout.x(column: from) + width
-            let column = layout.column(x: limit)
-            // La columna más cercana puede caer pasado el borde.
-            return layout.x(column: column) > limit ? layout.column(before: column) : column
-        }
+        let columns = layout.rowStarts(width: wrapWidth)
         rows.set(line, rows: columns.count)
         return columns
+    }
+
+    /// Mide lo que falte de un documento que no es muy grande.
+    private func measureAll() {
+        guard !composing, lineCount <= CodeCanvasView.measuredLines, let rows = currentRows() else { return }
+        let digit = ("0" as NSString).size(withAttributes: [.font: style.font]).width
+        let lines = (0..<lineCount).filter { !rows.measured($0) }
+        for line in lines {
+            let text = documentLine(line)
+            // Si cabe aun contando cada byte como una columna, no hace falta componerla.
+            let columns = text.utf8.reduce(0) { $0 + ($1 == 9 ? indentation.tabSize : 1) }
+            let fits = CGFloat(columns) * digit <= wrapWidth
+            rows.set(line, rows: fits ? 1 : TextLayout(text, style: style).rowStarts(width: wrapWidth).count)
+        }
+    }
+
+    /// Cuánto se corre una fila respecto a donde caería la línea sin ajustar.
+    private func shift(_ row: Int, _ starts: [Int], _ line: TextLayout) -> CGFloat {
+        row == 0 ? 0 : line.continuationIndent(width: wrapWidth) - line.x(column: starts[row])
     }
 
     private func firstRow(_ line: Int) -> Int { currentRows()?.first(line) ?? line }
@@ -333,7 +369,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let line = layout(position.line)
         let starts = breaks(position.line, line)
         let index = starts.lastIndex { $0 <= position.column } ?? 0
-        return (firstRow(position.line) + index, line.x(column: position.column) - line.x(column: starts[index]))
+        return (firstRow(position.line) + index, line.x(column: position.column) + shift(index, starts, line))
     }
 
     private var rowCount: Int { currentRows()?.count ?? displayLineCount }
@@ -344,7 +380,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let line = layout(found.line)
         let starts = breaks(found.line, line)
         let index = min(found.index, starts.count - 1)
-        var column = max(line.column(x: x + line.x(column: starts[index])), starts[index])
+        var column = max(line.column(x: x - shift(index, starts, line)), starts[index])
         // El final de una fila que sigue es el principio de la siguiente.
         if index + 1 < starts.count { column = min(column, line.column(before: starts[index + 1])) }
         return TextPosition(line: found.line, column: column)
@@ -361,7 +397,9 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     /// La posición del texto más cercana a un punto de la vista.
     func position(at point: NSPoint) -> TextPosition {
-        position(row: Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight)), x: point.x - textLeft)
+        // Bajo los números fijos no se pulsa el texto que tapan.
+        let x = LineGutter.isShown && scrolledX > 0 ? max(point.x, scrolledX + textLeft) : point.x
+        return position(row: Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight)), x: x - textLeft)
     }
 
     private func displayedSelection(at index: Int) -> TextSelection {
@@ -411,60 +449,96 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         for (offset, text) in displayLines(first..<last).enumerated() {
             let index = first + offset
             let line = layout(index, text: text)
+            let starts = breaks(index, line)
+            let length = line.text.utf8.count
             let top = CodeCanvasView.inset.y + CGFloat(firstRow(index)) * height
-            let left = textLeft
-            if index == previewPosition?.line {
+            let whole = NSRect(x: 0, y: top, width: bounds.width, height: CGFloat(starts.count) * height)
+            func tintPreview(_ rect: NSRect) {
+                guard index == previewPosition?.line else { return }
                 NSColor.selectedTextBackgroundColor.withAlphaComponent(0.4).setFill()
-                NSRect(x: 0, y: top, width: bounds.width, height: height).fill()
+                rect.fill(using: .sourceOver)
             }
-            if LineGutter.isShown {
-                LineGutter.draw(number: index + 1, top: top + style.textInset, textLeft: textLeft, font: style.font,
-                                current: index == (previewPosition?.line ?? caret.line), theme: theme)
-            }
+            tintPreview(whole)
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
             var scanned = low
-            while scanned < selections.count {
-                let item = displayedSelection(at: scanned)
-                if item.start.line > index { break }
-                if !item.isEmpty {
-                    let from = index == item.start.line ? line.x(column: item.start.column) : 0
-                    // Un hueco al final marca que el salto entra en la selección.
-                    let to = index == item.end.line ? line.x(column: item.end.column) : line.width + 6
+            while scanned < selections.count && displayedSelection(at: scanned).start.line <= index { scanned += 1 }
+            for (row, start) in starts.enumerated() {
+                let rowTop = top + CGFloat(row) * height
+                if rowTop + height < dirtyRect.minY || rowTop > dirtyRect.maxY { continue }
+                let isLast = row == starts.count - 1
+                let end = isLast ? Int.max : starts[row + 1]
+                let dx = textLeft + shift(row, starts, line)
+                func x(_ column: Int) -> CGFloat { dx + line.x(column: column) }
+                /// El trozo de [from, to) que cae en esta fila.
+                func box(_ from: Int, _ to: Int, top: CGFloat, height: CGFloat) -> NSRect? {
+                    let low = max(from, start)
+                    let high = min(to, end)
+                    guard low < high else { return nil }
+                    return NSRect(x: x(low), y: top, width: x(min(high, length)) - x(low), height: height)
+                }
+                for selected in low..<scanned {
+                    let item = displayedSelection(at: selected)
+                    if item.isEmpty { continue }
+                    let from = max(index == item.start.line ? item.start.column : 0, start)
+                    let to = index == item.end.line ? item.end.column : Int.max
+                    if from >= end || (to < from) { continue }
+                    // Un hueco al final de la línea marca que el salto entra en la selección.
+                    let right = to < end ? x(to) : isLast ? x(length) + 6 : x(end)
                     (focused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor)
                         .setFill()
-                    NSRect(x: left + from, y: top, width: to - from, height: height).fill()
+                    NSRect(x: x(from), y: rowTop, width: right - x(from), height: height).fill()
                 }
-                scanned += 1
-            }
-            for end in pair where end.start.line == index {
-                let from = line.x(column: end.start.column)
-                let box = NSRect(x: left + from, y: top + 1, width: line.x(column: end.end.column) - from, height: height - 2)
-                NSColor.labelColor.withAlphaComponent(0.22).setFill()
-                box.fill()
-            }
-            line.draw(at: NSPoint(x: left, y: top + style.textInset))
-            if composing && index == selection.start.line {
-                let from = line.x(column: selection.start.column)
-                let to = line.x(column: selection.start.column + marked.utf8.count)
-                theme.text.setFill()
-                NSRect(x: left + from, y: top + height - 2, width: to - from, height: 1).fill()
-            }
-            if focused && (caretVisible || composing) {
-                theme.text.setFill()
-                for caretIndex in low..<scanned {
-                    let cursor = displayedSelection(at: caretIndex).cursor
-                    if cursor.line == index {
-                        let x = left + line.x(column: cursor.column)
-                        NSRect(x: x, y: top, width: 1.5, height: height).fill()
+                for part in pair where part.start.line == index {
+                    if let rect = box(part.start.column, part.end.column, top: rowTop + 1, height: height - 2) {
+                        NSColor.labelColor.withAlphaComponent(0.22).setFill()
+                        rect.fill()
                     }
                 }
+                if starts.count == 1 {
+                    line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
+                } else {
+                    // La línea entera, corrida y recortada: así las tabulaciones caen donde se midieron.
+                    let left = row == 0 ? textLeft : x(start)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSRect(x: left, y: rowTop, width: (isLast ? bounds.width : x(end)) - left, height: height).clip()
+                    line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                if composing && index == selection.start.line,
+                   let rect = box(selection.start.column, selection.start.column + marked.utf8.count,
+                                  top: rowTop + height - 2, height: 1) {
+                    theme.text.setFill()
+                    rect.fill()
+                }
+                func isHere(_ column: Int) -> Bool { column >= start && column < end }
+                if focused && (caretVisible || composing) {
+                    theme.text.setFill()
+                    for caretIndex in low..<scanned {
+                        let cursor = displayedSelection(at: caretIndex).cursor
+                        if cursor.line == index && isHere(cursor.column) {
+                            NSRect(x: x(cursor.column), y: rowTop, width: 1.5, height: height).fill()
+                        }
+                    }
+                }
+                // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
+                if let target = previewPosition, target.line == index, isHere(target.column) {
+                    theme.text.setFill()
+                    NSRect(x: x(target.column), y: rowTop, width: 1.5, height: height).fill()
+                }
             }
-            // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
-            if let target = previewPosition, target.line == index {
-                theme.text.setFill()
-                NSRect(x: left + line.x(column: target.column), y: top, width: 1.5, height: height).fill()
+            if LineGutter.isShown {
+                // Desplazado en horizontal, el canal tapa el texto que pasa por debajo.
+                if scrolledX > 0 {
+                    let gutter = NSRect(x: scrolledX, y: top, width: textLeft, height: whole.height)
+                    theme.background.setFill()
+                    gutter.fill()
+                    tintPreview(gutter)
+                }
+                LineGutter.draw(number: index + 1, top: top + style.textInset, textLeft: scrolledX + textLeft,
+                                font: style.font, current: index == (previewPosition?.line ?? caret.line),
+                                theme: theme)
             }
-            if line.width > widest {
+            if !wraps && line.width > widest {
                 widest = line.width
                 grew = true
             }
@@ -875,6 +949,12 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     @objc func toggleLineNumbers(_ sender: Any?) { LineGutter.isShown.toggle() }
 
+    @objc func toggleWordWrap(_ sender: Any?) {
+        finishTagWrap()
+        wraps.toggle()
+        inputContext?.invalidateCharacterCoordinates()
+    }
+
     /// Lo que muestra la barra de estado. La columna cuenta las tabulaciones hasta su siguiente parada.
     func statusState() -> StatusBar.State {
         let cursor = selection.cursor
@@ -987,6 +1067,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleWordWrap(_:)) { item.state = wraps ? .on : .off }
         switch item.action {
         case #selector(copy(_:)), #selector(cut(_:)): return selections.contains { !$0.isEmpty }
         case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil

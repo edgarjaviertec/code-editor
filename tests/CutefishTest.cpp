@@ -1181,8 +1181,10 @@ TEST_F(CutefishTest, WrappedRowsConvertBothWays)
         EXPECT_EQ(canvas->positionAt({where.x + 0.1, where.y + where.height / 2}), at);
     }
     EXPECT_GT(canvas->caretRectAt({1, 0}).y, canvas->caretRectAt({0, 0}).y + canvas->caretRectAt({0, 0}).height);
+    EXPECT_EQ(canvas->sizeHint().width, 0) << "con ajuste no hay desplazamiento horizontal";
     canvas->setWraps(false);
     driver->layout();
+    EXPECT_GT(canvas->sizeHint().width, 1000);
     driver->typeKey(ui::key::Down, 0);
     EXPECT_EQ(document.selections().items[0].cursor.line, 1);
 }

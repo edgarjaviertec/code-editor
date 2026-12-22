@@ -194,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let view = submenu(localized("View"))
         add(view, localized("Show or Hide Sidebar"), #selector(toggleProjectSidebar(_:)), "b")
         add(view, localized("Show Line Numbers"), #selector(CodeCanvasView.toggleLineNumbers(_:)), "")
+        add(view, localized("Word Wrap"), #selector(CodeCanvasView.toggleWordWrap(_:)), "")
         view.addItem(.separator())
         add(view, localized("Increase Text Size"), #selector(CodeCanvasView.zoomIn(_:)), "+")
         add(view, localized("Decrease Text Size"), #selector(CodeCanvasView.zoomOut(_:)), "-")

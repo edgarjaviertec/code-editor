@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace i18n = cutefish::i18n;
@@ -31,6 +32,7 @@ namespace {
 constexpr double insetX = LineGutter::padding;
 constexpr double insetY = 6;
 constexpr double bottomInset = 12;
+constexpr int measuredLines = 5000;
 
 bool before(const editor::TextPosition &a, const editor::TextPosition &b)
 {
@@ -68,6 +70,8 @@ CodeCanvas::CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, Scr
     , m_scroll(scroll)
     , m_positions(positions), m_wraps(wraps)
 {
+    // Los números no se desplazan en horizontal, así que al moverse hay que repintar.
+    m_scroll.onScrolled = [this] { requestPaint(); };
     setName("editor:canvas");
     setCursorShape(ui::CursorShape::Text);
     m_blink.onTimeout = [this] {
@@ -158,7 +162,9 @@ void CodeCanvas::setWraps(bool wraps)
     else
         m_wraps.erase(m_id);
     m_widest = 0;
+    finishTagWrap();
     requestLayout();
+    m_scroll.setScrollPosition({0, m_scroll.scrollPosition().y});
     selectionChanged();
 }
 
@@ -176,7 +182,9 @@ editor::RowMap *CodeCanvas::rows() const
     WrapState &state = found->second;
     state.rows.sync(*current);
     const double width = wrapWidth();
-    if (width != state.width || m_zoom != state.zoom || tabSize() != state.tabSize) {
+    const bool composed = state.composing && m_preedit.empty();
+    state.composing = !m_preedit.empty();
+    if (composed || width != state.width || m_zoom != state.zoom || tabSize() != state.tabSize) {
         state.width = width;
         state.zoom = m_zoom;
         state.tabSize = tabSize();
@@ -185,25 +193,64 @@ editor::RowMap *CodeCanvas::rows() const
     return &state.rows;
 }
 
-std::vector<int> CodeCanvas::breaks(int index, const CodeLayout &layout) const
+double CodeCanvas::continuationIndent(const CodeLayout &layout, const std::string &text) const
 {
-    editor::RowMap *map = rows();
-    if (!map)
-        return {0};
-    const std::string text = displayLine(index);
+    const std::size_t blank = std::min(text.find_first_not_of(" \t"), text.size());
+    // Nunca más de media fila.
+    return std::min(layout.cursorToX(blank), std::floor(wrapWidth() / 2));
+}
+
+double CodeCanvas::shift(int row, const std::vector<int> &starts, const CodeLayout &layout,
+                         const std::string &text) const
+{
+    return row == 0 ? 0 : continuationIndent(layout, text) - layout.cursorToX(starts[static_cast<std::size_t>(row)]);
+}
+
+std::vector<int> CodeCanvas::rowStarts(const std::string &text, const CodeLayout &layout) const
+{
     const double width = wrapWidth();
+    const double indent = continuationIndent(layout, text);
     const ui::EditableText graphemes = segments(text);
-    std::vector<int> starts = editor::wrapColumns(text, [&](int from) {
-        const double limit = layout.cursorToX(from) + width;
+    return editor::wrapColumns(text, [&](int from) {
+        const double limit = layout.cursorToX(from) + (from == 0 ? width : width - indent);
         std::size_t column = layout.xToCursor(limit);
         // La columna más cercana puede caer pasado el borde.
         if (layout.cursorToX(column) > limit)
             column = graphemes.previousGrapheme(column);
         return static_cast<int>(column);
     });
+}
+
+std::vector<int> CodeCanvas::breaks(int index, const CodeLayout &layout) const
+{
+    editor::RowMap *map = rows();
+    if (!map)
+        return {0};
+    std::vector<int> starts = rowStarts(displayLine(index), layout);
     if (index < map->lineCount())
         map->setRows(index, static_cast<int>(starts.size()));
     return starts;
+}
+
+void CodeCanvas::measureAll() const
+{
+    editor::RowMap *map = rows();
+    if (!map || !m_preedit.empty() || map->lineCount() > measuredLines)
+        return;
+    const ui::TextLayoutMode scale = modeOf(*this);
+    const double width = wrapWidth();
+    const double digit = CodeLayout::digitWidth(scale, m_zoom);
+    for (int index = 0; index < map->lineCount(); ++index) {
+        if (map->measured(index))
+            continue;
+        const std::string text = line(index);
+        // Si cabe aun contando cada byte como una columna, no hace falta componerla.
+        const auto tabs = std::count(text.begin(), text.end(), '\t');
+        const double columns = static_cast<double>(text.size()) + static_cast<double>(tabs) * (tabSize() - 1);
+        map->setRows(index, columns * digit <= width
+                                ? 1
+                                : static_cast<int>(rowStarts(text, CodeLayout(text, scale, m_zoom, {}, {}, tabSize())).size()));
+    }
 }
 
 int CodeCanvas::firstRow(int index) const
@@ -224,7 +271,8 @@ std::pair<int, double> CodeCanvas::place(editor::TextPosition position) const
     const std::vector<int> starts = breaks(position.line, layout);
     const auto index = std::upper_bound(starts.begin(), starts.end(), position.column) - starts.begin() - 1;
     return {firstRow(position.line) + static_cast<int>(index),
-            layout.cursorToX(position.column) - layout.cursorToX(starts[static_cast<std::size_t>(index)])};
+            layout.cursorToX(position.column)
+                + shift(static_cast<int>(index), starts, layout, displayLine(position.line))};
 }
 
 editor::TextPosition CodeCanvas::positionInRow(int row, double x) const
@@ -236,7 +284,8 @@ editor::TextPosition CodeCanvas::positionInRow(int row, double x) const
     const std::vector<int> starts = breaks(found.line, layout);
     const int index = std::min(found.index, static_cast<int>(starts.size()) - 1);
     const int start = starts[static_cast<std::size_t>(index)];
-    int column = std::max(start, static_cast<int>(layout.xToCursor(x + layout.cursorToX(start))));
+    const double offset = shift(index, starts, layout, displayLine(found.line));
+    int column = std::max(start, static_cast<int>(layout.xToCursor(x - offset)));
     // El final de una fila que sigue es el principio de la siguiente.
     if (index + 1 < static_cast<int>(starts.size())) {
         const auto next = static_cast<std::size_t>(starts[static_cast<std::size_t>(index) + 1]);
@@ -255,7 +304,10 @@ ui::RectF CodeCanvas::caretRect(editor::TextPosition position) const
 editor::TextPosition CodeCanvas::positionAt(ui::PointF point)
 {
     const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
-    return positionInRow(static_cast<int>(std::floor((point.y - insetY) / height)), point.x - textLeft());
+    // Bajo los números fijos no se pulsa el texto que tapan.
+    const double scrolled = m_scroll.scrollPosition().x;
+    const double x = LineGutter::isShown() && scrolled > 0 ? std::max(point.x, scrolled + textLeft()) : point.x;
+    return positionInRow(static_cast<int>(std::floor((point.y - insetY) / height)), x - textLeft());
 }
 
 int CodeCanvas::tabSize() const
@@ -289,6 +341,7 @@ void CodeCanvas::gutterChanged()
 
 ui::SizeF CodeCanvas::sizeHint() const
 {
+    measureAll();
     // Con ajuste no hay desplazamiento horizontal.
     return {wraps() ? 0 : m_widest + textLeft() + insetX,
             insetY + rowCount() * CodeLayout::lineHeight(modeOf(*this), m_zoom) + bottomInset};
@@ -442,17 +495,18 @@ void CodeCanvas::paint(ui::Painter &painter)
     int last = std::min(displayLineCount(), static_cast<int>((top + m_scroll.geometry().height - insetY) / height) + 2);
     if (editor::RowMap *map = rows()) {
         const int bottom = static_cast<int>((top + m_scroll.geometry().height - insetY) / height) + 1;
-        const int before = map->rowCount();
         first = map->rowAt(first).line;
         // Se miden las líneas que se ven, de arriba abajo, hasta llenar la zona.
         for (last = first; last < displayLineCount() && map->firstRow(last) <= bottom; ++last)
             breaks(last, lineLayout(last, scale));
-        if (map->rowCount() != before)
+        if (map->rowCount() != m_laidRows) {
+            m_laidRows = map->rowCount();
             post([this] { requestLayout(); });
+        }
     }
     const editor::Selection s = selection();
-    const editor::TextPosition start = startOf(s);
-    const editor::TextPosition end = endOf(s);
+    const editor::TextPosition composedStart = startOf(s);
+    const editor::TextPosition composedEnd = endOf(s);
     const auto &state = document()->selections();
     const auto displayed = [&](std::size_t index) {
         const auto &item = state.items[index];
@@ -463,10 +517,10 @@ void CodeCanvas::paint(ui::Painter &painter)
             return editor::Selection{position, position};
         }
         const auto translate = [&](editor::TextPosition position) {
-            if (!before(position, end)) {
-                if (position.line == end.line)
-                    position.column += start.column + static_cast<int>(m_preedit.size()) - end.column;
-                position.line -= end.line - start.line;
+            if (!before(position, composedEnd)) {
+                if (position.line == composedEnd.line)
+                    position.column += composedStart.column + static_cast<int>(m_preedit.size()) - composedEnd.column;
+                position.line -= composedEnd.line - composedStart.line;
             }
             return position;
         };
@@ -481,60 +535,104 @@ void CodeCanvas::paint(ui::Painter &painter)
         else
             limit = middle;
     }
+    const double scrolled = m_scroll.scrollPosition().x;
+    const double bottom = top + m_scroll.geometry().height;
     bool grew = false;
     // Con una composición las columnas del motor no son las que se ven.
     const auto pair = m_preedit.empty() ? document()->highlightedPair() : std::nullopt;
     for (int i = first; i < last; ++i) {
         auto layout = lineLayout(i, scale);
+        const std::string text = displayLine(i);
+        const std::vector<int> starts = breaks(i, layout);
+        const int count = static_cast<int>(starts.size());
+        const int length = static_cast<int>(text.size());
+        const int firstOfLine = firstRow(i);
         // Con una escala fraccionaria, el origen de cada fila cae en un píxel físico
         // (redondeo con holgura, como text-editor) o el texto se corre un píxel en filas sueltas.
-        const double y = std::floor((insetY + firstRow(i) * height) * scale.scale + 0.5 + 1e-4) / scale.scale;
+        const auto rowTop = [&](int row) {
+            return std::floor((insetY + (firstOfLine + row) * height) * scale.scale + 0.5 + 1e-4) / scale.scale;
+        };
+        const ui::RectF whole{0, rowTop(0), geometry().width, count * height};
+        const bool previewed = m_preview && m_preview->line == i;
+        if (previewed)
+            painter.fillRect(whole, theme.selection.withAlpha(0.4));
         while (current < state.items.size() && endOf(displayed(current)).line < i)
             ++current;
         auto after = current;
-        for (; after < state.items.size(); ++after) {
-            const auto item = displayed(after);
-            const auto fromPosition = startOf(item);
-            if (fromPosition.line > i)
-                break;
-            if (item.cursor == item.anchor)
+        while (after < state.items.size() && startOf(displayed(after)).line <= i)
+            ++after;
+        for (int row = 0; row < count; ++row) {
+            const double y = rowTop(row);
+            if (y + height < top || y > bottom)
                 continue;
-            const auto toPosition = endOf(item);
-            const double from = i == fromPosition.line ? layout.cursorToX(fromPosition.column) : 0;
-            // Un hueco al final marca que el salto entra en la selección.
-            const double to = i == toPosition.line ? layout.cursorToX(toPosition.column) : layout.width() + 6;
-            painter.fillRect({left + from, y, to - from, height}, theme.selection);
-        }
-        if (m_preview && m_preview->line == i)
-            painter.fillRect({0, y, geometry().width, height}, theme.selection.withAlpha(0.4));
-        if (LineGutter::isShown())
-            LineGutter::draw(painter, i + 1, left, y, scale, m_zoom, i == (m_preview ? m_preview->line : caret().line));
-        if (pair) {
-            for (const editor::TextRange &end : {pair->open, pair->close}) {
-                if (end.start.line != i)
-                    continue;
-                const double from = layout.cursorToX(end.start.column);
-                painter.fillRect({left + from, y + 1, layout.cursorToX(end.end.column) - from, height - 2},
-                                 theme.text.withAlpha(0.22));
-            }
-        }
-        layout.draw(painter, {left, y});
-        if (!m_preedit.empty() && i == start.line) {
-            const double from = layout.cursorToX(start.column);
-            const double to = layout.cursorToX(start.column + m_preedit.size());
-            painter.fillRect({left + from, y + height - 2, to - from, 1}, theme.text);
-        }
-        if (hasFocus() && (m_caretVisible || !m_preedit.empty())) {
+            const bool isLast = row == count - 1;
+            const int start = starts[static_cast<std::size_t>(row)];
+            const int end = isLast ? std::numeric_limits<int>::max() : starts[static_cast<std::size_t>(row) + 1];
+            const double dx = left + shift(row, starts, layout, text);
+            const auto x = [&](int column) { return dx + layout.cursorToX(column); };
+            // El trozo de [from, to) que cae en esta fila.
+            const auto box = [&](int from, int to, double boxTop, double boxHeight, ui::Color color) {
+                const int low = std::max(from, start);
+                const int high = std::min(to, end);
+                if (low < high)
+                    painter.fillRect({x(low), boxTop, x(std::min(high, length)) - x(low), boxHeight}, color);
+            };
             for (auto index = current; index < after; ++index) {
-                const auto cursor = displayed(index).cursor;
-                if (cursor.line == i)
-                    painter.fillRect({left + layout.cursorToX(cursor.column), y, 1.5, height}, theme.text);
+                const auto item = displayed(index);
+                if (item.cursor == item.anchor)
+                    continue;
+                const auto fromPosition = startOf(item);
+                const auto toPosition = endOf(item);
+                const int from = std::max(i == fromPosition.line ? fromPosition.column : 0, start);
+                const int to = i == toPosition.line ? toPosition.column : std::numeric_limits<int>::max();
+                if (from >= end || to < from)
+                    continue;
+                // Un hueco al final de la línea marca que el salto entra en la selección.
+                const double right = to < end ? x(to) : isLast ? x(length) + 6 : x(end);
+                painter.fillRect({x(from), y, right - x(from), height}, theme.selection);
             }
+            if (pair) {
+                for (const editor::TextRange &part : {pair->open, pair->close}) {
+                    if (part.start.line == i)
+                        box(part.start.column, part.end.column, y + 1, height - 2, theme.text.withAlpha(0.22));
+                }
+            }
+            if (count == 1) {
+                layout.draw(painter, {dx, y});
+            } else {
+                // La línea entera, corrida y recortada: así las tabulaciones caen donde se midieron.
+                const double from = row == 0 ? left : x(start);
+                painter.save();
+                painter.clip({from, y, (isLast ? geometry().width : x(end)) - from, height});
+                layout.draw(painter, {dx, y});
+                painter.restore();
+            }
+            if (!m_preedit.empty() && i == composedStart.line)
+                box(composedStart.column, composedStart.column + static_cast<int>(m_preedit.size()), y + height - 2, 1, theme.text);
+            const auto isHere = [&](int column) { return column >= start && column < end; };
+            if (hasFocus() && (m_caretVisible || !m_preedit.empty())) {
+                for (auto index = current; index < after; ++index) {
+                    const auto cursor = displayed(index).cursor;
+                    if (cursor.line == i && isHere(cursor.column))
+                        painter.fillRect({x(cursor.column), y, 1.5, height}, theme.text);
+                }
+            }
+            // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
+            if (previewed && isHere(m_preview->column))
+                painter.fillRect({x(m_preview->column), y, 1.5, height}, theme.text);
         }
-        // El foco está en el campo: este cursor se dibuja igualmente y sin parpadeo.
-        if (m_preview && m_preview->line == i)
-            painter.fillRect({left + layout.cursorToX(m_preview->column), y, 1.5, height}, theme.text);
-        if (layout.width() > m_widest) {
+        if (LineGutter::isShown()) {
+            // Desplazado en horizontal, el canal tapa el texto que pasa por debajo.
+            if (scrolled > 0) {
+                const ui::RectF gutter{scrolled, whole.y, left, whole.height};
+                painter.fillRect(gutter, theme.background);
+                if (previewed)
+                    painter.fillRect(gutter, theme.selection.withAlpha(0.4));
+            }
+            LineGutter::draw(painter, i + 1, scrolled + left, rowTop(0), scale, m_zoom,
+                             i == (m_preview ? m_preview->line : caret().line));
+        }
+        if (!wraps() && layout.width() > m_widest) {
             m_widest = layout.width();
             grew = true;
         }
