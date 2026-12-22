@@ -14,6 +14,7 @@ set(license_file "${PROJECT_SOURCE_DIR}/LICENSE")
 
 add_executable(code_editor_mac MACOSX_BUNDLE
     swift/main.swift
+    swift/Localized.swift
     swift/AppDelegate.swift
     swift/Engine.swift
     swift/FileActions.swift

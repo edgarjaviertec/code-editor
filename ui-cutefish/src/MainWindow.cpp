@@ -36,7 +36,15 @@
 #include <filesystem>
 #include <utility>
 
+namespace i18n = cutefish::i18n;
+using i18n::tr;
+
 namespace {
+
+// Los nombres de codificación salen del motor; se listan aquí para que gettext los extraiga.
+[[maybe_unused]] constexpr const char *encodingLabels[] = {
+    i18n::trNoop("Western European (Windows-1252)"), i18n::trNoop("Western European (ISO-8859-1)"),
+    i18n::trNoop("Western European (ISO-8859-15)"), i18n::trNoop("Western European (Mac Roman)")};
 
 constexpr const char *tabMimeType = "application/x-code-editor-tab";
 
@@ -290,7 +298,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         // Más tarde: abrir puede cambiar la ventana desde la que se pulsa.
         post([this, path] { m_files.open({path}, *this); });
     };
-    m_sidebar->onError = [this](const std::string &message) { report("No se pudo agregar la carpeta", message); };
+    m_sidebar->onError = [this](const std::string &message) { report(tr("Could not add the folder"), message); };
 
     auto *scroll = editing->addChild<ui::ScrollView>();
     scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
@@ -390,7 +398,6 @@ MainWindow::~MainWindow()
 /// los atienden la ventana y el editor.
 void MainWindow::buildMenu()
 {
-    using cutefish::i18n::tr;
     m_menu = std::make_unique<ui::Menu>();
     const uint32_t control = ui::ControlModifier;
     const uint32_t shift = ui::ControlModifier | ui::ShiftModifier;
@@ -418,9 +425,9 @@ void MainWindow::buildMenu()
 
     ui::Menu *application = m_menu->addSubmenu(EDITOR_DISPLAY_NAME);
     application->setRole(ui::MenuRole::Application);
-    add(application, std::string("Acerca de ") + EDITOR_DISPLAY_NAME, [this] { showAbout(); });
+    add(application, i18n::format(tr("About {name}"), {{"name", EDITOR_DISPLAY_NAME}}), [this] { showAbout(); });
     application->addSeparator();
-    add(application, std::string("Salir de ") + EDITOR_DISPLAY_NAME, [this] { m_files.quit(); }, "q", control);
+    add(application, i18n::format(tr("Quit {name}"), {{"name", EDITOR_DISPLAY_NAME}}), [this] { m_files.quit(); }, "q", control);
 
     ui::Menu *file = m_menu->addSubmenu(tr("File"));
     add(file, tr("New Tab"), [this] { m_files.newTab(*this); }, "t", control);
@@ -434,27 +441,27 @@ void MainWindow::buildMenu()
     file->addSeparator();
     add(file, tr("Close Tab"), [this] { requestClose(m_current); }, "w", control);
 
-    ui::Menu *editing = m_menu->addSubmenu("Edición");
-    edit(editing, "Deshacer", 'z', control);
-    edit(editing, "Rehacer", 'z', shift);
+    ui::Menu *editing = m_menu->addSubmenu(tr("Edit"));
+    edit(editing, tr("Undo"), 'z', control);
+    edit(editing, tr("Redo"), 'z', shift);
     editing->addSeparator();
-    edit(editing, "Cortar", 'x', control);
-    edit(editing, "Copiar", 'c', control);
-    edit(editing, "Pegar", 'v', control);
-    edit(editing, "Seleccionar todo", 'a', control);
+    edit(editing, tr("Cut"), 'x', control);
+    edit(editing, tr("Copy"), 'c', control);
+    edit(editing, tr("Paste"), 'v', control);
+    edit(editing, tr("Select All"), 'a', control);
     editing->addSeparator();
-    add(editing, "Buscar…", [this] { openFind(); }, "f", control);
-    add(editing, "Reemplazar…", [this] { openFind(true); }, "r", control);
-    add(editing, "Ir a archivo…", [this] { openPalette(); }, "p", control);
-    edit(editing, "Seleccionar siguiente coincidencia", 'd', control);
-    add(editing, "Expandir abreviatura", [this] {
+    add(editing, tr("Find…"), [this] { openFind(); }, "f", control);
+    add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
+    add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
+    edit(editing, tr("Select Next Occurrence"), 'd', control);
+    add(editing, tr("Expand Abbreviation"), [this] {
         m_canvas->setFocus();
         m_canvas->expandAbbreviation();
     }, "e", control | ui::AltModifier);
 
-    ui::Menu *view = m_menu->addSubmenu("Visualización");
-    add(view, "Mostrar u ocultar barra lateral", [this] { toggleSidebar(); }, "b", control);
-    add(view, "Mostrar números de línea", [this] { toggleLineNumbers(); });
+    ui::Menu *view = m_menu->addSubmenu(tr("View"));
+    add(view, tr("Show or Hide Sidebar"), [this] { toggleSidebar(); }, "b", control);
+    add(view, tr("Show Line Numbers"), [this] { toggleLineNumbers(); });
     view->addSeparator();
     view->onAboutToShow = [view] { view->setItemChecked(1, LineGutter::isShown()); };
     const auto zoom = [this, &add, view, control](const std::string &text, char key) {
@@ -466,20 +473,20 @@ void MainWindow::buildMenu()
         }, std::string(1, key), control);
     };
     // Como el menú Ver › Indentación de Sublime Text.
-    ui::Menu *indentation = view->addSubmenu("Sangría");
+    ui::Menu *indentation = view->addSubmenu(tr("Indentation"));
     fillIndentationMenu(*indentation);
     indentation->onAboutToShow = [this, indentation] { checkIndentationMenu(*indentation); };
     view->addSeparator();
-    zoom("Aumentar tamaño del texto", '+');
-    zoom("Reducir tamaño del texto", '-');
-    zoom("Restablecer tamaño del texto", '0');
+    zoom(tr("Increase Text Size"), '+');
+    zoom(tr("Decrease Text Size"), '-');
+    zoom(tr("Reset Text Size"), '0');
 
-    ui::Menu *windows = m_menu->addSubmenu("Ventana");
+    ui::Menu *windows = m_menu->addSubmenu(tr("Window"));
     windows->setRole(ui::MenuRole::Windows);
-    add(windows, "Minimizar", [this] { m_window.minimize(); });
+    add(windows, tr("Minimize"), [this] { m_window.minimize(); });
     add(windows, "Zoom", [this] { m_window.setMaximized(!m_window.states().maximized); });
     windows->addSeparator();
-    add(windows, "Mover pestaña a una ventana nueva", [this] { moveCurrentTabToNewWindow(); });
+    add(windows, tr("Move Tab to New Window"), [this] { moveCurrentTabToNewWindow(); });
     windows->onAboutToShow = [this, windows] { windows->setItemEnabled(3, m_tabs.size() > 1); };
 
     m_window.setMainMenu(m_menu.get());
@@ -491,10 +498,10 @@ void MainWindow::showAbout()
         m_about = std::make_unique<ui::AboutDialog>(&m_window);
         m_about->setName(EDITOR_DISPLAY_NAME);
         // Los mismos párrafos que el «Acerca de» del Mac, separados por una línea en blanco.
-        m_about->setDescription(std::string("Versión ") + editor::version::display()
-                                + "\n\nEditor de código con un motor común en C++ para macOS y Cutefish."
-                                "\n\nCopyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE)."
-                                "\n\nLos avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.");
+        m_about->setDescription(i18n::format(tr("Version {version}"), {{"version", editor::version::display()}}) + "\n\n"
+                                + tr("A code editor with a shared C++ engine for macOS and Cutefish.") + "\n\n"
+                                + tr("Copyright © 2026 Edgar Tec. BSD 3-Clause License (LICENSE).") + "\n\n"
+                                + tr("Third-party notices are in THIRD_PARTY_NOTICES.md, inside the package."));
         // El icono se busca por nombre en el tema: existe cuando la aplicación está instalada.
         m_about->setIconSource(EDITOR_EXECUTABLE);
         // Sin esto el diálogo enlaza a cutefish.org, que no es la página de esta aplicación.
@@ -549,7 +556,7 @@ std::string MainWindow::title(editor::DocumentId id) const
 {
     const editor::Document *document = m_files.engine().document(id);
     if (!document || document->file().path.empty())
-        return "Sin título";
+        return tr("Untitled");
     return document->file().path.filename().string();
 }
 
@@ -725,7 +732,7 @@ void MainWindow::fillIndentationMenu(ui::Menu &menu)
             m_canvas->indentationChanged(textChanged);
         });
     };
-    menu.addItem("Indentar con espacios", [change] {
+    menu.addItem(tr("Indent Using Spaces"), [change] {
         change([](editor::Document &document) {
             auto next = document.indentation();
             next.insertSpaces = !next.insertSpaces;
@@ -735,7 +742,7 @@ void MainWindow::fillIndentationMenu(ui::Menu &menu)
     });
     menu.addSeparator();
     for (int width = editor::Document::minTabSize; width <= editor::Document::maxTabSize; ++width) {
-        menu.addItem("Ancho de tabulación: " + std::to_string(width), [change, width] {
+        menu.addItem(i18n::format(tr("Tab Width: {width}"), {{"width", std::to_string(width)}}), [change, width] {
             change([width](editor::Document &document) {
                 auto next = document.indentation();
                 next.tabSize = width;
@@ -745,16 +752,16 @@ void MainWindow::fillIndentationMenu(ui::Menu &menu)
         });
     }
     menu.addSeparator();
-    menu.addItem("Adivinar ajustes del documento", [change] {
+    menu.addItem(tr("Guess Settings From Document"), [change] {
         change([](editor::Document &document) {
             document.detectIndentation();
             return false;
         });
     });
     menu.addSeparator();
-    menu.addItem("Convertir sangría a espacios",
+    menu.addItem(tr("Convert Indentation to Spaces"),
                  [change] { change([](editor::Document &document) { return document.convertIndentation(true); }); });
-    menu.addItem("Convertir sangría a tabulaciones",
+    menu.addItem(tr("Convert Indentation to Tabs"),
                  [change] { change([](editor::Document &document) { return document.convertIndentation(false); }); });
 }
 
@@ -788,7 +795,7 @@ void MainWindow::popUpLanguageMenu(ui::PointF position)
     if (!document)
         return;
     m_indentationMenu = std::make_unique<ui::Menu>();
-    const std::pair<const char *, const char *> languages[] = {{"", "Texto sin formato"}, {"c", "C"}, {"cpp", "C++"}, {"html", "HTML"}, {"css", "CSS"},
+    const std::pair<const char *, const char *> languages[] = {{"", tr("Plain Text")}, {"c", "C"}, {"cpp", "C++"}, {"html", "HTML"}, {"css", "CSS"},
                                                                            {"js", "JavaScript"}, {"json", "JSON"},
                                                                            {"php", "PHP"}};
     for (const auto &[id, name] : languages) {
@@ -824,17 +831,17 @@ void MainWindow::popUpEncodingMenu(ui::PointF position)
     if (!document)
         return;
     m_indentationMenu = std::make_unique<ui::Menu>();
-    ui::Menu *reopen = m_indentationMenu->addSubmenu("Reabrir con codificación");
+    ui::Menu *reopen = m_indentationMenu->addSubmenu(tr("Reopen with Encoding"));
     // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
     const bool canReopen = !document->file().path.empty() && !document->modified();
     m_indentationMenu->setItemEnabled(0, canReopen);
-    ui::Menu *save = m_indentationMenu->addSubmenu("Guardar con codificación");
+    ui::Menu *save = m_indentationMenu->addSubmenu(tr("Save with Encoding"));
     for (const editor::TextCodec::EncodingInfo &info : editor::TextCodec::encodings()) {
         const std::string id(info.id);
         const bool current = document->file().encoding == id;
-        const std::size_t reopenItem = reopen->addItem(std::string(info.label), [this, id] { reopenWithEncoding(id); });
+        const std::size_t reopenItem = reopen->addItem(tr(info.label.data()), [this, id] { reopenWithEncoding(id); });
         reopen->setItemChecked(reopenItem, current);
-        const std::size_t saveItem = save->addItem(std::string(info.label), [this, id] {
+        const std::size_t saveItem = save->addItem(tr(info.label.data()), [this, id] {
             changeFormat([id](editor::Document &d) { d.setEncoding(id); });
         });
         save->setItemChecked(saveItem, current);
@@ -842,7 +849,7 @@ void MainWindow::popUpEncodingMenu(ui::PointF position)
     m_indentationMenu->addSeparator();
     const bool bom = document->file().bom;
     const std::size_t item = m_indentationMenu->addItem(
-        "Marca de orden de bytes (BOM)", [this, bom] { changeFormat([bom](editor::Document &d) { d.setBom(!bom); }); });
+        tr("Byte Order Mark (BOM)"), [this, bom] { changeFormat([bom](editor::Document &d) { d.setBom(!bom); }); });
     m_indentationMenu->setItemEnabled(item, editor::TextCodec::supportsBom(document->file().encoding));
     m_indentationMenu->setItemChecked(item, bom);
     m_indentationMenu->popup(&m_window, position);
@@ -855,7 +862,7 @@ void MainWindow::reopenWithEncoding(const std::string &encoding)
         const editor::DocumentId id = m_current;
         std::error_code ec;
         if (!m_files.engine().reopen(id, encoding, ec)) {
-            report("No se pudo reabrir con otra codificación", ec.message());
+            report(tr("Could not reopen with another encoding"), ec.message());
             return;
         }
         m_canvas->indentationChanged(true);
@@ -867,7 +874,7 @@ bool MainWindow::reloadFromDisk(editor::DocumentId id)
 {
     std::error_code ec;
     if (!m_files.engine().reload(id, ec)) {
-        report("No se pudo recargar el archivo", ec.message());
+        report(tr("Could not reload the file"), ec.message());
         return false;
     }
     if (id == m_current)
@@ -900,7 +907,7 @@ void MainWindow::updateStatus()
         state.selected = static_cast<long long>(editor::Unicode::utf16Length(document->buffer().text(range)));
     state.zoomPercent = static_cast<int>(std::lround(m_canvas->zoom() * 100));
     const std::string width = std::to_string(document->indentation().tabSize);
-    state.indentation = document->indentation().insertSpaces ? "Espacios: " + width : "Ancho de tabulación: " + width;
+    state.indentation = i18n::format(document->indentation().insertSpaces ? tr("Spaces: {width}") : tr("Tab Width: {width}"), {{"width", width}});
     const std::string language(document->language());
     state.language = language == "cpp"    ? "C++"
                      : language == "c"    ? "C"
@@ -909,7 +916,7 @@ void MainWindow::updateStatus()
                      : language == "js"   ? "JavaScript"
                      : language == "json" ? "JSON"
                      : language == "php"  ? "PHP"
-                                          : "Texto sin formato";
+                                          : tr("Plain Text");
     switch (document->file().lineEnding) {
     case editor::LineEnding::Lf: state.lineEnding = "LF"; break;
     case editor::LineEnding::Crlf: state.lineEnding = "CRLF"; break;
@@ -1017,5 +1024,5 @@ void MainWindow::answerDialog(int choice)
 
 void MainWindow::report(const std::string &title, const std::string &text)
 {
-    ask(title, text, {"Aceptar"}, [](int) {});
+    ask(title, text, {tr("OK")}, [](int) {});
 }

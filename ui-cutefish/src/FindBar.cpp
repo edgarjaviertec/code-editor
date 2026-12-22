@@ -1,6 +1,7 @@
 #include "FindBar.h"
 
 #include "CodeCanvas.h"
+#include "base/i18n.h"
 #include "base/event_loop.h"
 #include "editor/Document.hpp"
 #include "ui/button.h"
@@ -24,6 +25,9 @@
 #include <initializer_list>
 #include <utility>
 
+namespace i18n = cutefish::i18n;
+using i18n::tr;
+
 namespace {
 
 constexpr double kMargin = 10;
@@ -36,7 +40,7 @@ constexpr double kOneRow = 660;
 
 class FindField final : public ui::SearchField {
 public:
-    FindField() : ui::SearchField("Buscar") {}
+    FindField() : ui::SearchField(tr("Find")) {}
 
     std::function<void(bool)> navigate;
 
@@ -54,7 +58,7 @@ protected:
 /// Campo de reemplazo: el mismo campo en píldora que el de buscar, con un lápiz en lugar de la lupa.
 class ReplaceField final : public ui::SearchField {
 public:
-    ReplaceField() : ui::SearchField("Reemplazar")
+    ReplaceField() : ui::SearchField(tr("Replace"))
     {
         // El toolkit no expone su lupa: es el primer icono hijo y se le cambia el glifo.
         for (const auto &child : children()) {
@@ -160,7 +164,7 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
 
     // En el orden de modes() más abajo.
     m_mode = addChild<ui::RowComboBox>(std::vector<std::string>{
-        "Contiene", "Palabra completa", "Empieza por", "Termina en", "Expresión regular"});
+        tr("Contains"), tr("Whole Word"), tr("Starts With"), tr("Ends With"), tr("Regular Expression")});
     m_mode->setName("editor:findMode");
     m_mode->setCurrentIndex(0);
     m_mode->onActivated = [this](int) {
@@ -168,26 +172,26 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
         requestLayout();
     };
 
-    m_matchCase = addChild<Toggle>("editor-case", "Distinguir mayúsculas");
+    m_matchCase = addChild<Toggle>("editor-case", tr("Match Case"));
     m_matchCase->setName("editor:findCase");
     m_matchCase->onToggled = [this] { updateCount(); };
-    m_inSelection = addChild<Toggle>("editor-selection", "Buscar solo en la selección");
+    m_inSelection = addChild<Toggle>("editor-selection", tr("Find in selection only"));
     m_inSelection->setName("editor:findInSelection");
     m_inSelection->onToggled = [this] { updateCount(); };
 
     m_arrows = addChild<ui::NavigationButtons>();
     m_arrows->back()->setName("editor:findPrevious");
-    m_arrows->back()->setToolTip("Coincidencia anterior");
+    m_arrows->back()->setToolTip(tr("Previous Match"));
     m_arrows->back()->onClicked = [this] { run(true, false); };
     m_arrows->forward()->setName("editor:findNext");
-    m_arrows->forward()->setToolTip("Coincidencia siguiente");
+    m_arrows->forward()->setToolTip(tr("Next Match"));
     m_arrows->forward()->onClicked = [this] { run(false, false); };
 
-    m_all = addChild<ui::Button>("Buscar todas");
+    m_all = addChild<ui::Button>(tr("Find All"));
     m_all->setName("editor:findAll");
-    m_all->setToolTip("Seleccionar todas las coincidencias");
+    m_all->setToolTip(tr("Select all matches"));
     m_all->onClicked = [this] { findAll(); };
-    m_done = addChild<ui::Button>("Listo");
+    m_done = addChild<ui::Button>(tr("Done"));
     m_done->setName("editor:findClose");
     m_done->onClicked = [this] { close(); };
 
@@ -196,13 +200,13 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     m_replaceField = replaceField;
     m_replaceField->setName("editor:replaceField");
     m_replaceField->onAccepted = [this] { replace(false); };
-    m_replaceOne = addChild<ui::Button>("Reemplazar");
+    m_replaceOne = addChild<ui::Button>(tr("Replace"));
     m_replaceOne->setName("editor:replaceOne");
-    m_replaceOne->setToolTip("Reemplazar la coincidencia");
+    m_replaceOne->setToolTip(tr("Replace the match"));
     m_replaceOne->onClicked = [this] { replace(false); };
-    m_replaceAll = addChild<ui::Button>("Reemplazar todas");
+    m_replaceAll = addChild<ui::Button>(tr("Replace All"));
     m_replaceAll->setName("editor:replaceAll");
-    m_replaceAll->setToolTip("Reemplazar todas las coincidencias");
+    m_replaceAll->setToolTip(tr("Replace all matches"));
     m_replaceAll->onClicked = [this] { replace(true); };
     for (ui::View *view : std::initializer_list<ui::View *>{m_replaceField, m_replaceOne, m_replaceAll})
         view->setVisible(false);
@@ -292,7 +296,7 @@ void FindBar::paint(ui::Painter &painter)
 
 namespace {
 const char *const kCostlyDetail =
-    "La expresión tarda demasiado en evaluarse. Simplifícala; evita repeticiones anidadas como (a+)+.";
+    i18n::trNoop("The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+.");
 }
 
 void FindBar::setDocument(editor::DocumentId document)
@@ -416,13 +420,13 @@ void FindBar::updateCount()
         return;
     }
     if (scope() && document->revision() != m_scopeRevision) {
-        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
+        setStatus(tr("The document changed. Reopen the search."));
         return;
     }
     try {
         // Compilar el patrón cuesta microsegundos: el aviso de error no espera al hilo de conteo.
         if (!editor::Searcher(m_query->text(), options()).valid()) {
-            setStatus("Patrón inválido");
+            setStatus(tr("Invalid pattern"));
             return;
         }
         editor::CountRequest request = m_engine.prepareCount(m_document, m_query->text(), options(), scope());
@@ -432,7 +436,7 @@ void FindBar::updateCount()
             [request = std::move(request)]() { return editor::EditorEngine::perform(request); },
             [this](editor::CountResult result) { finishCount(result); });
     } catch (...) {
-        setStatus("No se pudo completar la búsqueda");
+        setStatus(tr("Could not complete the search"));
     }
 }
 
@@ -452,20 +456,20 @@ void FindBar::finishCount(const editor::CountResult &result)
     using Status = editor::CountResult::Status;
     switch (result.status) {
     case Status::Done:
-        setStatus(result.count == 0 ? "Sin coincidencias"
-                  : result.count == 1 ? "1 coincidencia" : std::to_string(result.count) + " coincidencias");
+        setStatus(result.count == 0 ? std::string(tr("No matches"))
+                  : i18n::trn("1 match", "{n} matches", result.count));
         break;
     case Status::InvalidPattern:
-        setStatus("Patrón inválido");
+        setStatus(tr("Invalid pattern"));
         break;
     case Status::Cancelled:
-        setStatus("Búsqueda cancelada");
+        setStatus(tr("Search cancelled"));
         break;
     case Status::LimitExceeded:
-        setStatus("Expresión costosa", kCostlyDetail);
+        setStatus(tr("Costly expression"), tr(kCostlyDetail));
         break;
     default:
-        setStatus("No se pudo completar la búsqueda");
+        setStatus(tr("Could not complete the search"));
     }
 }
 
@@ -475,11 +479,11 @@ void FindBar::run(bool backwards, bool all)
     if (!document)
         return;
     if (m_query->text().empty()) {
-        setStatus("Escribe qué quieres buscar");
+        setStatus(tr("Type what you want to find"));
         return;
     }
     if (scope() && document->revision() != m_scopeRevision) {
-        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
+        setStatus(tr("The document changed. Reopen the search."));
         return;
     }
     try {
@@ -493,11 +497,11 @@ void FindBar::run(bool backwards, bool all)
             m_canvas.selectionChanged();
         }
     } catch (const editor::SearchCancelled &) {
-        setStatus("Búsqueda cancelada");
+        setStatus(tr("Search cancelled"));
     } catch (const editor::SearchLimitExceeded &) {
-        setStatus("Expresión costosa", kCostlyDetail);
+        setStatus(tr("Costly expression"), tr(kCostlyDetail));
     } catch (...) {
-        setStatus("No se pudo completar la búsqueda");
+        setStatus(tr("Could not complete the search"));
     }
 }
 
@@ -507,17 +511,17 @@ void FindBar::replace(bool all)
     if (!document)
         return;
     if (m_query->text().empty()) {
-        setStatus("Escribe qué quieres buscar");
+        setStatus(tr("Type what you want to find"));
         return;
     }
     if (scope() && document->revision() != m_scopeRevision) {
-        setStatus("El documento cambió. Vuelve a abrir la búsqueda.");
+        setStatus(tr("The document changed. Reopen the search."));
         return;
     }
     try {
         const editor::Searcher query(m_query->text(), options(), {}, editor::Searcher::kInteractiveBudget);
         if (!query.valid()) {
-            setStatus("Patrón inválido");
+            setStatus(tr("Invalid pattern"));
             return;
         }
         const std::size_t replaced = document->replaceMatches(query, m_replaceField->text(), all, scope());
@@ -526,18 +530,18 @@ void FindBar::replace(bool all)
         else
             m_canvas.selectionChanged();
         if (all) {
-            setStatus(replaced == 0 ? "Sin coincidencias"
-                                    : replaced == 1 ? "1 reemplazo" : std::to_string(replaced) + " reemplazos");
+            setStatus(replaced == 0 ? std::string(tr("No matches"))
+                                    : i18n::trn("1 replacement", "{n} replacements", replaced));
             if (replaced)
                 close();
         } else {
             updateCount();
         }
     } catch (const editor::SearchCancelled &) {
-        setStatus("Búsqueda cancelada");
+        setStatus(tr("Search cancelled"));
     } catch (const editor::SearchLimitExceeded &) {
-        setStatus("Expresión costosa", kCostlyDetail);
+        setStatus(tr("Costly expression"), tr(kCostlyDetail));
     } catch (...) {
-        setStatus("No se pudo completar el reemplazo");
+        setStatus(tr("Could not complete the replacement"));
     }
 }

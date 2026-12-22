@@ -161,8 +161,8 @@ TEST_F(CutefishTest, StatusBarShowsDocumentState)
         EXPECT_LE(item->geometry().x + item->geometry().width, bar->geometry().width);
         previousRight = item->geometry().x + item->geometry().width;
     }
-    EXPECT_EQ(items[0]->label()->text(), "Lín. 1, col. 8");
-    EXPECT_EQ(items[3]->label()->text(), "Texto sin formato");
+    EXPECT_EQ(items[0]->label()->text(), "Ln 1, col 8");
+    EXPECT_EQ(items[3]->label()->text(), "Plain Text");
     EXPECT_EQ(items[4]->label()->text(), "LF");
     EXPECT_EQ(items[5]->label()->text(), "UTF-8");
     EXPECT_FALSE(items[1]->isVisible());
@@ -186,7 +186,7 @@ TEST_F(CutefishTest, IndentationLikeSublime)
     // Por defecto, como Sublime: tabulaciones y ancho 4.
     const auto &indentation = bar->items()[2];
     EXPECT_EQ(canvas->tabSize(), 4);
-    EXPECT_EQ(indentation->label()->text(), "Ancho de tabulación: 4");
+    EXPECT_EQ(indentation->label()->text(), "Tab Width: 4");
     const double wide = canvas->caretRectAt({0, 1}).x;
 
     // Un ancho menor acerca el texto que sigue a la tabulación y la barra lo anuncia.
@@ -194,7 +194,7 @@ TEST_F(CutefishTest, IndentationLikeSublime)
     canvas->indentationChanged(false);
     driver->layout();
     EXPECT_EQ(canvas->tabSize(), 2);
-    EXPECT_EQ(indentation->label()->text(), "Espacios: 2");
+    EXPECT_EQ(indentation->label()->text(), "Spaces: 2");
     EXPECT_LT(canvas->caretRectAt({0, 1}).x, wide);
 
     // Convertir cambia el texto, que queda modificado, y se deshace de una vez.
@@ -588,7 +588,7 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     EXPECT_EQ(document.selections(), before);
     auto *status = driver->find<ui::Label>("editor:findStatus");
     ASSERT_NE(status, nullptr);
-    EXPECT_EQ(status->text(), "Patrón inválido");
+    EXPECT_EQ(status->text(), "Invalid pattern");
     driver->typeKey(ui::key::Escape);
     EXPECT_FALSE(bar->isVisible());
 }
@@ -615,7 +615,7 @@ TEST_F(CutefishTest, FindBarSaysWhenASearchIsTooCostly)
     const auto before = document.selections();
     ASSERT_TRUE(driver->click("editor:findAll"));
     EXPECT_EQ(document.selections(), before);
-    EXPECT_EQ(status->text(), "Expresión costosa");
+    EXPECT_EQ(status->text(), "Costly expression");
 }
 
 TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)
@@ -634,11 +634,11 @@ TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)
     driver->typeText("foo");
     auto *status = driver->find<ui::Label>("editor:findStatus");
     ASSERT_NE(status, nullptr);
-    ASSERT_TRUE(Driver::waitFor([&] { return status->text() == "2 coincidencias"; }));
+    ASSERT_TRUE(Driver::waitFor([&] { return status->text() == "2 matches"; }));
     // Se edita el texto con la barra abierta y la consulta intacta.
     canvas->setFocus();
     driver->typeText(" foo");
-    EXPECT_TRUE(Driver::waitFor([&] { return status->text() == "3 coincidencias"; }));
+    EXPECT_TRUE(Driver::waitFor([&] { return status->text() == "3 matches"; }));
 }
 
 TEST_F(CutefishTest, ReplaceFromBarIsOneUndoStep)
@@ -765,19 +765,19 @@ TEST_F(CutefishTest, OpenSaveAndClose)
     // Cerrar con cambios y cancelar conserva el documento y su historial.
     engine.document(id)->insertText("x");
     first.requestClose(id);
-    answer(first, "Cancelar");
+    answer(first, "Cancel");
     ASSERT_NE(engine.document(id), nullptr);
     EXPECT_TRUE(engine.document(id)->modified());
 
     // Un cambio de fuera pide confirmación antes de sobrescribir.
     std::ofstream(file) << "de fuera\n";
     files.save(id);
-    answer(first, "Cancelar");
+    answer(first, "Cancel");
     std::string line;
     std::getline(std::ifstream(file) >> std::ws, line);
     EXPECT_EQ(line, "de fuera");
     files.save(id);
-    answer(first, "Sobrescribir");
+    answer(first, "Overwrite");
     ASSERT_TRUE(Driver::waitFor([&] { return !engine.document(id)->modified(); }));
     std::getline(std::ifstream(file) >> std::ws, line);
     EXPECT_EQ(line, "xuno");
@@ -792,7 +792,7 @@ TEST_F(CutefishTest, OpenSaveAndClose)
 
     ASSERT_TRUE(engine.document(id)->undo());
     first.requestClose(id);
-    answer(first, "Descartar");
+    answer(first, "Discard");
     EXPECT_EQ(engine.document(id), nullptr);
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(100));
     EXPECT_EQ(files.windows().size(), 1u);

@@ -78,7 +78,7 @@ final class ProjectWorkspace {
             }
         }
         guard code == Int32(CE_OK) || code == Int32(CE_NO_CHANGE) else {
-            throw EngineError(code: code, message: "No se pudo agregar la carpeta")
+            throw EngineError(code: code, message: localized("Could not add the folder"))
         }
         // La carpeta recién agregada se muestra contraída.
         changed()

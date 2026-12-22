@@ -597,8 +597,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             state.selected = end - start
         }
         state.zoomPercent = Int((style.font.pointSize / TextLayout.standard.font.pointSize * 100).rounded())
-        let width = String(indentation.tabSize)
-        state.indentation = indentation.insertSpaces ? "Espacios: \(width)" : "Ancho de tabulación: \(width)"
+        let width = indentation.tabSize
+        state.indentation = indentation.insertSpaces ? localized("Spaces: %ld", width) : localized("Tab Width: %ld", width)
         let info = try? engine.info(of: document)
         switch info?.language {
         case "cpp": state.language = "C++"
@@ -608,7 +608,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         case "json": state.language = "JSON"
         case "php": state.language = "PHP"
         case "c": state.language = "C"
-        default: state.language = "Texto sin formato"
+        default: state.language = localized("Plain Text")
         }
         state.lineEnding = (info?.lineEnding ?? .lf).shortName
         let name = engine.encodings.first { $0.id == info?.encoding }?.shortName ?? "UTF-8"

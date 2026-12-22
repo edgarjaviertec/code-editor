@@ -10,25 +10,25 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     private let options = NSSegmentedControl(images: [FindBar.caseIcon, FindBar.selectionIcon],
                                              trackingMode: .selectAny, target: nil, action: nil)
     private let arrows = NSSegmentedControl(images: [
-        NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Coincidencia anterior")!,
-        NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Coincidencia siguiente")!
+        NSImage(systemSymbolName: "chevron.left", accessibilityDescription: localized("Previous Match"))!,
+        NSImage(systemSymbolName: "chevron.right", accessibilityDescription: localized("Next Match"))!
     ], trackingMode: .momentary, target: nil, action: nil)
-    private lazy var all = button("Buscar todas", label: "Seleccionar todas las coincidencias", action: #selector(allAction))
-    private lazy var done = button("Listo", label: "Cerrar búsqueda", action: #selector(closeAction))
+    private lazy var all = button(localized("Find All"), label: localized("Select all matches"), action: #selector(allAction))
+    private lazy var done = button(localized("Done"), label: localized("Close search"), action: #selector(closeAction))
     private let replaceField = ReplaceField()
-    private lazy var replaceOne = button("Reemplazar", label: "Reemplazar la coincidencia", action: #selector(replaceOneAction))
-    private lazy var replaceEvery = button("Reemplazar todas", label: "Reemplazar todas las coincidencias", action: #selector(replaceAllAction))
+    private lazy var replaceOne = button(localized("Replace"), label: localized("Replace the match"), action: #selector(replaceOneAction))
+    private lazy var replaceEvery = button(localized("Replace All"), label: localized("Replace all matches"), action: #selector(replaceAllAction))
     private let first = NSStackView()
     private let second = NSStackView()
     private let third = NSStackView()
     private var narrow: Bool?
     /// Los modos del menú, en su orden.
     private static let modes: [(title: String, flags: UInt32)] = [
-        ("Contiene", 0),
-        ("Palabra completa", UInt32(CE_FIND_WHOLE_WORDS)),
-        ("Empieza por", UInt32(CE_FIND_WORD_START)),
-        ("Termina en", UInt32(CE_FIND_WORD_END)),
-        ("Expresión regular", UInt32(CE_FIND_REGEX))
+        (localized("Contains"), 0),
+        (localized("Whole Word"), UInt32(CE_FIND_WHOLE_WORDS)),
+        (localized("Starts With"), UInt32(CE_FIND_WORD_START)),
+        (localized("Ends With"), UInt32(CE_FIND_WORD_END)),
+        (localized("Regular Expression"), UInt32(CE_FIND_REGEX))
     ]
     private var originalScope: TextSelection?
     private var scopeRevision: UInt64?
@@ -40,8 +40,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         super.init(frame: .zero)
 
         setAccessibilityIdentifier("editor:find")
-        query.placeholderString = "Buscar"
-        query.setAccessibilityLabel("Buscar en el documento")
+        query.placeholderString = localized("Find")
+        query.setAccessibilityLabel(localized("Find in document"))
         query.setAccessibilityIdentifier("editor:findQuery")
         query.delegate = self
         // La «x» del campo borra sin pasar por el delegado.
@@ -63,16 +63,16 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             mode.lastItem?.tag = index
         }
         mode.isBordered = false
-        mode.setAccessibilityLabel("Modo de búsqueda")
+        mode.setAccessibilityLabel(localized("Search mode"))
         mode.target = self
         mode.action = #selector(criteriaChanged)
 
-        options.setToolTip("Distinguir mayúsculas", forSegment: 0)
-        options.setToolTip("Buscar solo en la selección", forSegment: 1)
+        options.setToolTip(localized("Match Case"), forSegment: 0)
+        options.setToolTip(localized("Find in selection only"), forSegment: 1)
         options.target = self
         options.action = #selector(criteriaChanged)
-        arrows.setToolTip("Coincidencia anterior", forSegment: 0)
-        arrows.setToolTip("Coincidencia siguiente", forSegment: 1)
+        arrows.setToolTip(localized("Previous Match"), forSegment: 0)
+        arrows.setToolTip(localized("Next Match"), forSegment: 1)
         arrows.target = self
         arrows.action = #selector(arrowAction)
         for segment in 0..<2 {
@@ -80,8 +80,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             arrows.setWidth(23, forSegment: segment)
         }
 
-        replaceField.placeholderString = "Reemplazar"
-        replaceField.setAccessibilityLabel("Reemplazar con")
+        replaceField.placeholderString = localized("Replace")
+        replaceField.setAccessibilityLabel(localized("Replace with"))
         replaceField.setAccessibilityIdentifier("editor:replaceField")
         replaceField.delegate = self
         replaceField.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -145,7 +145,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Distinguir mayúsculas"
+        image.accessibilityDescription = localized("Match Case")
         return image
     }()
 
@@ -161,7 +161,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Solo en la selección"
+        image.accessibilityDescription = localized("In selection only")
         return image
     }()
 
@@ -283,7 +283,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
             return
         }
         if scopeIsStale {
-            message("El documento cambió. Vuelve a abrir la búsqueda.")
+            message(localized("The document changed. Reopen the search."))
             return
         }
         let job: CountJob
@@ -320,7 +320,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     private func show(count: Int) {
         status.stringValue = ""
         status.isHidden = true
-        query.countText = count == 1 ? "1 coincidencia" : "\(count) coincidencias"
+        query.countText = count == 1 ? localized("1 match") : localized("%ld matches", count)
     }
 
     private func message(_ text: String, detail: String? = nil) {
@@ -332,22 +332,21 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     private func show(_ error: Error) {
         switch (error as? EngineError)?.code {
-        case Int32(CE_INVALID_PATTERN): message("Patrón inválido")
-        case Int32(CE_CANCELLED): message("Búsqueda cancelada")
+        case Int32(CE_INVALID_PATTERN): message(localized("Invalid pattern"))
+        case Int32(CE_CANCELLED): message(localized("Search cancelled"))
         case Int32(CE_LIMIT_EXCEEDED):
-            message("Expresión costosa", detail: "La expresión tarda demasiado en evaluarse. Simplifícala; "
-                    + "evita repeticiones anidadas como (a+)+.")
-        default: message("No se pudo completar la búsqueda")
+            message(localized("Costly expression"), detail: localized("The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."))
+        default: message(localized("Could not complete the search"))
         }
     }
 
     private func replace(all: Bool) {
         guard !query.stringValue.isEmpty else {
-            message("Escribe qué quieres buscar")
+            message(localized("Type what you want to find"))
             return
         }
         if scopeIsStale {
-            message("El documento cambió. Vuelve a abrir la búsqueda.")
+            message(localized("The document changed. Reopen the search."))
             return
         }
         var flags = self.flags
@@ -357,8 +356,8 @@ final class FindBar: NSView, NSSearchFieldDelegate {
                                                      flags: flags, scope: self.scope, in: self.document) }
             let replaced = try canvas?.performEdit(replace) ?? replace()
             if all {
-                message(replaced == 0 ? "Sin coincidencias"
-                    : replaced == 1 ? "1 reemplazo" : "\(replaced) reemplazos")
+                message(replaced == 0 ? localized("No matches")
+                    : replaced == 1 ? localized("1 replacement") : localized("%ld replacements", replaced))
                 if replaced > 0 { close(restoreFocus: true) }
             } else {
                 // El motor ya seleccionó la siguiente; la barra puede tener el alcance desfasado.
@@ -371,11 +370,11 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     private func run(backwards: Bool, all: Bool) {
         guard !query.stringValue.isEmpty else {
-            message("Escribe qué quieres buscar")
+            message(localized("Type what you want to find"))
             return
         }
         if scopeIsStale {
-            message("El documento cambió. Vuelve a abrir la búsqueda.")
+            message(localized("The document changed. Reopen the search."))
             return
         }
         var flags = self.flags

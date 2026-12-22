@@ -46,9 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         paragraphs.alignment = .center
         paragraphs.paragraphSpacing = 6
         let credits = NSAttributedString(
-            string: "Editor de código con un motor común en C++ para macOS y Cutefish.\n"
-                + "Copyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE).\n"
-                + "Los avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete.",
+            string: localized("A code editor with a shared C++ engine for macOS and Cutefish.") + "\n"
+                + localized("Copyright © 2026 Edgar Tec. BSD 3-Clause License (LICENSE).") + "\n"
+                + localized("Third-party notices are in THIRD_PARTY_NOTICES.md, inside the package."),
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor,
                          .paragraphStyle: paragraphs])
         NSApp.orderFrontStandardAboutPanel(options: [
@@ -157,47 +157,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let application = submenu(appName)
-        add(application, "Acerca de \(appName)", #selector(showAbout(_:)), "")
+        add(application, localized("About %@", appName), #selector(showAbout(_:)), "")
         application.addItem(.separator())
-        add(application, "Salir de \(appName)", #selector(NSApplication.terminate(_:)), "q")
-        let file = submenu(NSLocalizedString("File", comment: ""))
-        add(file, NSLocalizedString("New Tab", comment: ""), #selector(newTab(_:)), "t")
-        add(file, NSLocalizedString("New Window", comment: ""), #selector(newWindow(_:)), "n")
-        add(file, NSLocalizedString("Open…", comment: ""), #selector(openDocument(_:)), "o")
-        add(file, NSLocalizedString("Open Folder…", comment: ""), #selector(addFolder(_:)), "")
+        add(application, localized("Quit %@", appName), #selector(NSApplication.terminate(_:)), "q")
+        let file = submenu(localized("File"))
+        add(file, localized("New Tab"), #selector(newTab(_:)), "t")
+        add(file, localized("New Window"), #selector(newWindow(_:)), "n")
+        add(file, localized("Open…"), #selector(openDocument(_:)), "o")
+        add(file, localized("Open Folder…"), #selector(addFolder(_:)), "")
         file.addItem(.separator())
-        add(file, NSLocalizedString("Save", comment: ""), #selector(saveDocument(_:)), "s")
-        add(file, NSLocalizedString("Save As…", comment: ""), #selector(saveDocumentAs(_:)), "s", [.command, .shift])
+        add(file, localized("Save"), #selector(saveDocument(_:)), "s")
+        add(file, localized("Save As…"), #selector(saveDocumentAs(_:)), "s", [.command, .shift])
         file.addItem(.separator())
-        add(file, NSLocalizedString("Close Tab", comment: ""), #selector(NSWindow.performClose(_:)), "w")
+        add(file, localized("Close Tab"), #selector(NSWindow.performClose(_:)), "w")
         // Las acciones las atiende la vista con el foco, o el campo de un panel.
-        let editing = submenu("Edición")
-        add(editing, "Deshacer", Selector(("undo:")), "z")
-        add(editing, "Rehacer", Selector(("redo:")), "z", [.command, .shift])
+        let editing = submenu(localized("Edit"))
+        add(editing, localized("Undo"), Selector(("undo:")), "z")
+        add(editing, localized("Redo"), Selector(("redo:")), "z", [.command, .shift])
         editing.addItem(.separator())
-        add(editing, "Cortar", #selector(NSText.cut(_:)), "x")
-        add(editing, "Copiar", #selector(NSText.copy(_:)), "c")
-        add(editing, "Pegar", #selector(NSText.paste(_:)), "v")
-        add(editing, "Seleccionar todo", #selector(NSText.selectAll(_:)), "a")
-        add(editing, "Buscar…", #selector(openFind(_:)), "f")
-        add(editing, "Reemplazar…", #selector(openReplace(_:)), "r")
-        add(editing, "Ir a archivo…", #selector(openPalette(_:)), "p")
-        add(editing, "Seleccionar siguiente coincidencia", #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
-        add(editing, "Expandir abreviatura", #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])
-        let view = submenu("Visualización")
-        add(view, "Mostrar u ocultar barra lateral", #selector(toggleProjectSidebar(_:)), "b")
-        add(view, "Mostrar números de línea", #selector(CodeCanvasView.toggleLineNumbers(_:)), "")
+        add(editing, localized("Cut"), #selector(NSText.cut(_:)), "x")
+        add(editing, localized("Copy"), #selector(NSText.copy(_:)), "c")
+        add(editing, localized("Paste"), #selector(NSText.paste(_:)), "v")
+        add(editing, localized("Select All"), #selector(NSText.selectAll(_:)), "a")
+        add(editing, localized("Find…"), #selector(openFind(_:)), "f")
+        add(editing, localized("Replace…"), #selector(openReplace(_:)), "r")
+        add(editing, localized("Go to File…"), #selector(openPalette(_:)), "p")
+        add(editing, localized("Select Next Occurrence"), #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
+        add(editing, localized("Expand Abbreviation"), #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])
+        let view = submenu(localized("View"))
+        add(view, localized("Show or Hide Sidebar"), #selector(toggleProjectSidebar(_:)), "b")
+        add(view, localized("Show Line Numbers"), #selector(CodeCanvasView.toggleLineNumbers(_:)), "")
         view.addItem(.separator())
-        add(view, "Aumentar tamaño del texto", #selector(CodeCanvasView.zoomIn(_:)), "+")
-        add(view, "Reducir tamaño del texto", #selector(CodeCanvasView.zoomOut(_:)), "-")
-        add(view, "Restablecer tamaño del texto", #selector(CodeCanvasView.resetZoom(_:)), "0")
+        add(view, localized("Increase Text Size"), #selector(CodeCanvasView.zoomIn(_:)), "+")
+        add(view, localized("Decrease Text Size"), #selector(CodeCanvasView.zoomOut(_:)), "-")
+        add(view, localized("Reset Text Size"), #selector(CodeCanvasView.resetZoom(_:)), "0")
         view.addItem(.separator())
-        let indentationItem = NSMenuItem(title: "Sangría", action: nil, keyEquivalent: "")
+        let indentationItem = NSMenuItem(title: localized("Indentation"), action: nil, keyEquivalent: "")
         indentationItem.submenu = makeIndentationMenu()
         view.addItem(indentationItem)
-        let windows = submenu("Ventana")
-        add(windows, "Mover pestaña a una ventana nueva", #selector(NSWindow.moveTabToNewWindow(_:)), "")
-        add(windows, "Fusionar todas las ventanas", #selector(NSWindow.mergeAllWindows(_:)), "")
+        let windows = submenu(localized("Window"))
+        add(windows, localized("Move Tab to New Window"), #selector(NSWindow.moveTabToNewWindow(_:)), "")
+        add(windows, localized("Merge All Windows"), #selector(NSWindow.mergeAllWindows(_:)), "")
         NSApp.windowsMenu = windows
         NSApp.mainMenu = menu
     }

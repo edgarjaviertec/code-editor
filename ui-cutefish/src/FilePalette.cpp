@@ -1,5 +1,6 @@
 #include "FilePalette.h"
 
+#include "base/i18n.h"
 #include "base/event_loop.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
@@ -18,6 +19,9 @@
 #include <cmath>
 #include <filesystem>
 #include <utility>
+
+namespace i18n = cutefish::i18n;
+using i18n::tr;
 
 namespace ui = cutefish::ui;
 
@@ -51,7 +55,7 @@ constexpr std::chrono::milliseconds kDebounce{40};
 /// El campo reparte flechas, Enter y Escape a la paleta.
 class FilePalette::Field final : public ui::SearchField {
 public:
-    explicit Field(FilePalette &palette) : ui::SearchField("Ir a archivo"), m_palette(palette) {}
+    explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette) {}
 
 protected:
     // Solo la píldora de relleno: sin borde ni anillo de foco (decisión del usuario, como en macOS).
@@ -103,7 +107,7 @@ public:
     {
         m_index = index;
         if (m_palette.m_offersFolder) {
-            m_name->setText("Abrir carpeta…");
+            m_name->setText(tr("Open Folder…"));
             m_folder->setText("");
         } else if (index < m_palette.m_hits.size()) {
             const editor::FileHit &hit = m_palette.m_hits[index];
@@ -266,10 +270,10 @@ void FilePalette::open()
     m_offersFolder = m_workspace.roots().empty();
     setVisible(true);
     if (m_offersFolder) {
-        m_status = "No hay carpetas abiertas";
+        m_status = tr("No folders open");
         select(0);
     } else {
-        m_status = "Indexando carpetas…";
+        m_status = tr("Indexing folders…");
         ensureIndex();
         startStep();
     }
@@ -340,7 +344,7 @@ void FilePalette::accept()
     std::error_code ec;
     // El índice puede conservar un archivo que ya no existe.
     if (!std::filesystem::is_regular_file(path, ec)) {
-        m_status = "«" + path.filename().string() + "» ya no existe";
+        m_status = i18n::format(tr("“{name}” no longer exists"), {{"name", path.filename().string()}});
         m_statusLabel->setText(m_status);
         return;
     }
@@ -403,8 +407,8 @@ void FilePalette::finishStep(Step step)
 void FilePalette::showHits(std::vector<editor::FileHit> hits)
 {
     m_hits = std::move(hits);
-    m_status = !m_indexComplete ? "Indexando carpetas…" : m_hits.empty() ? "Sin resultados"
-                                                                          : std::to_string(m_hits.size()) + " archivos";
+    m_status = !m_indexComplete ? std::string(tr("Indexing folders…")) : m_hits.empty() ? std::string(tr("No results"))
+                                                                          : i18n::trn("1 file", "{n} files", m_hits.size());
     m_statusLabel->setText(m_status);
     m_list->setRowCount(m_hits.size());
     select(0);

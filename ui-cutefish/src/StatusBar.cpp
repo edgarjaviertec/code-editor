@@ -5,6 +5,7 @@
 
 #include "StatusBar.h"
 
+#include "base/i18n.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
 #include "ui/label.h"
@@ -13,6 +14,9 @@
 
 #include <algorithm>
 #include <cmath>
+
+namespace i18n = cutefish::i18n;
+using i18n::tr;
 
 namespace {
 
@@ -150,9 +154,9 @@ StatusItem *StatusBar::addItem()
 
 void StatusBar::setState(const State &state)
 {
-    std::string position = "Lín. " + std::to_string(state.line) + ", col. " + std::to_string(state.column);
+    std::string position = i18n::format(tr("Ln {line}, col {column}"), {{"line", std::to_string(state.line)}, {"column", std::to_string(state.column)}});
     if (state.selected > 0) {
-        position += "  (" + std::to_string(state.selected) + (state.selected == 1 ? " seleccionado)" : " seleccionados)");
+        position += "  (" + i18n::trn("1 selected", "{n} selected", state.selected) + ")";
     }
     m_position->label()->setText(position);
     m_zoom->setVisible(state.zoomPercent != 100);

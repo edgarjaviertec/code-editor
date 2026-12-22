@@ -229,8 +229,8 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // Sin anillo de foco: el campo es el único control y nace con el foco (decisión del usuario).
         field.focusRingType = .none
         matchFieldAppearance()
-        field.placeholderString = "Ir a archivo"
-        field.setAccessibilityLabel("Ir a archivo")
+        field.placeholderString = localized("Go to File")
+        field.setAccessibilityLabel(localized("Go to File"))
         field.setAccessibilityIdentifier("editor:paletteQuery")
         field.delegate = self
         addSubview(field)
@@ -252,7 +252,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         table.delegate = self
         table.target = self
         table.action = #selector(rowClicked)
-        table.setAccessibilityLabel("Archivos")
+        table.setAccessibilityLabel(localized("Files"))
         // Sin ajuste automático (bajo la barra de título añadiría margen) y con aire propio arriba y abajo.
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(top: FilePalette.listTopPadding, left: 0,
@@ -351,7 +351,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // El índice puede conservar un archivo que ya no existe.
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
             NSSound.beep()
-            status.stringValue = "«\(url.lastPathComponent)» ya no existe"
+            status.stringValue = localized("“%@” no longer exists", url.lastPathComponent)
             return
         }
         close(restoreFocus: true)
@@ -376,14 +376,14 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             return
         }
         matches = found
-        status.stringValue = !complete ? "Indexando carpetas…" : found.isEmpty ? "Sin resultados" : "\(found.count) archivos"
+        status.stringValue = !complete ? localized("Indexing folders…") : found.isEmpty ? localized("No results") : found.count == 1 ? localized("1 file") : localized("%ld files", found.count)
         reloadList()
     }
 
     private func reloadList() {
         table.reloadData()
         if rowCount > 0 { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-        if offersFolder { status.stringValue = "No hay carpetas abiertas" }
+        if offersFolder { status.stringValue = localized("No folders open") }
         superview?.needsLayout = true
         needsLayout = true
     }
@@ -412,7 +412,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             [.font: NSFont.systemFont(ofSize: size), .foregroundColor: color]
         }
         if offersFolder {
-            cell.label.attributedStringValue = NSAttributedString(string: "Abrir carpeta…",
+            cell.label.attributedStringValue = NSAttributedString(string: localized("Open Folder…"),
                                                                   attributes: attributes(size: 13, color: primary))
             cell.needsLayout = true
             return cell

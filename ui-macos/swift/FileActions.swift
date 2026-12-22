@@ -58,11 +58,11 @@ final class FileActions {
                             self.window.discard(blank)
                         }
                     } catch {
-                        self.report("No se pudo abrir «\(url.lastPathComponent)»", error)
+                        self.report(localized("Could not open “%@”", url.lastPathComponent), error)
                     }
                 }
             } catch {
-                report("No se pudo abrir «\(url.lastPathComponent)»", error)
+                report(localized("Could not open “%@”", url.lastPathComponent), error)
             }
         }
     }
@@ -82,7 +82,7 @@ final class FileActions {
         window.selectDocument(id)
         let panel = NSSavePanel()
         let path = (try? engine.path(of: id)) ?? ""
-        panel.nameFieldStringValue = path.isEmpty ? "Sin título.txt" : (path as NSString).lastPathComponent
+        panel.nameFieldStringValue = path.isEmpty ? localized("Untitled.txt") : (path as NSString).lastPathComponent
         panel.beginSheetModal(for: sheetParent) { [weak self] response in
             guard let self = self, response == .OK, let url = panel.url else { return done(false) }
             // El panel ya preguntó si se reemplaza otro archivo; el propio se sigue comprobando.
@@ -109,25 +109,24 @@ final class FileActions {
                     self.confirmOverwrite(id, url: url, done: done)
                 } catch {
                     self.whenIdle = nil
-                    self.report("No se pudo guardar «\(url.lastPathComponent)»", error)
+                    self.report(localized("Could not save “%@”", url.lastPathComponent), error)
                     done(false)
                 }
                 if self.saving.isEmpty { self.whenIdle?() }
             }
         } catch {
-            report("No se pudo guardar «\(url.lastPathComponent)»", error)
+            report(localized("Could not save “%@”", url.lastPathComponent), error)
             done(false)
         }
     }
 
     private func confirmOverwrite(_ id: UInt64, url: URL, done: @escaping (Bool) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "«\(url.lastPathComponent)» cambió en el disco"
-        alert.informativeText = "Si lo sobrescribes se pierde lo que haya ahora en el archivo; si lo recargas, "
-            + "se pierden tus cambios sin guardar."
-        alert.addButton(withTitle: "Cancelar")
-        alert.addButton(withTitle: "Recargar")
-        alert.addButton(withTitle: "Sobrescribir")
+        alert.messageText = localized("“%@” changed on disk", url.lastPathComponent)
+        alert.informativeText = localized("Overwriting discards what is in the file now; reloading discards your unsaved changes.")
+        alert.addButton(withTitle: localized("Cancel"))
+        alert.addButton(withTitle: localized("Reload"))
+        alert.addButton(withTitle: localized("Overwrite"))
         present(alert, over: id) { [weak self] response in
             switch response {
             case .alertThirdButtonReturn:
@@ -145,12 +144,12 @@ final class FileActions {
     func confirmClose(_ id: UInt64, done: @escaping (Bool) -> Void) {
         window.selectDocument(id)
         let alert = NSAlert()
-        let name = window.window(of: id)?.title ?? "Sin título"
-        alert.messageText = "¿Guardar los cambios de «\(name)»?"
-        alert.informativeText = "Si los descartas no se pueden recuperar."
-        alert.addButton(withTitle: "Guardar")
-        alert.addButton(withTitle: "Cancelar")
-        alert.addButton(withTitle: "Descartar")
+        let name = window.window(of: id)?.title ?? localized("Untitled")
+        alert.messageText = localized("Save changes to “%@”?", name)
+        alert.informativeText = localized("If you discard them, they cannot be recovered.")
+        alert.addButton(withTitle: localized("Save"))
+        alert.addButton(withTitle: localized("Cancel"))
+        alert.addButton(withTitle: localized("Discard"))
         present(alert, over: id) { [weak self] response in
             switch response {
             case .alertFirstButtonReturn:

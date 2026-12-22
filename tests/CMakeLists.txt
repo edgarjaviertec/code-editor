@@ -84,7 +84,7 @@ if(TARGET code_editor_mac)
     enable_language(Swift)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-macos/swift")
     add_executable(mac_text_test MacTextTests.swift
-        "${ui_dir}/CodeCanvasView.swift" "${ui_dir}/Engine.swift" "${ui_dir}/TextLayout.swift"
+        "${ui_dir}/Localized.swift" "${ui_dir}/CodeCanvasView.swift" "${ui_dir}/Engine.swift" "${ui_dir}/TextLayout.swift"
         "${ui_dir}/FindBar.swift" "${ui_dir}/EditorTheme.swift" "${ui_dir}/LineGutter.swift" "${ui_dir}/StatusBar.swift" "${ui_dir}/FilePalette.swift" "${ui_dir}/ProjectSidebar.swift" "${ui_dir}/Workspace.swift")
     target_compile_options(mac_text_test PRIVATE -parse-as-library
         "SHELL:-import-objc-header \"${PROJECT_SOURCE_DIR}/ui-macos/bridge/Bridging-Header.h\"")

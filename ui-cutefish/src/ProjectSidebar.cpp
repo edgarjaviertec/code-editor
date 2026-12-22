@@ -1,5 +1,6 @@
 #include "ProjectSidebar.h"
 
+#include "base/i18n.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
 #include "ui/icon.h"
@@ -12,6 +13,9 @@
 
 #include <algorithm>
 #include <utility>
+
+namespace i18n = cutefish::i18n;
+using i18n::tr;
 
 namespace ui = cutefish::ui;
 
@@ -337,11 +341,11 @@ void ProjectSidebar::refreshRows()
 {
     m_entries.clear();
     if (!m_documents.empty())
-        m_entries.push_back({Entry::Kind::Section, 0, "Archivos abiertos"});
+        m_entries.push_back({Entry::Kind::Section, 0, tr("Open Files")});
     for (std::size_t i = 0; i < m_documents.size(); ++i)
         m_entries.push_back({Entry::Kind::Document, i});
     if (!m_workspace.rows().empty())
-        m_entries.push_back({Entry::Kind::Section, 0, "Carpetas"});
+        m_entries.push_back({Entry::Kind::Section, 0, tr("Folders")});
     for (std::size_t i = 0; i < m_workspace.rows().size(); ++i)
         m_entries.push_back({Entry::Kind::Node, i});
     m_list->setRowCount(m_entries.size());
@@ -354,8 +358,8 @@ void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF po
     if (!found || !found->directory || !window())
         return;
     m_menu = std::make_unique<ui::Menu>();
-    m_menu->addItem("Actualizar", [this, id] { refreshFolder(id); });
+    m_menu->addItem(tr("Refresh"), [this, id] { refreshFolder(id); });
     if (found->depth == 0)
-        m_menu->addItem("Quitar del proyecto", [this, id] { removeRoot(id); });
+        m_menu->addItem(tr("Remove from Project"), [this, id] { removeRoot(id); });
     m_menu->popup(window(), source.mapToWindow(position));
 }

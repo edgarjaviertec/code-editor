@@ -1,6 +1,7 @@
 #include "FileActions.h"
 
 #include "MainWindow.h"
+#include "base/i18n.h"
 #include "base/event_loop.h"
 #include "editor/Document.hpp"
 #include "ui/application.h"
@@ -8,6 +9,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <utility>
+
+namespace i18n = cutefish::i18n;
+using i18n::tr;
 
 namespace {
 
@@ -126,7 +130,7 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
                 host = m_windows.begin()->second.get();
             if (ec) {
                 if (host)
-                    host->report("No se pudo abrir «" + name(path) + "»", ec.message());
+                    host->report(i18n::format(tr("Could not open “{name}”"), {{"name", name(path)}}), ec.message());
                 return;
             }
             if (MainWindow *owner = windowOf(id)) {
@@ -172,7 +176,7 @@ void FileActions::saveAs(editor::DocumentId id, Done done)
     }
     const std::string current = document->file().path.string();
     host->selectDocument(id);
-    host->chooseSavePath(current.empty() ? "Sin título.txt" : current,
+    host->chooseSavePath(current.empty() ? tr("Untitled.txt") : current,
                          [this, id, current, done = std::move(done)](const std::string &path) {
         if (path.empty()) {
             if (done)
@@ -201,10 +205,9 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
         if (host)
             host->sync();
         if (ec == editor::FileError::Conflict && host) {
-            host->ask("«" + name(path) + "» cambió en el disco",
-                      "Si lo sobrescribes se pierde lo que haya ahora en el archivo; si lo recargas, "
-                      "se pierden tus cambios sin guardar.",
-                      {"Cancelar", "Recargar", "Sobrescribir"}, [this, id, path, done](int choice) {
+            host->ask(i18n::format(tr("“{name}” changed on disk"), {{"name", name(path)}}),
+                      tr("Overwriting discards what is in the file now; reloading discards your unsaved changes."),
+                      {tr("Cancel"), tr("Reload"), tr("Overwrite")}, [this, id, path, done](int choice) {
                 if (choice == 2) {
                     write(id, path, true, done);
                 } else if (choice == 1) {
@@ -220,7 +223,7 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
             return;
         }
         if (ec && host)
-            host->report("No se pudo guardar «" + name(path) + "»", ec.message());
+            host->report(i18n::format(tr("Could not save “{name}”"), {{"name", name(path)}}), ec.message());
         if (done)
             done(!ec);
     });
@@ -235,9 +238,9 @@ void FileActions::confirm(editor::DocumentId id, Done done)
     }
     host->selectDocument(id);
     host->window().activate();
-    host->ask("¿Guardar los cambios de «" + host->title(id) + "»?",
-              "Si los descartas no se pueden recuperar.",
-              {"Descartar", "Cancelar", "Guardar"}, [this, id, done](int choice) {
+    host->ask(i18n::format(tr("Save changes to “{name}”?"), {{"name", host->title(id)}}),
+              tr("If you discard them, they cannot be recovered."),
+              {tr("Discard"), tr("Cancel"), tr("Save")}, [this, id, done](int choice) {
         if (choice == 0)
             done(true);
         else if (choice == 2)

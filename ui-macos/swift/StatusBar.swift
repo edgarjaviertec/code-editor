@@ -213,9 +213,9 @@ final class StatusBar: NSView {
     }
 
     func apply(_ state: State) {
-        var text = "Lín. \(state.line), col. \(state.column)"
+        var text = localized("Ln %ld, col %ld", state.line, state.column)
         if state.selected > 0 {
-            text += "  (\(state.selected) \(state.selected == 1 ? "seleccionado" : "seleccionados"))"
+            text += "  (" + (state.selected == 1 ? localized("1 selected") : localized("%ld selected", state.selected)) + ")"
         }
         position.text = text
         zoom.isHidden = state.zoomPercent == 100
@@ -272,20 +272,20 @@ final class ClosureMenuItem: NSMenuItem {
 
 /// El menú de sangría, como Ver › Indentación de Sublime Text. Sus acciones van al lienzo que tenga el foco.
 func makeIndentationMenu() -> NSMenu {
-    let menu = NSMenu(title: "Sangría")
+    let menu = NSMenu(title: localized("Indentation"))
     func add(_ title: String, _ action: Selector, tag: Int = 0) {
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
         item.tag = tag
     }
-    add("Indentar con espacios", #selector(CodeCanvasView.toggleIndentWithSpaces(_:)))
+    add(localized("Indent Using Spaces"), #selector(CodeCanvasView.toggleIndentWithSpaces(_:)))
     menu.addItem(.separator())
     for width in 1...8 {
-        add("Ancho de tabulación: \(width)", #selector(CodeCanvasView.setTabSize(_:)), tag: width)
+        add(localized("Tab Width: %ld", width), #selector(CodeCanvasView.setTabSize(_:)), tag: width)
     }
     menu.addItem(.separator())
-    add("Adivinar ajustes del documento", #selector(CodeCanvasView.guessIndentation(_:)))
+    add(localized("Guess Settings From Document"), #selector(CodeCanvasView.guessIndentation(_:)))
     menu.addItem(.separator())
-    add("Convertir sangría a espacios", #selector(CodeCanvasView.convertIndentationToSpaces(_:)))
-    add("Convertir sangría a tabulaciones", #selector(CodeCanvasView.convertIndentationToTabs(_:)))
+    add(localized("Convert Indentation to Spaces"), #selector(CodeCanvasView.convertIndentationToSpaces(_:)))
+    add(localized("Convert Indentation to Tabs"), #selector(CodeCanvasView.convertIndentationToTabs(_:)))
     return menu
 }

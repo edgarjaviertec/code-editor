@@ -360,7 +360,7 @@ struct MacTextTests {
         stateView.select(TextSelection(TextPosition(line: 0, column: 4)))
         var shown = stateView.statusState()
         check(shown.line == 1 && shown.column == 7, "columna visual: tabulación de 4 más «a» y «ñ»")
-        check(shown.indentation == "Ancho de tabulación: 4" && shown.language == "Texto sin formato"
+        check(shown.indentation == "Tab Width: 4" && shown.language == "Plain Text"
               && shown.lineEnding == "LF" && shown.encoding == "UTF-8" && shown.zoomPercent == 100,
               "datos del documento en la barra")
         stateView.select(TextSelection(anchor: TextPosition(line: 1, column: 0), cursor: TextPosition(line: 1, column: 3)))
@@ -374,7 +374,7 @@ struct MacTextTests {
         let bar = StatusBar(frame: NSRect(x: 0, y: 0, width: 600, height: StatusBar.height))
         bar.apply(shown)
         bar.layoutSubtreeIfNeeded()
-        check(bar.items.position.text == "Lín. 2, col. 4  (3 seleccionados)", "texto de la posición")
+        check(bar.items.position.text == "Ln 2, col 4  (3 selected)", "texto de la posición")
         check(bar.items.zoom.isHidden, "al 100 % el zoom no se muestra")
         let popUps = bar.popUps
         check(popUps.encoding.frame.maxX <= 600 && popUps.indentation.frame.maxX <= popUps.language.frame.minX
@@ -387,7 +387,7 @@ struct MacTextTests {
         var picked = ""
         let popUp = popUps.language
         popUp.build = { menu in
-            menu.addAction("Texto sin formato") { picked = "texto" }
+            menu.addAction("Plain Text") { picked = "texto" }
             menu.addAction("C++", current: true) { picked = "cpp" }
             menu.addSeparator()
             menu.addHeader("Título")
@@ -399,8 +399,8 @@ struct MacTextTests {
         check(!popUp.itemArray[3].isEnabled && popUp.itemArray[4].submenu?.numberOfItems == 1, "título y submenú")
         popUp.menu?.performActionForItem(at: 0)
         check(picked == "texto", "elegir un elemento ejecuta su acción")
-        popUp.setDisplayedTitle("Texto sin formato")
-        check(popUp.displayedTitle == "Texto sin formato" && popUp.intrinsicContentSize.width > 40,
+        popUp.setDisplayedTitle("Plain Text")
+        check(popUp.displayedTitle == "Plain Text" && popUp.intrinsicContentSize.width > 40,
               "el texto mostrado no depende del elemento elegido")
         popUp.menu?.delegate?.menuNeedsUpdate?(popUp.menu!)
         check(popUp.indexOfSelectedItem == 1, "al abrirse se vuelve a llenar y elegir el actual")

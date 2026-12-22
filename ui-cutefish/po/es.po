@@ -8,6 +8,160 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Could not open “{name}”"
+msgstr "No se pudo abrir «{name}»"
+
+msgid "Untitled.txt"
+msgstr "Sin título.txt"
+
+msgid "“{name}” changed on disk"
+msgstr "«{name}» cambió en el disco"
+
+msgid "Overwriting discards what is in the file now; reloading discards your unsaved changes."
+msgstr "Si lo sobrescribes se pierde lo que haya ahora en el archivo; si lo recargas, se pierden tus cambios sin guardar."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Reload"
+msgstr "Recargar"
+
+msgid "Overwrite"
+msgstr "Sobrescribir"
+
+msgid "Could not save “{name}”"
+msgstr "No se pudo guardar «{name}»"
+
+msgid "Save changes to “{name}”?"
+msgstr "¿Guardar los cambios de «{name}»?"
+
+msgid "If you discard them, they cannot be recovered."
+msgstr "Si los descartas no se pueden recuperar."
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Go to File"
+msgstr "Ir a archivo"
+
+msgid "Open Folder…"
+msgstr "Abrir carpeta…"
+
+msgid "No folders open"
+msgstr "No hay carpetas abiertas"
+
+msgid "Indexing folders…"
+msgstr "Indexando carpetas…"
+
+msgid "“{name}” no longer exists"
+msgstr "«{name}» ya no existe"
+
+msgid "No results"
+msgstr "Sin resultados"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "Contains"
+msgstr "Contiene"
+
+msgid "Whole Word"
+msgstr "Palabra completa"
+
+msgid "Starts With"
+msgstr "Empieza por"
+
+msgid "Ends With"
+msgstr "Termina en"
+
+msgid "Regular Expression"
+msgstr "Expresión regular"
+
+msgid "Match Case"
+msgstr "Distinguir mayúsculas"
+
+msgid "Find in selection only"
+msgstr "Buscar solo en la selección"
+
+msgid "Previous Match"
+msgstr "Coincidencia anterior"
+
+msgid "Next Match"
+msgstr "Coincidencia siguiente"
+
+msgid "Find All"
+msgstr "Buscar todas"
+
+msgid "Select all matches"
+msgstr "Seleccionar todas las coincidencias"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Replace the match"
+msgstr "Reemplazar la coincidencia"
+
+msgid "Replace All"
+msgstr "Reemplazar todas"
+
+msgid "Replace all matches"
+msgstr "Reemplazar todas las coincidencias"
+
+msgid "The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."
+msgstr "La expresión tarda demasiado en evaluarse. Simplifícala; evita repeticiones anidadas como (a+)+."
+
+msgid "The document changed. Reopen the search."
+msgstr "El documento cambió. Vuelve a abrir la búsqueda."
+
+msgid "Invalid pattern"
+msgstr "Patrón inválido"
+
+msgid "Could not complete the search"
+msgstr "No se pudo completar la búsqueda"
+
+msgid "No matches"
+msgstr "Sin coincidencias"
+
+msgid "Search cancelled"
+msgstr "Búsqueda cancelada"
+
+msgid "Costly expression"
+msgstr "Expresión costosa"
+
+msgid "Type what you want to find"
+msgstr "Escribe qué quieres buscar"
+
+msgid "Could not complete the replacement"
+msgstr "No se pudo completar el reemplazo"
+
+msgid "Western European (Windows-1252)"
+msgstr "Europa occidental (Windows-1252)"
+
+msgid "Western European (ISO-8859-1)"
+msgstr "Europa occidental (ISO-8859-1)"
+
+msgid "Western European (ISO-8859-15)"
+msgstr "Europa occidental (ISO-8859-15)"
+
+msgid "Western European (Mac Roman)"
+msgstr "Europa occidental (Mac Roman)"
+
+msgid "Could not add the folder"
+msgstr "No se pudo agregar la carpeta"
+
+msgid "About {name}"
+msgstr "Acerca de {name}"
+
+msgid "Quit {name}"
+msgstr "Salir de {name}"
 
 msgid "File"
 msgstr "Archivo"
@@ -21,14 +175,163 @@ msgstr "Nueva ventana"
 msgid "Open…"
 msgstr "Abrir…"
 
-msgid "Open Folder…"
-msgstr "Abrir carpeta…"
-
-msgid "Save"
-msgstr "Guardar"
-
 msgid "Save As…"
 msgstr "Guardar como…"
 
 msgid "Close Tab"
 msgstr "Cerrar pestaña"
+
+msgid "Edit"
+msgstr "Edición"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Find…"
+msgstr "Buscar…"
+
+msgid "Replace…"
+msgstr "Reemplazar…"
+
+msgid "Go to File…"
+msgstr "Ir a archivo…"
+
+msgid "Select Next Occurrence"
+msgstr "Seleccionar siguiente coincidencia"
+
+msgid "Expand Abbreviation"
+msgstr "Expandir abreviatura"
+
+msgid "View"
+msgstr "Visualización"
+
+msgid "Show or Hide Sidebar"
+msgstr "Mostrar u ocultar barra lateral"
+
+msgid "Show Line Numbers"
+msgstr "Mostrar números de línea"
+
+msgid "Indentation"
+msgstr "Sangría"
+
+msgid "Increase Text Size"
+msgstr "Aumentar tamaño del texto"
+
+msgid "Decrease Text Size"
+msgstr "Reducir tamaño del texto"
+
+msgid "Reset Text Size"
+msgstr "Restablecer tamaño del texto"
+
+msgid "Window"
+msgstr "Ventana"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Move Tab to New Window"
+msgstr "Mover pestaña a una ventana nueva"
+
+msgid "Version {version}"
+msgstr "Versión {version}"
+
+msgid "A code editor with a shared C++ engine for macOS and Cutefish."
+msgstr "Editor de código con un motor común en C++ para macOS y Cutefish."
+
+msgid "Copyright © 2026 Edgar Tec. BSD 3-Clause License (LICENSE)."
+msgstr "Copyright © 2026 Edgar Tec. Licencia BSD de 3 cláusulas (LICENSE)."
+
+msgid "Third-party notices are in THIRD_PARTY_NOTICES.md, inside the package."
+msgstr "Los avisos de terceros están en THIRD_PARTY_NOTICES.md, dentro del paquete."
+
+msgid "Untitled"
+msgstr "Sin título"
+
+msgid "Indent Using Spaces"
+msgstr "Indentar con espacios"
+
+msgid "Tab Width: {width}"
+msgstr "Ancho de tabulación: {width}"
+
+msgid "Guess Settings From Document"
+msgstr "Adivinar ajustes del documento"
+
+msgid "Convert Indentation to Spaces"
+msgstr "Convertir sangría a espacios"
+
+msgid "Convert Indentation to Tabs"
+msgstr "Convertir sangría a tabulaciones"
+
+msgid "Plain Text"
+msgstr "Texto sin formato"
+
+msgid "Reopen with Encoding"
+msgstr "Reabrir con codificación"
+
+msgid "Save with Encoding"
+msgstr "Guardar con codificación"
+
+msgid "Byte Order Mark (BOM)"
+msgstr "Marca de orden de bytes (BOM)"
+
+msgid "Could not reopen with another encoding"
+msgstr "No se pudo reabrir con otra codificación"
+
+msgid "Could not reload the file"
+msgstr "No se pudo recargar el archivo"
+
+msgid "Spaces: {width}"
+msgstr "Espacios: {width}"
+
+msgid "OK"
+msgstr "Aceptar"
+
+msgid "Open Files"
+msgstr "Archivos abiertos"
+
+msgid "Folders"
+msgstr "Carpetas"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Remove from Project"
+msgstr "Quitar del proyecto"
+
+msgid "Ln {line}, col {column}"
+msgstr "Lín. {line}, col. {column}"
+
+msgid "1 file"
+msgid_plural "{n} files"
+msgstr[0] "1 archivo"
+msgstr[1] "{n} archivos"
+
+msgid "1 match"
+msgid_plural "{n} matches"
+msgstr[0] "1 coincidencia"
+msgstr[1] "{n} coincidencias"
+
+msgid "1 replacement"
+msgid_plural "{n} replacements"
+msgstr[0] "1 reemplazo"
+msgstr[1] "{n} reemplazos"
+
+msgid "1 selected"
+msgid_plural "{n} selected"
+msgstr[0] "1 seleccionado"
+msgstr[1] "{n} seleccionados"

@@ -129,7 +129,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let path = (try? engine.path(of: id)) ?? ""
         let url = path.isEmpty ? nil : URL(fileURLWithPath: path)
         window.representedURL = url
-        window.title = url?.lastPathComponent ?? "Sin título"
+        window.title = url?.lastPathComponent ?? localized("Untitled")
         window.isDocumentEdited = (try? engine.isModified(id)) ?? false
         (window.initialFirstResponder as? CodeCanvasView)?.needsDisplay = true
         // Guardar con otro nombre puede cambiar el lenguaje.
@@ -303,22 +303,22 @@ final class MainWindow: NSObject, NSWindowDelegate {
             guard let canvas = canvas else { return }
             let setting = canvas.currentIndentation
             for width in 1...8 {
-                let title = setting.insertSpaces ? "Espacios: \(width)" : "Ancho de tabulación: \(width)"
+                let title = setting.insertSpaces ? localized("Spaces: %ld", width) : localized("Tab Width: %ld", width)
                 popUp.addAction(title, current: width == setting.tabSize) { canvas.applyTabSize(width) }
             }
             popUp.addSeparator()
-            popUp.addAction("Indentar con espacios", checked: setting.insertSpaces) { canvas.toggleIndentWithSpaces(nil) }
+            popUp.addAction(localized("Indent Using Spaces"), checked: setting.insertSpaces) { canvas.toggleIndentWithSpaces(nil) }
             popUp.addSeparator()
-            popUp.addAction("Adivinar ajustes del documento") { canvas.guessIndentation(nil) }
+            popUp.addAction(localized("Guess Settings From Document")) { canvas.guessIndentation(nil) }
             popUp.addSeparator()
-            popUp.addAction("Convertir sangría a espacios") { canvas.convertIndentationToSpaces(nil) }
-            popUp.addAction("Convertir sangría a tabulaciones") { canvas.convertIndentationToTabs(nil) }
+            popUp.addAction(localized("Convert Indentation to Spaces")) { canvas.convertIndentationToSpaces(nil) }
+            popUp.addAction(localized("Convert Indentation to Tabs")) { canvas.convertIndentationToTabs(nil) }
         }
 
         status.popUps.language.build = { [weak self] popUp in
             guard let self = self else { return }
             let current = (try? self.engine.info(of: id).language) ?? ""
-            for (language, name) in [("", "Texto sin formato"), ("c", "C"), ("cpp", "C++"), ("html", "HTML"), ("css", "CSS"),
+            for (language, name) in [("", localized("Plain Text")), ("c", "C"), ("cpp", "C++"), ("html", "HTML"), ("css", "CSS"),
                                       ("js", "JavaScript"), ("json", "JSON"),
                                       ("php", "PHP")] {
                 popUp.addAction(name, current: language == current) { [weak self] in
@@ -344,17 +344,17 @@ final class MainWindow: NSObject, NSWindowDelegate {
             let hasPath = ((try? self.engine.path(of: id)) ?? "") != ""
             // Recargar con otra codificación descartaría lo tecleado: solo con el documento como está en el disco.
             let canReopen = hasPath && ((try? self.engine.isModified(id)) == false)
-            popUp.addHeader("Guardar con codificación")
+            popUp.addHeader(localized("Save with Encoding"))
             for encoding in self.engine.encodings {
-                popUp.addAction(encoding.label, current: encoding.id == info.encoding) { [weak self] in
+                popUp.addAction(localized(encoding.label), current: encoding.id == info.encoding) { [weak self] in
                     guard let self = self else { return }
                     self.change(id) { try self.engine.setEncoding(encoding.id, in: id) }
                 }
             }
             popUp.addSeparator()
-            popUp.addSubmenu("Reabrir con codificación", enabled: canReopen) { submenu in
+            popUp.addSubmenu(localized("Reopen with Encoding"), enabled: canReopen) { submenu in
                 for encoding in self.engine.encodings {
-                    submenu.addItem(ClosureMenuItem(encoding.label, checked: encoding.id == info.encoding,
+                    submenu.addItem(ClosureMenuItem(localized(encoding.label), checked: encoding.id == info.encoding,
                                                     enabled: canReopen) { [weak self] in
                         self?.reopen(id, as: encoding)
                     })
@@ -362,7 +362,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
             }
             popUp.addSeparator()
             let supportsBom = self.engine.encodings.first { $0.id == info.encoding }?.supportsBom ?? false
-            popUp.addAction("Marca de orden de bytes (BOM)", checked: info.bom, enabled: supportsBom) { [weak self] in
+            popUp.addAction(localized("Byte Order Mark (BOM)"), checked: info.bom, enabled: supportsBom) { [weak self] in
                 guard let self = self else { return }
                 self.change(id) { try self.engine.setBom(!info.bom, in: id) }
             }

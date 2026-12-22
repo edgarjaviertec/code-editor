@@ -51,8 +51,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     private let scroll = NSScrollView()
     private var items: [UInt64: Item] = [:]
     private var documentItems: [UInt64: Item] = [:]
-    private let openSection = Item(.section("Archivos abiertos"))
-    private let folderSection = Item(.section("Carpetas"))
+    private let openSection = Item(.section(localized("Open Files")))
+    private let folderSection = Item(.section(localized("Folders")))
     private var sections: [Item] = []
     private var restoring = false
 
@@ -303,7 +303,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
                 ?? makeCell(identifier)
             cell.textField?.stringValue = row.name + (row.error.isEmpty ? "" : "  ⚠︎")
             cell.imageView?.image = NSImage(systemSymbolName: row.directory ? "folder" : "doc.text",
-                                            accessibilityDescription: row.directory ? "Carpeta" : "Archivo")
+                                            accessibilityDescription: row.directory ? localized("Folder") : localized("File"))
             cell.toolTip = row.error.isEmpty ? row.url.path : row.error
             return cell
         }
@@ -355,8 +355,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             item.target = self
             item.representedObject = row.id
         }
-        add("Actualizar", #selector(refreshAction(_:)))
-        if row.depth == 0 { add("Quitar del proyecto", #selector(removeAction(_:))) }
+        add(localized("Refresh"), #selector(refreshAction(_:)))
+        if row.depth == 0 { add(localized("Remove from Project"), #selector(removeAction(_:))) }
     }
 
     @objc private func refreshAction(_ sender: NSMenuItem) {
@@ -384,8 +384,8 @@ private final class DocumentCell: NSTableCellView {
         close.target = self
         close.action = #selector(closeAction)
         close.refusesFirstResponder = true
-        close.setAccessibilityLabel("Cerrar archivo")
-        let image = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Archivo")!)
+        close.setAccessibilityLabel(localized("Close file"))
+        let image = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: localized("File"))!)
         let text = NSTextField(labelWithString: "")
         text.lineBreakMode = .byTruncatingMiddle
         for view in [close, image, text] {
@@ -420,7 +420,7 @@ private final class DocumentCell: NSTableCellView {
         let dot = modified && !hovered
         let size = NSImage.SymbolConfiguration(pointSize: dot ? 6 : 9, weight: .semibold)
         close.image = NSImage(systemSymbolName: dot ? "circle.fill" : "xmark",
-                              accessibilityDescription: dot ? "Con cambios" : "Cerrar")?
+                              accessibilityDescription: dot ? localized("Modified") : localized("Close"))?
             .withSymbolConfiguration(size)
         close.isEnabled = !dot
     }

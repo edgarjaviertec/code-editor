@@ -3,7 +3,7 @@ import Foundation
 struct EngineError: LocalizedError {
     let code: Int32
     var message = ""
-    var errorDescription: String? { message.isEmpty ? "Error del motor (\(code))" : message }
+    var errorDescription: String? { message.isEmpty ? localized("Engine error (%d)", code) : message }
 }
 
 /// Un trabajo de archivo. perform() puede ir en otro hilo: no toca el motor.

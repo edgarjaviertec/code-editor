@@ -13,10 +13,10 @@ constexpr std::array<EncodingInfo, 7> list{{
     {"UTF-8", "Unicode (UTF-8)", "UTF-8"},
     {"UTF-16LE", "Unicode (UTF-16 LE)", "UTF-16 LE"},
     {"UTF-16BE", "Unicode (UTF-16 BE)", "UTF-16 BE"},
-    {"WINDOWS-1252", "Europa occidental (Windows-1252)", "Windows-1252"},
-    {"ISO-8859-1", "Europa occidental (ISO-8859-1)", "ISO-8859-1"},
-    {"ISO-8859-15", "Europa occidental (ISO-8859-15)", "ISO-8859-15"},
-    {"MACINTOSH", "Europa occidental (Mac Roman)", "Mac Roman"},
+    {"WINDOWS-1252", "Western European (Windows-1252)", "Windows-1252"},
+    {"ISO-8859-1", "Western European (ISO-8859-1)", "ISO-8859-1"},
+    {"ISO-8859-15", "Western European (ISO-8859-15)", "ISO-8859-15"},
+    {"MACINTOSH", "Western European (Mac Roman)", "Mac Roman"},
 }};
 
 class Converter {
