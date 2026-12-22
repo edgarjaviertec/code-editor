@@ -547,6 +547,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             while low < selections.count && displayedSelection(at: low).end.line < index { low += 1 }
             var scanned = low
             while scanned < selections.count && displayedSelection(at: scanned).start.line <= view.last { scanned += 1 }
+            // La vista previa de «Ir a línea» ya marca su línea: entonces no hay franja.
+            var currentRowTop: CGFloat?
             for (row, start) in starts.enumerated() {
                 let rowTop = top + CGFloat(row) * height
                 if rowTop + height < dirtyRect.minY || rowTop > dirtyRect.maxY { continue }
@@ -560,6 +562,12 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     let high = min(to, end)
                     guard low < high else { return nil }
                     return NSRect(x: x(low), y: top, width: x(min(high, length)) - x(low), height: height)
+                }
+                // Con ajuste de línea solo se marca la fila visual del cursor.
+                if previewPosition == nil && inView(caret) && view.column(caret) >= start && view.column(caret) < end {
+                    currentRowTop = rowTop
+                    theme.currentLine.setFill()
+                    NSRect(x: 0, y: rowTop, width: bounds.width, height: height).fill()
                 }
                 for selected in low..<scanned {
                     let item = displayedSelection(at: selected)
@@ -625,6 +633,10 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     let gutter = NSRect(x: scrolledX, y: top, width: textLeft, height: whole.height)
                     theme.background.setFill()
                     gutter.fill()
+                    if let currentRowTop {
+                        theme.currentLine.setFill()
+                        NSRect(x: scrolledX, y: currentRowTop, width: textLeft, height: height).fill()
+                    }
                     tintPreview(gutter)
                 }
                 LineGutter.draw(number: index + 1, top: top + style.textInset, textLeft: scrolledX + textLeft,

@@ -44,6 +44,7 @@ EditorTheme EditorTheme::current()
     t.background = ui::Color::rgb(p.background);
     t.text = ui::Color::rgb(p.text);
     t.gutterText = t.text.withAlpha(dark ? 0.35 : 0.4);
+    t.currentLine = ui::Color::rgb(dark ? 0x303238 : 0xEBF2FD);
     t.selection = system.highlight.withAlpha(dark ? 0.4 : 0.25);
     // Mismo reparto de estilos que text-editor: Escape usa el tipo y Number la constante.
     t.styles[0] = t.text;

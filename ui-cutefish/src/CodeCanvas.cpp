@@ -606,6 +606,8 @@ void CodeCanvas::paint(ui::Painter &painter)
         auto after = current;
         while (after < state.items.size() && startOf(displayed(after)).line <= tail)
             ++after;
+        // La vista previa de «Ir a línea» ya marca su línea: entonces no hay franja.
+        std::optional<double> currentRowTop;
         for (int row = 0; row < count; ++row) {
             const double y = rowTop(row);
             if (y + height < top || y > bottom)
@@ -622,6 +624,11 @@ void CodeCanvas::paint(ui::Painter &painter)
                 if (low < high)
                     painter.fillRect({x(low), boxTop, x(std::min(high, length)) - x(low), boxHeight}, color);
             };
+            // Con ajuste de línea solo se marca la fila visual del cursor.
+            if (!m_preview && inView(caret()) && view.column(caret()) >= start && view.column(caret()) < end) {
+                currentRowTop = y;
+                painter.fillRect({0, y, geometry().width, height}, theme.currentLine);
+            }
             for (auto index = current; index < after; ++index) {
                 const auto item = displayed(index);
                 if (item.cursor == item.anchor)
@@ -682,6 +689,8 @@ void CodeCanvas::paint(ui::Painter &painter)
             if (scrolled > 0) {
                 const ui::RectF gutter{scrolled, whole.y, left, whole.height};
                 painter.fillRect(gutter, theme.background);
+                if (currentRowTop)
+                    painter.fillRect({scrolled, *currentRowTop, left, height}, theme.currentLine);
                 if (previewed)
                     painter.fillRect(gutter, theme.selection.withAlpha(0.4));
             }

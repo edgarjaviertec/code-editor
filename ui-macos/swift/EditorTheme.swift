@@ -12,6 +12,8 @@ struct EditorTheme {
     let text: NSColor
     /// Los números de línea que no son el de la línea actual.
     let gutterText: NSColor
+    /// La franja de la fila donde está el cursor principal.
+    let currentLine: NSColor
     /// Un color por estilo semántico del motor; el cero es el texto.
     let styles: [NSColor]
 
@@ -22,7 +24,8 @@ struct EditorTheme {
 
     private init(background: UInt32, text: UInt32, comment: UInt32, keyword: UInt32, type: UInt32,
                  constant: UInt32, string: UInt32, function: UInt32, preprocessor: UInt32, variable: UInt32,
-                 gutterAlpha: CGFloat) {
+                 gutterAlpha: CGFloat, currentLine: UInt32) {
+        self.currentLine = EditorTheme.color(currentLine)
         self.background = EditorTheme.color(background)
         self.text = EditorTheme.color(text)
         gutterText = self.text.withAlphaComponent(gutterAlpha)
@@ -36,10 +39,10 @@ struct EditorTheme {
 
     static let light = EditorTheme(background: 0xFFFFFF, text: 0x323238, comment: 0xA0A1A7, keyword: 0xA626A4,
                                    type: 0x0184BC, constant: 0x986801, string: 0x50A14F, function: 0x4078F2,
-                                   preprocessor: 0xC18401, variable: 0xE45649, gutterAlpha: 0.4)
+                                   preprocessor: 0xC18401, variable: 0xE45649, gutterAlpha: 0.4, currentLine: 0xEBF2FD)
     static let dark = EditorTheme(background: 0x232325, text: 0xE6E6E6, comment: 0x7F848E, keyword: 0xC678DD,
                                   type: 0x56B6C2, constant: 0xD19A66, string: 0x98C379, function: 0x61AFEF,
-                                  preprocessor: 0xE5C07B, variable: 0xE06C75, gutterAlpha: 0.35)
+                                  preprocessor: 0xE5C07B, variable: 0xE06C75, gutterAlpha: 0.35, currentLine: 0x303238)
 
     static func current(dark: Bool) -> EditorTheme { dark ? .dark : .light }
 }
