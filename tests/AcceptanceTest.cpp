@@ -71,6 +71,7 @@ public:
     virtual int eraseTo(int line, int column, bool backward) = 0;
     virtual int newline(bool autoIndent) = 0;
     virtual int indent(bool unindent) = 0;
+    virtual int typeClosingBrace() = 0;
     virtual int undo() = 0;
     virtual int redo() = 0;
     virtual int setSelections(const std::vector<SelectionState> &items, std::size_t primary) = 0;
@@ -96,6 +97,7 @@ public:
     }
     int newline(bool autoIndent) override { return code(document().insertNewline(autoIndent)); }
     int indent(bool unindent) override { return code(document().indent(unindent)); }
+    int typeClosingBrace() override { return code(document().typeClosingBrace()); }
     int undo() override { return code(document().undo()); }
     int redo() override { return code(document().redo()); }
     int setSelections(const std::vector<SelectionState> &items, std::size_t primary) override
@@ -179,6 +181,7 @@ public:
     }
     int newline(bool autoIndent) override { return ce_newline(m_engine, m_id, autoIndent); }
     int indent(bool unindent) override { return ce_indent(m_engine, m_id, unindent); }
+    int typeClosingBrace() override { return ce_type_closing_brace(m_engine, m_id); }
     int undo() override { return ce_undo(m_engine, m_id); }
     int redo() override { return ce_redo(m_engine, m_id); }
     int setSelections(const std::vector<SelectionState> &items, std::size_t primary) override
@@ -319,6 +322,12 @@ std::vector<Step> script()
              return s.newline(true);
          }},
         {"deshacer el salto entre llaves", [](Session &s) { return s.undo(); }},
+        {"llave de cierre en la sangría", [](Session &s) {
+             reset(s);
+             s.setSelections({{5, 4, 5, 4}}, 0);
+             return s.typeClosingBrace();
+         }},
+        {"deshacer la llave de cierre", [](Session &s) { return s.undo(); }},
 
         {"borrar palabra atrás", [](Session &s) {
              reset(s);

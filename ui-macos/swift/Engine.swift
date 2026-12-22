@@ -386,6 +386,11 @@ final class Engine {
         try changed(ce_newline(handle, document, 1))
     }
 
+    @discardableResult
+    func typeClosingBrace(in document: UInt64) throws -> Bool {
+        try changed(ce_type_closing_brace(handle, document))
+    }
+
     func indent(in document: UInt64, unindent: Bool) throws -> Bool {
         try changed(ce_indent(handle, document, unindent ? 1 : 0))
     }

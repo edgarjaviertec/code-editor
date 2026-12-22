@@ -222,6 +222,23 @@ struct MacTextTests {
         view.insertText("à", replacementRange: NSRange(location: 1, length: 1))
         check(try text() == "aàb", "sustitución de un rango")
 
+        // Solo la «}» tecleada quita sangría.
+        clear()
+        type("\t\t")
+        type("}")
+        check(try text() == "\t}", "la llave tecleada quita un nivel")
+        clear()
+        type("\t\t")
+        view.pasteboard.clearContents()
+        view.pasteboard.setString("}", forType: .string)
+        view.paste(nil)
+        check(try text() == "\t\t}", "la llave pegada conserva la sangría")
+        clear()
+        type("\t\t")
+        view.setMarkedText("}", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        view.insertText("}", replacementRange: none)
+        check(try text() == "\t\t}", "la llave compuesta conserva la sangría")
+
         // Edición al final, líneas y deshacer.
         clear()
         type("uno dos")

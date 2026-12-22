@@ -735,8 +735,12 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
            range.start != selection.start || range.end != selection.end {
             try? engine.select(range, in: document)
         }
+        // Lo que confirma una composición se conserva tal cual; solo la tecla puede quitar sangría.
+        let typedBrace = text == "}" && !composing
         marked = ""
-        edit { try engine.insert(text, in: document) }
+        edit {
+            if typedBrace { try engine.typeClosingBrace(in: document) } else { try engine.insert(text, in: document) }
+        }
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {

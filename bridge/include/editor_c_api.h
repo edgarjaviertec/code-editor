@@ -36,6 +36,8 @@ int ce_insert(CEEngine *engine, CEDocument id, CEBytes text);
 int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
 /* Inserta un salto en cada selección. Puede copiar la sangría hasta el inicio del rango. */
 int ce_newline(CEEngine *engine, CEDocument id, int auto_indent);
+/* Una «}» tecleada: puede quitar un nivel de sangría. La pegada o compuesta va por ce_insert. */
+int ce_type_closing_brace(CEEngine *engine, CEDocument id);
 /* Sangra una vez cada línea seleccionada, conservando la orientación de los rangos. */
 int ce_indent(CEEngine *engine, CEDocument id, int unindent);
 /* La sangría de un documento. Por defecto, como Sublime Text: tabulaciones y ancho 4;

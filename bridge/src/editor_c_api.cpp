@@ -217,6 +217,11 @@ int ce_newline(CEEngine *engine, CEDocument id, int auto_indent)
     });
 }
 
+int ce_type_closing_brace(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.typeClosingBrace(); });
+}
+
 int ce_indent(CEEngine *engine, CEDocument id, int unindent)
 {
     return edit(engine, id, [unindent](editor::Document &document) {

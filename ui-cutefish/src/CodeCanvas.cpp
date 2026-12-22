@@ -634,6 +634,12 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
     if (command || event.text.empty() || static_cast<unsigned char>(event.text[0]) < 0x20
         || event.text[0] == 0x7f)
         return false;
+    // Pegar y confirmar una composición no pasan por aquí: esta «}» es la tecla.
+    if (event.text == "}" && m_preedit.empty()) {
+        if (current->typeClosingBrace())
+            changed();
+        return true;
+    }
     insert(event.text);
     return true;
 }

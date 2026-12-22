@@ -507,6 +507,31 @@ TEST_F(CutefishTest, MultiCursorCommands)
     EXPECT_EQ(canvas->text(), edited);
 }
 
+TEST_F(CutefishTest, OnlyTheTypedClosingBraceOutdents)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    document.insertText("\t\t");
+    ui::KeyEvent brace;
+    brace.key = '}';
+    brace.text = "}";
+    ASSERT_TRUE(canvas->keyPress(brace));
+    EXPECT_EQ(canvas->text(), "\t}");
+    driver->typeKey('z', ui::ControlModifier);
+    ui::Clipboard::setText("}");
+    driver->typeKey('v', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return canvas->text() == "\t\t}"; }));
+    driver->typeKey('z', ui::ControlModifier);
+    canvas->textInput({.preedit = "}", .preeditCursorBegin = 1});
+    canvas->textInput({.commit = "}"});
+    EXPECT_EQ(canvas->text(), "\t\t}");
+}
+
 TEST_F(CutefishTest, RendersSecondaryWithPrimaryOffscreen)
 {
     MainWindow &window = files.newWindow();

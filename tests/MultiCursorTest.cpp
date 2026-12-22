@@ -282,3 +282,18 @@ TEST(MultiCursorTest, SmartNewlineInMixedContexts)
     ASSERT_TRUE(document.redo());
     EXPECT_EQ(document.selections(), after);
 }
+
+TEST(MultiCursorTest, ClosingBraceWithSharedIndentation)
+{
+    // Dos cursores en la sangría de la primera línea y otro detrás de código.
+    Document document("      \n  x");
+    document.setIndentation({true, 4});
+    const Selections before{{caret(0, 4), caret(0, 6), caret(1, 3)}, 2};
+    document.setSelections(before);
+    ASSERT_TRUE(document.typeClosingBrace());
+    EXPECT_EQ(content(document), "}}\n  x}");
+    EXPECT_EQ(document.selections(), (Selections{{caret(0, 1), caret(0, 2), caret(1, 4)}, 2}));
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(content(document), "      \n  x");
+    EXPECT_EQ(document.selections(), before);
+}

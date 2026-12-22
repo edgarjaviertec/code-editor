@@ -76,6 +76,9 @@ public:
     /// de comentarios y cadenas gana un nivel; si le sigue su cierre, este baja a una tercera línea. En HTML y
     /// PHP hace lo mismo tras una etiqueta de apertura que no sea vacía ni se cierre sola.
     bool insertNewline(bool autoIndent);
+    /// Para una «}» tecleada; la que llega pegada va por «insertText». Cada cursor sin selección que solo tenga
+    /// espacios o tabuladores delante retira además un nivel de sangría, salvo dentro de comentarios y cadenas.
+    bool typeClosingBrace();
     /// Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
     /// el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»);
     /// «indent» es lo que se añade por nivel. Las abreviaturas que no se reconocen no cambian. Es un solo paso del

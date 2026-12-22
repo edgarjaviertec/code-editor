@@ -659,6 +659,37 @@ bool Document::insertNewline(bool autoIndent)
     return applyBatch(std::move(changes));
 }
 
+bool Document::typeClosingBrace()
+{
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    bool outdented = false;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        TextRange range = rangeOf(m_selections.items[i]);
+        const auto &line = m_buffer.line(range.start.line);
+        const auto column = static_cast<std::size_t>(range.start.column);
+        if (m_selections.items[i].cursor == m_selections.items[i].anchor && column > 0 && indentLength(line) >= column
+            && !isLiteralText(syntaxSpans(range.start.line), line, column - 1)) {
+            std::size_t start = column;
+            if (line[start - 1] == '\t') {
+                --start;
+            } else {
+                const auto width = static_cast<std::size_t>(m_indentation.tabSize);
+                while (start > 0 && column - start < width && line[start - 1] == ' ')
+                    --start;
+            }
+            // Dos cursores en la misma sangría no pueden retirar los mismos espacios: el lote se rechazaría.
+            if (!changes.empty() && changes.back().range.end.line == range.start.line)
+                start = std::max(start, static_cast<std::size_t>(changes.back().range.end.column));
+            range.start.column = static_cast<int>(start);
+            outdented = outdented || start < column;
+        }
+        changes.push_back({range, "}", i});
+    }
+    // Sin sangría que retirar es una escritura corriente, que se agrupa al deshacer.
+    return outdented ? applyBatch(std::move(changes)) : insertText("}");
+}
+
 bool Document::indent(bool unindent)
 {
     std::vector<Replacement> changes;

@@ -253,3 +253,74 @@ TEST(IndentationTest, EnterAppliesTagRulesOnlyToMarkup)
     EXPECT_EQ(enter("s = \"<div>|\"", "js"), "s = \"<div>\n|\"");
     EXPECT_EQ(enter("<script>\n  if (a >|\n</script>", "html"), "<script>\n  if (a >\n  |\n</script>");
 }
+
+namespace {
+
+/// Teclea «}» donde está «|», como «enter».
+std::string brace(std::string text, std::string_view language = "js", Indentation indentation = {true, 4})
+{
+    const auto mark = text.find('|');
+    text.erase(mark, 1);
+    const int line = static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(mark), '\n'));
+    const int column = static_cast<int>(line == 0 ? mark : mark - text.rfind('\n', mark - 1) - 1);
+
+    Document document(text);
+    document.setLanguage(language);
+    document.setIndentation(indentation);
+    document.setSelections({{Selection{{line, column}, {line, column}}}, 0});
+    EXPECT_TRUE(document.typeClosingBrace());
+
+    const auto cursor = document.selections().items[0].cursor;
+    std::string result = content(document);
+    std::size_t at = 0;
+    for (int i = 0; i < cursor.line; ++i)
+        at = result.find('\n', at) + 1;
+    result.insert(at + static_cast<std::size_t>(cursor.column), "|");
+    return result;
+}
+
+}
+
+TEST(IndentationTest, ClosingBraceRemovesOneLevel)
+{
+    EXPECT_EQ(brace("a {\n        |"), "a {\n    }|");
+    EXPECT_EQ(brace("    |resto"), "}|resto");
+    EXPECT_EQ(brace("\t\t|", "js", {false, 4}), "\t}|");
+    EXPECT_EQ(brace("    |", "js", {true, 2}), "  }|");
+    // Sangría parcial: se retira lo que haya, sin pasar de un nivel.
+    EXPECT_EQ(brace("  |"), "}|");
+    EXPECT_EQ(brace("      |"), "  }|");
+    EXPECT_EQ(brace("\t  |"), "\t}|");
+    // Lo que queda a la derecha del cursor no cuenta.
+    EXPECT_EQ(brace("    |    x"), "}|    x");
+}
+
+TEST(IndentationTest, ClosingBraceIsLiteralOutsideTheRule)
+{
+    EXPECT_EQ(brace("|"), "}|");
+    EXPECT_EQ(brace("    a |"), "    a }|");
+    EXPECT_EQ(brace("/*\n    |"), "/*\n    }|");
+    EXPECT_EQ(brace("s = `\n    |`"), "s = `\n    }|`");
+    EXPECT_EQ(brace("<!--\n    |", "html"), "<!--\n    }|");
+}
+
+TEST(IndentationTest, ClosingBraceIsOneUndoStep)
+{
+    Document document("a {\n    ");
+    document.setIndentation({true, 4});
+    const editor::Selections before{{Selection{{1, 4}, {1, 4}}}, 0};
+    document.setSelections(before);
+    ASSERT_TRUE(document.typeClosingBrace());
+    const auto after = document.selections();
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(content(document), "a {\n    ");
+    EXPECT_EQ(document.selections(), before);
+    ASSERT_TRUE(document.redo());
+    EXPECT_EQ(content(document), "a {\n}");
+    EXPECT_EQ(document.selections(), after);
+
+    // Pegada, conserva la sangría.
+    ASSERT_TRUE(document.undo());
+    ASSERT_TRUE(document.insertText("}"));
+    EXPECT_EQ(content(document), "a {\n    }");
+}
