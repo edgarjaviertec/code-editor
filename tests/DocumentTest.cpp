@@ -736,3 +736,27 @@ TEST(FoldingTest, FollowsEditsAndRestoresAPreview)
     rows.sync(document);
     EXPECT_EQ(rows.rowCount(), 7);
 }
+
+TEST(DocumentTest, ReadingAndNavigatingLeaveTextAndHistoryAlone)
+{
+    editor::Document document("function f(a) {\n    if (a) {\n        g([1]);\n    }\n}\n");
+    document.setLanguage("js");
+    const std::uint64_t revision = document.revision();
+
+    document.lineTarget(":3:9");
+    document.previewReveal({2, 8});
+    document.endFoldPreview();
+    document.setSelections({{{{0, 14}, {0, 14}}}, 0});
+    EXPECT_TRUE(document.highlightedPair());
+    EXPECT_TRUE(document.jumpToMatchingPair());
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    EXPECT_TRUE(document.toggleFold(1));
+    EXPECT_TRUE(document.toggleFold(0));
+    editor::RowMap rows;
+    rows.sync(document);
+    document.reveal({2, 8});
+
+    EXPECT_EQ(document.revision(), revision);
+    EXPECT_FALSE(document.modified());
+    EXPECT_FALSE(document.undo()) << "nada de esto entra en el historial";
+}

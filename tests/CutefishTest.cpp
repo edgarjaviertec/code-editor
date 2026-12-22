@@ -1224,6 +1224,62 @@ TEST_F(CutefishTest, FoldsAndSkipsWhatIsHidden)
     EXPECT_EQ(document.buffer().line(2), "}") << "sin borrar nada";
 }
 
+TEST_F(CutefishTest, ClicksFoldAndUnfoldAndEachTabKeepsItsView)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    const editor::DocumentId first = window.currentDocument();
+    auto &document = *engine.document(first);
+    document.setLanguage("js");
+    canvas->setFocus();
+    document.insertText("uno {\n    dos\n}\nfin");
+    document.setSelections({{{{3, 0}, {3, 0}}}, 0});
+    canvas->textEdited();
+    driver->layout();
+    const auto click = [&](ui::PointF at) {
+        const ui::PointF point = canvas->mapToWindow(at);
+        ui::TestInput::movePointer(window.window(), point);
+        ui::TestInput::press(window.window(), point);
+        ui::TestInput::release(window.window(), point);
+        driver->layout();
+    };
+    const ui::RectF opener = canvas->caretRectAt({0, 4});
+    click({canvas->textLeft() - 6, opener.y + opener.height / 2});
+    ASSERT_EQ(document.folds().size(), 1u) << "clic en la flecha";
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{3, 0})) << "sin mover el cursor";
+    click({opener.x + 8, opener.y + opener.height / 2});
+    EXPECT_TRUE(document.folds().empty()) << "clic en el marcador";
+
+    click({canvas->textLeft() - 6, opener.y + opener.height / 2});
+    canvas->setWraps(true);
+    files.newTab(window);
+    driver->layout();
+    EXPECT_FALSE(canvas->wraps()) << "la pestaña nueva empieza sin ajuste";
+    window.selectDocument(first);
+    driver->layout();
+    EXPECT_TRUE(canvas->wraps());
+    EXPECT_EQ(document.folds().size(), 1u);
+}
+
+TEST_F(CutefishTest, PastedTagEndStaysLiteral)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    document.setLanguage("html");
+    driver->typeText("<p");
+    ui::Clipboard::setText(">");
+    driver->typeKey('v', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return canvas->text() == "<p>"; }));
+}
+
 TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
 {
     MainWindow &window = files.newWindow();

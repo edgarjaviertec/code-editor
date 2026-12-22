@@ -4,6 +4,7 @@
 #include "editor/EditorEngine.hpp"
 #include "editor/FileIndex.hpp"
 #include "editor/Searcher.hpp"
+#include "editor/ViewLine.hpp"
 #include "editor/Workspace.hpp"
 #include "editor_c_api.h"
 
@@ -719,4 +720,85 @@ TEST(AcceptanceTest, JumpToMatchingPairThroughTheBridge)
     ASSERT_EQ(ce_new_document(engine, bytes("a"), &id), CE_OK);
     EXPECT_EQ(ce_jump_to_matching_pair(engine, id), CE_NO_CHANGE);
     ce_destroy(engine);
+}
+
+TEST(AcceptanceTest, FoldingMatchesThroughTheBridge)
+{
+    const std::string text = "uno {\n    if (a) {\n        b\n    }\n}\nfin";
+    editor::Document document(text);
+    CEEngine *engine = ce_create();
+    CEDocument id = 0;
+    ASSERT_EQ(ce_new_document(engine, bytes(text), &id), CE_OK);
+    const auto compare = [&](const char *step) {
+        for (int line = 0; line < document.buffer().lineCount(); ++line) {
+            SCOPED_TRACE(std::string(step) + ", línea " + std::to_string(line));
+            const editor::ViewLine view = editor::viewLine(document, line);
+            CEViewPiece pieces[8];
+            CEViewMarker markers[8];
+            const int count = ce_view_line(engine, id, line, pieces, markers, 8);
+            ASSERT_EQ(count, static_cast<int>(view.pieces.size()));
+            for (int i = 0; i < count; ++i) {
+                EXPECT_EQ(pieces[i].column, view.pieces[i].column);
+                EXPECT_EQ(pieces[i].line, view.pieces[i].line);
+            }
+            EXPECT_EQ(ce_view_start(engine, id, line), document.viewStart(line));
+        }
+        EXPECT_EQ(ce_has_folds(engine, id) != 0, !document.folds().empty()) << step;
+    };
+    ASSERT_TRUE(document.toggleFold(1));
+    ASSERT_EQ(ce_toggle_fold(engine, id, 1), 1);
+    compare("plegar el interior");
+    EXPECT_EQ(ce_fold_state(engine, id, 0), 1);
+    EXPECT_EQ(ce_fold_state(engine, id, 1), 2);
+    EXPECT_EQ(ce_is_folded(engine, id, 1), 1);
+    ASSERT_TRUE(document.foldAtCursor());
+    ASSERT_EQ(ce_fold_at_cursor(engine, id), 1);
+    compare("plegar en el cursor");
+    ASSERT_TRUE(document.unfoldAtCursor());
+    ASSERT_EQ(ce_unfold_at_cursor(engine, id), 1);
+    compare("desplegar en el cursor");
+    ce_destroy(engine);
+}
+
+TEST(AcceptanceTest, EditingActionsKeepCrlfAndUndoInOneStep)
+{
+    const fs::path file = fs::temp_directory_path() / ("editor-crlf-" + std::to_string(::getpid()) + ".html");
+    const std::string original = "<p>uno</p>\r\n<div\r\nfin\r\n";
+    const auto read = [&] {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    std::ofstream(file, std::ios::binary) << original;
+
+    CEEngine *engine = ce_create();
+    CEDocument id = 0;
+    ASSERT_EQ(ce_open(engine, bytes(file.string()), &id), CE_OK);
+    const auto select = [&](CESelection selection) { ASSERT_EQ(ce_set_selections(engine, id, &selection, 1, 0), CE_OK); };
+
+    select({{1, 4}, {1, 4}});
+    ASSERT_EQ(ce_type_tag_end(engine, id), CE_OK);
+    ASSERT_EQ(ce_save(engine, id), CE_OK);
+    EXPECT_EQ(read(), "<p>uno</p>\r\n<div></div>\r\nfin\r\n");
+    ASSERT_EQ(ce_undo(engine, id), CE_OK);
+    ASSERT_EQ(ce_save(engine, id), CE_OK);
+    EXPECT_EQ(read(), original);
+
+    select({{0, 3}, {0, 6}});
+    int status = -1;
+    ASSERT_EQ(ce_wrap(engine, id, bytes("ul>li"), &status), CE_OK);
+    ASSERT_EQ(ce_save(engine, id), CE_OK);
+    const std::string wrapped = read();
+    EXPECT_NE(wrapped.find("<li>uno</li>"), std::string::npos) << wrapped;
+    for (std::size_t at = wrapped.find('\n'); at != std::string::npos; at = wrapped.find('\n', at + 1))
+        EXPECT_EQ(wrapped[at - 1], '\r') << "un salto sin CR: " << wrapped;
+    ASSERT_EQ(ce_undo(engine, id), CE_OK);
+    ASSERT_EQ(ce_save(engine, id), CE_OK);
+    EXPECT_EQ(read(), original);
+    CESelection restored{};
+    std::size_t count = 0, primary = 0;
+    ASSERT_EQ(ce_selections(engine, id, &restored, 1, &count, &primary), CE_OK);
+    EXPECT_EQ(restored.cursor.column, 3);
+    EXPECT_EQ(restored.anchor.column, 6);
+    ce_destroy(engine);
+    fs::remove(file);
 }

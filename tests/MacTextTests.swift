@@ -307,6 +307,41 @@ struct MacTextTests {
         check(try engine.lineCount(of: id) == 4 && engine.lines(2, count: 1, in: id) == ["}"], "sin borrar nada")
         clear()
 
+        // Un «>» pegado no cierra la etiqueta; el tecleado, sí.
+        _ = try engine.setLanguage("html", in: id)
+        type("<p")
+        view.pasteboard.clearContents()
+        view.pasteboard.setString(">", forType: .string)
+        view.paste(nil)
+        check(try text() == "<p>", "el «>» pegado queda como llega")
+        clear()
+        type("<p")
+        type(">")
+        check(try text() == "<p></p>", "el «>» tecleado cierra la etiqueta")
+        clear()
+
+        // Clic en la flecha del margen y en el marcador.
+        type("<div>\ndos\n</div>\nfin")
+        command("moveToEndOfDocument:")
+        func click(_ point: NSPoint) {
+            view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(point, to: nil),
+                                                    modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        func inView(_ location: Int) -> NSRect {
+            let screen = view.firstRect(forCharacterRange: NSRange(location: location, length: 1), actualRange: nil)
+            return view.convert(window.convertFromScreen(screen), from: nil)
+        }
+        let opening = inView(0)
+        click(NSPoint(x: opening.minX - 6, y: opening.midY))
+        check(engine.hasFolds(in: id), "clic en la flecha pliega")
+        check(try engine.selections(of: id).items[0].cursor.line == 3, "sin mover el cursor")
+        let marker = inView(5)
+        click(NSPoint(x: marker.minX + 6, y: marker.midY))
+        check(!engine.hasFolds(in: id), "clic en el marcador abre")
+        clear()
+        _ = try engine.setLanguage("", in: id)
+
         // AppKit puede redibujar la vista cuando su documento ya se cerró.
         let closed = try engine.newDocument("uno\ndos")
         let stale = CodeCanvasView(engine: engine, document: closed)
