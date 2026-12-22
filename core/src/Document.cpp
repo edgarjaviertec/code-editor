@@ -131,6 +131,41 @@ std::size_t indentLength(const std::string &line)
     return end == std::string::npos ? line.size() : end;
 }
 
+std::string indentUnit(const Indentation &indentation)
+{
+    return indentation.insertSpaces ? std::string(static_cast<std::size_t>(indentation.tabSize), ' ')
+                                    : std::string("\t");
+}
+
+char closerFor(char opener)
+{
+    switch (opener) {
+    case '{': return '}';
+    case '(': return ')';
+    case '[': return ']';
+    default: return '\0';
+    }
+}
+
+/// Lo que dice el resaltado sobre el byte en «column». Sin resaltado (texto plano o archivo demasiado
+/// grande) todo cuenta como código.
+bool isLiteralText(std::span<const SyntaxSpan> spans, std::string_view line, std::size_t column)
+{
+    for (const auto &span : spans) {
+        const auto start = static_cast<std::size_t>(span.start);
+        if (column < start || column >= start + static_cast<std::size_t>(span.length))
+            continue;
+        const auto style = static_cast<SyntaxStyle>(span.style);
+        // «Key» es la cadena que nombra una propiedad en JSON.
+        if (style == SyntaxStyle::Comment || style == SyntaxStyle::String || style == SyntaxStyle::Key)
+            return true;
+        // El «${» de una plantilla de JavaScript también es «Escape», pero abre código.
+        if (style == SyntaxStyle::Escape)
+            return !(column > 0 && line[column] == '{' && line[column - 1] == '$');
+    }
+    return false;
+}
+
 /// Lo que se deduce del texto: tabulaciones si dominan las líneas que empiezan con una;
 /// si no, espacios con el paso de sangría más repetido entre una línea y la anterior.
 std::optional<Indentation> deduceIndentation(const TextBuffer &buffer, Indentation current)
@@ -536,12 +571,24 @@ bool Document::insertNewline(bool autoIndent)
     for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
         const TextRange range = rangeOf(m_selections.items[i]);
         std::string text = "\n";
+        int caret = -1;
         if (autoIndent) {
             const auto &line = m_buffer.line(range.start.line);
-            const auto prefix = std::min(indentLength(line), static_cast<std::size_t>(range.start.column));
-            text.append(line, 0, prefix);
+            const auto column = static_cast<std::size_t>(range.start.column);
+            const std::string base = line.substr(0, std::min(indentLength(line), column));
+            text += base;
+            const bool hasSelection = m_selections.items[i].cursor != m_selections.items[i].anchor;
+            const char closer = hasSelection || column == 0 ? '\0' : closerFor(line[column - 1]);
+            // El resaltado solo se consulta cuando hay una apertura junto al cursor.
+            if (closer && !isLiteralText(syntaxSpans(range.start.line), line, column - 1)) {
+                text += indentUnit(m_indentation);
+                if (column < line.size() && line[column] == closer) {
+                    caret = static_cast<int>(text.size());
+                    text += "\n" + base;
+                }
+            }
         }
-        changes.push_back({range, std::move(text), i});
+        changes.push_back({range, std::move(text), i, caret});
     }
     return applyBatch(std::move(changes));
 }
@@ -557,9 +604,7 @@ bool Document::indent(bool unindent)
         const int last = range.end.line - endsAtLineStart;
         for (int line = std::max(nextLine, range.start.line); line <= last; ++line) {
             if (!unindent) {
-                const std::string unit = m_indentation.insertSpaces
-                    ? std::string(static_cast<std::size_t>(m_indentation.tabSize), ' ') : std::string("\t");
-                changes.push_back({{{line, 0}, {line, 0}}, unit, i});
+                changes.push_back({{{line, 0}, {line, 0}}, indentUnit(m_indentation), i});
                 continue;
             }
             const auto &text = m_buffer.line(line);

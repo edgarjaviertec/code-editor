@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 
 using editor::Document;
@@ -117,4 +118,88 @@ TEST(IndentationTest, ConvertChangesTheModeEvenWithoutTextChanges)
     EXPECT_FALSE(document.convertIndentation(true));
     EXPECT_TRUE(document.indentation().insertSpaces);
     EXPECT_FALSE(document.modified());
+}
+
+namespace {
+
+/// Pulsa Enter donde está «|» y devuelve el texto con «|» en la posición final del cursor.
+std::string enter(std::string text, std::string_view language = "js", Indentation indentation = {true, 4},
+                  bool autoIndent = true)
+{
+    const auto mark = text.find('|');
+    text.erase(mark, 1);
+    const auto lineStart = text.rfind('\n', mark == 0 ? 0 : mark - 1);
+    const int line = static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(mark), '\n'));
+    const int column = static_cast<int>(line == 0 ? mark : mark - lineStart - 1);
+
+    Document document(text);
+    document.setLanguage(language);
+    document.setIndentation(indentation);
+    document.setSelections({{Selection{{line, column}, {line, column}}}, 0});
+    EXPECT_TRUE(document.insertNewline(autoIndent));
+
+    const auto cursor = document.selections().items[0].cursor;
+    std::string result = content(document);
+    std::size_t at = 0;
+    for (int i = 0; i < cursor.line; ++i)
+        at = result.find('\n', at) + 1;
+    result.insert(at + static_cast<std::size_t>(cursor.column), "|");
+    return result;
+}
+
+}
+
+TEST(IndentationTest, EnterAfterAnOpenerAddsALevel)
+{
+    EXPECT_EQ(enter("    if (ok) {|"), "    if (ok) {\n        |");
+    EXPECT_EQ(enter("call(|a, b"), "call(\n    |a, b");
+    EXPECT_EQ(enter("x = [|"), "x = [\n    |");
+}
+
+TEST(IndentationTest, EnterBetweenAPairOpensTheBlock)
+{
+    EXPECT_EQ(enter("if (ok) {|}"), "if (ok) {\n    |\n}");
+    EXPECT_EQ(enter("    call(|);"), "    call(\n        |\n    );");
+    EXPECT_EQ(enter("    const items = [|];"), "    const items = [\n        |\n    ];");
+    // Un cierre que no corresponde no forma pareja.
+    EXPECT_EQ(enter("a(|]"), "a(\n    |]");
+}
+
+TEST(IndentationTest, EnterUsesTheDocumentIndentation)
+{
+    EXPECT_EQ(enter("  a {|}", "js", {true, 2}), "  a {\n    |\n  }");
+    EXPECT_EQ(enter("\ta {|}", "js", {false, 4}), "\ta {\n\t\t|\n\t}");
+}
+
+TEST(IndentationTest, EnterKeepsTheUsualBreakOutsideTheRules)
+{
+    EXPECT_EQ(enter("  a {|}", "js", {true, 4}, false), "  a {\n|}");
+    EXPECT_EQ(enter("  a { |}"), "  a { \n  |}");
+    EXPECT_EQ(enter("  a|"), "  a\n  |");
+    EXPECT_EQ(enter("|{"), "\n|{");
+
+    Document selected("  a {xx}");
+    selected.setSelections({{Selection{{0, 7}, {0, 5}}}, 0});
+    ASSERT_TRUE(selected.insertNewline(true));
+    EXPECT_EQ(content(selected), "  a {\n  }");
+}
+
+TEST(IndentationTest, EnterIgnoresOpenersInCommentsAndStrings)
+{
+    EXPECT_EQ(enter("// if {|"), "// if {\n|");
+    EXPECT_EQ(enter("/* {|} */"), "/* {\n|} */");
+    EXPECT_EQ(enter("\"a{|\": 1", "json"), "\"a{\n|\": 1");
+    EXPECT_EQ(enter("s = \"{|\""), "s = \"{\n|\"");
+    EXPECT_EQ(enter("s = '\\{|'"), "s = '\\{\n|'");
+    EXPECT_EQ(enter("# a {|", "php"), "# a {\n    |");
+    EXPECT_EQ(enter("<?php # a {|", "php"), "<?php # a {\n|");
+    // La interpolación de una plantilla es código.
+    EXPECT_EQ(enter("s = `${|}`"), "s = `${\n    |\n}`");
+    // En texto plano no hay contexto que consultar.
+    EXPECT_EQ(enter("// {|", ""), "// {\n    |");
+}
+
+TEST(IndentationTest, EnterCountsColumnsInBytes)
+{
+    EXPECT_EQ(enter("añ😀 = {|}"), "añ😀 = {\n    |\n}");
 }

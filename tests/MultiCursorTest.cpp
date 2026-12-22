@@ -264,3 +264,21 @@ TEST(MultiCursorTest, ToggleAndGraphemes)
     ASSERT_TRUE(document.undo());
     EXPECT_EQ(document.selections(), (Selections{{caret(0, end), caret(1, end)}, 0}));
 }
+
+TEST(MultiCursorTest, SmartNewlineInMixedContexts)
+{
+    Document document("a {}\n  b(\n  c");
+    document.setIndentation({true, 2});
+    const Selections before{{caret(0, 3), caret(1, 4), caret(2, 3)}, 1};
+    document.setSelections(before);
+    ASSERT_TRUE(document.insertNewline(true));
+    EXPECT_EQ(content(document), "a {\n  \n}\n  b(\n    \n  c\n  ");
+    const Selections after{{caret(1, 2), caret(4, 4), caret(6, 2)}, 1};
+    EXPECT_EQ(document.selections(), after);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(content(document), "a {}\n  b(\n  c");
+    EXPECT_EQ(document.selections(), before);
+    ASSERT_TRUE(document.redo());
+    EXPECT_EQ(document.selections(), after);
+}

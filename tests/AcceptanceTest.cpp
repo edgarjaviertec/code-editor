@@ -311,6 +311,15 @@ std::vector<Step> script()
         {"alternar el mismo cursor", [](Session &s) { return s.toggleCaret(5, 4); }},
         {"alternar fuera del texto", [](Session &s) { return s.toggleCaret(99, 99); }},
 
+        {"salto entre llaves", [](Session &s) {
+             reset(s);
+             s.setSelections({{999, 0, 999, 0}}, 0);
+             s.insert("{}");
+             s.setSelections({{6, 1, 6, 1}}, 0);
+             return s.newline(true);
+         }},
+        {"deshacer el salto entre llaves", [](Session &s) { return s.undo(); }},
+
         {"borrar palabra atrás", [](Session &s) {
              reset(s);
              s.setSelections({{4, 7, 4, 7}}, 0);
