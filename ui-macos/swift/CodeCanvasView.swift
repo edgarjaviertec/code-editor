@@ -647,6 +647,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         if (try? engine.selectNext(in: document)) == true { selectionChanged() }
     }
 
+    @objc func jumpToMatchingPair(_ sender: Any?) {
+        guard window?.firstResponder === self, !composing else { return }
+        if (try? engine.jumpToMatchingPair(in: document)) == true { selectionChanged() }
+    }
+
     private func changeTextSize(_ size: CGFloat) {
         style = TextLayout.Style(size: min(32, max(8, size)), tabSize: indentation.tabSize)
         widest = 0

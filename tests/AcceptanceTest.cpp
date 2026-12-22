@@ -705,3 +705,18 @@ TEST(AcceptanceTest, HighlightedPairThroughTheBridge)
     EXPECT_EQ(ranges[1].start.column, 4);
     ce_destroy(engine);
 }
+
+TEST(AcceptanceTest, JumpToMatchingPairThroughTheBridge)
+{
+    CEEngine *engine = ce_create();
+    CEDocument id = 0;
+    ASSERT_EQ(ce_new_document(engine, bytes("(a)"), &id), CE_OK);
+    ASSERT_EQ(ce_jump_to_matching_pair(engine, id), CE_OK);
+    CESelection caret{{9, 9}, {9, 9}};
+    std::size_t count = 0, primary = 0;
+    ASSERT_EQ(ce_selections(engine, id, &caret, 1, &count, &primary), CE_OK);
+    EXPECT_EQ(caret.cursor.column, 2);
+    ASSERT_EQ(ce_new_document(engine, bytes("a"), &id), CE_OK);
+    EXPECT_EQ(ce_jump_to_matching_pair(engine, id), CE_NO_CHANGE);
+    ce_destroy(engine);
+}

@@ -264,3 +264,36 @@ TEST(DocumentTest, HighlightedPairFollowsTheCaretAndTheText)
     ASSERT_TRUE(document.highlightedPair());
     EXPECT_EQ(document.highlightedPair()->close.start, (editor::TextPosition{1, 0}));
 }
+
+TEST(DocumentTest, JumpToMatchingPair)
+{
+    editor::Document html("<div>\n  f(a)(b)\n</div>");
+    ASSERT_TRUE(html.setLanguage("html"));
+    const auto jumpFrom = [&](int line, int column) {
+        html.setSelections({{{{line, column}, {line, column}}}, 0});
+        html.jumpToMatchingPair();
+        return html.selections().items[0].cursor;
+    };
+    using P = editor::TextPosition;
+    EXPECT_EQ(jumpFrom(0, 2), (P{2, 3})) << "mismo punto del nombre";
+    EXPECT_EQ(jumpFrom(2, 3), (P{0, 2}));
+    EXPECT_EQ(jumpFrom(1, 3), (P{1, 5})) << "antes del paréntesis";
+    EXPECT_EQ(jumpFrom(1, 5), (P{1, 3}));
+    EXPECT_EQ(jumpFrom(1, 4), (P{1, 5})) << "detrás de «(» empieza «a»: detrás de «)» abriría otra pareja";
+    EXPECT_EQ(jumpFrom(1, 5), (P{1, 3}));
+    EXPECT_EQ(jumpFrom(1, 0), (P{1, 0})) << "sin pareja no se mueve";
+
+    // Cada cursor por su cuenta; la selección activa no cambia.
+    editor::Document code("{}\n[]\nx\n()");
+    code.setSelections({{{{0, 0}, {0, 0}}, {{1, 1}, {1, 0}}, {{2, 0}, {2, 0}}, {{3, 0}, {3, 0}}}, 3});
+    ASSERT_TRUE(code.jumpToMatchingPair());
+    const auto &items = code.selections().items;
+    ASSERT_EQ(items.size(), 4u);
+    EXPECT_EQ(items[0].cursor, (P{0, 1}));
+    EXPECT_EQ(items[1].cursor, (P{1, 1}));
+    EXPECT_EQ(items[1].anchor, (P{1, 0}));
+    EXPECT_EQ(items[2].cursor, (P{2, 0}));
+    EXPECT_EQ(items[3].cursor, (P{3, 1}));
+    EXPECT_EQ(code.selections().primary, 3u);
+    EXPECT_EQ(code.revision(), 0u);
+}

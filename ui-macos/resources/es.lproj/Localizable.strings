@@ -25,6 +25,7 @@
 "That line does not exist" = "Esa línea no existe";
 "Type line or line:column" = "Escribe línea o línea:columna";
 "Line:column" = "Línea:columna";
+"Jump to Matching Bracket" = "Ir al delimitador correspondiente";
 "Select Next Occurrence" = "Seleccionar siguiente coincidencia";
 "Expand Abbreviation" = "Expandir abreviatura";
 "View" = "Visualización";

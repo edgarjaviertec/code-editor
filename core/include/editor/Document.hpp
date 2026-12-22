@@ -67,6 +67,9 @@ public:
     std::optional<MatchingPair> matchingPair(TextPosition caret) const;
     /// La del cursor principal sin selección, para pintarla: se calcula una vez por texto y posición.
     std::optional<MatchingPair> highlightedPair() const;
+    /// Lleva cada cursor sin selección al otro extremo de su pareja, en el mismo punto relativo si desde ahí
+    /// se puede volver. Los cursores sin pareja y las selecciones no cambian. false si ninguno se movió.
+    bool jumpToMatchingPair();
     /// La columna de «position» como la cuenta la barra de estado, desde uno.
     int visualColumn(TextPosition position) const;
     /// Ajusta y normaliza las posiciones. Ignora una lista vacía o un principal fuera de ella.

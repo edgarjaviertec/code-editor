@@ -203,6 +203,37 @@ std::optional<MatchingPair> Document::matchingPair(TextPosition caret) const
     return std::nullopt;
 }
 
+bool Document::jumpToMatchingPair()
+{
+    Selections next = m_selections;
+    bool moved = false;
+    for (Selection &item : next.items) {
+        if (item.cursor != item.anchor)
+            continue;
+        const TextPosition caret = item.cursor;
+        const auto pair = matchingPair(caret);
+        if (!pair)
+            continue;
+        const auto touches = [&](const TextRange &end) {
+            return end.start.line == caret.line && caret.column >= end.start.column && caret.column <= end.end.column;
+        };
+        // Entre «(» y «)» el cursor toca los dos: cuenta el de la derecha, como al buscar la pareja.
+        const bool onClose = pair->close.start == caret || !touches(pair->open);
+        const TextRange &from = onClose ? pair->close : pair->open;
+        const TextRange &to = onClose ? pair->open : pair->close;
+        TextPosition target{to.start.line, to.start.column + caret.column - from.start.column};
+        // Detrás de un delimitador puede empezar otro, y la segunda pulsación iría a ese.
+        const auto back = matchingPair(target);
+        if (!back || back->open.start != pair->open.start)
+            target = to.start;
+        item = {target, target};
+        moved = true;
+    }
+    if (moved)
+        setSelections(std::move(next));
+    return moved;
+}
+
 std::optional<MatchingPair> Document::highlightedPair() const
 {
     const Selection &primary = m_selections.items[m_selections.primary];

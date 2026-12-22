@@ -253,6 +253,9 @@ msgstr "Escribe línea o línea:columna"
 msgid "Line:column"
 msgstr "Línea:columna"
 
+msgid "Jump to Matching Bracket"
+msgstr "Ir al delimitador correspondiente"
+
 msgid "Select Next Occurrence"
 msgstr "Seleccionar siguiente coincidencia"
 

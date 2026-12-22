@@ -643,6 +643,10 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             if (m_preedit.empty() && current->selectNextOccurrence())
                 selectionChanged();
             return true;
+        case ui::key::letter('m'):
+            if (m_preedit.empty() && current->jumpToMatchingPair())
+                selectionChanged();
+            return true;
         case ui::key::letter('v'):
             paste();
             return true;

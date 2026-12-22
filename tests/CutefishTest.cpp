@@ -1102,3 +1102,21 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     EXPECT_NE(window.currentDocument(), first);
     EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{200, 0}));
 }
+
+TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    document.insertText("{\n}");
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->textEdited();
+    driver->typeKey('m', ui::ControlModifier);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{1, 0}));
+    driver->typeKey('m', ui::ControlModifier);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 0}));
+}

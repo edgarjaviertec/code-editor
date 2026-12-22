@@ -67,6 +67,8 @@ int ce_erase_to_all(CEEngine *engine, CEDocument id, const CEPosition *positions
 int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position);
 int ce_select_next(CEEngine *engine, CEDocument id);
 int ce_keep_primary(CEEngine *engine, CEDocument id);
+/* Lleva cada cursor sin selección al otro extremo de su pareja; CE_NO_CHANGE si ninguno la tiene. */
+int ce_jump_to_matching_pair(CEEngine *engine, CEDocument id);
 /* Lee «línea» o «línea:columna», con o sin «:» delante, para «Ir a línea», sin mover el cursor. «position» solo vale con CE_LINE_OK;
    es frontera de carácter, no de grafema. */
 enum { CE_LINE_INCOMPLETE = 0, CE_LINE_OK = 1, CE_LINE_BAD_FORMAT = 2, CE_LINE_NO_SUCH_LINE = 3 };

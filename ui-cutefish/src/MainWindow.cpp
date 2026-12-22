@@ -463,6 +463,7 @@ void MainWindow::buildMenu()
     add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
     add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
+    edit(editing, tr("Jump to Matching Bracket"), 'm', control);
     edit(editing, tr("Select Next Occurrence"), 'd', control);
     add(editing, tr("Expand Abbreviation"), [this] {
         m_canvas->setFocus();

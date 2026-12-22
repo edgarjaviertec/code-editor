@@ -403,6 +403,10 @@ final class Engine {
         return ranges.map { TextSelection(anchor: TextPosition($0.start), cursor: TextPosition($0.end)) }
     }
 
+    func jumpToMatchingPair(in document: UInt64) throws -> Bool {
+        try changed(ce_jump_to_matching_pair(handle, document))
+    }
+
     func newline(in document: UInt64) throws -> Bool {
         try changed(ce_newline(handle, document, 1))
     }

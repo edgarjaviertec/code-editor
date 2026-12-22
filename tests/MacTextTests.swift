@@ -214,6 +214,14 @@ struct MacTextTests {
               "salta al inicio del grafema")
         clear()
 
+        type("{\n}")
+        command("moveToBeginningOfDocument:")
+        view.jumpToMatchingPair(nil)
+        check(try engine.selections(of: id).items == [TextSelection(TextPosition(line: 1, column: 0))], "salta al cierre")
+        view.jumpToMatchingPair(nil)
+        check(try engine.selections(of: id).items == [TextSelection(TextPosition(line: 0, column: 0))], "y vuelve")
+        clear()
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"
