@@ -155,8 +155,20 @@ struct MacTextTests {
         check(first !== project.fileIndexer(), "otra raíz invalida el índice")
     }
 
+    static func translations() {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../ui-macos/resources").standardizedFileURL
+        func keys(_ language: String) -> Set<String> {
+            let file = resources.appendingPathComponent("\(language).lproj/Localizable.strings")
+            return Set((NSDictionary(contentsOf: file) as? [String: String] ?? [:]).keys)
+        }
+        let english = keys("en"), spanish = keys("es")
+        check(!english.isEmpty && english == spanish, "sin traducir: \(english.symmetricDifference(spanish))")
+    }
+
     static func main() throws {
         _ = NSApplication.shared
+        translations()
         try projectSidebar()
         try filePalette()
         let engine = try Engine()

@@ -132,6 +132,10 @@
 "Western European (ISO-8859-1)" = "Europa occidental (ISO-8859-1)";
 "Western European (ISO-8859-15)" = "Europa occidental (ISO-8859-15)";
 "Western European (Mac Roman)" = "Europa occidental (Mac Roman)";
+"Surround With…" = "Envolver con…";
+"Tag" = "Etiqueta";
+"Emmet" = "Emmet";
+"Abbreviation" = "Abreviatura";
 "Word Wrap" = "Ajuste de línea";
 "Fold" = "Plegar";
 "Unfold" = "Desplegar";
