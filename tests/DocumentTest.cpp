@@ -1,4 +1,5 @@
 #include "editor/Document.hpp"
+#include "editor/RowMap.hpp"
 #include "editor/EditorEngine.hpp"
 
 #include <gtest/gtest.h>
@@ -514,4 +515,54 @@ TEST(DocumentTest, TagWrapShowsTheNameOnBothEnds)
     document.cancelTagWrap();
     ASSERT_TRUE(document.redo()) << "cancelar no pierde lo que se podía rehacer";
     EXPECT_EQ(contents(document), "<em>TEXTO</em>");
+}
+
+TEST(RowMapTest, WrapsAfterSpacesAndCutsLongWords)
+{
+    // Cada byte mide uno y caben ocho.
+    const auto rows = [](std::string_view line) {
+        return editor::wrapColumns(line, [&](int from) { return from + 8; });
+    };
+    using V = std::vector<int>;
+    EXPECT_EQ(rows(""), V{0});
+    EXPECT_EQ(rows("corto"), V{0});
+    EXPECT_EQ(rows("uno dos tres"), (V{0, 8}));
+    EXPECT_EQ(rows("uno cuatrocientos"), (V{0, 4, 12})) << "sin espacio, corta la palabra";
+    EXPECT_EQ(rows("ocho1234     fin"), (V{0, 13})) << "los espacios que no caben se quedan arriba";
+    EXPECT_EQ(rows("ocho1234     "), V{0});
+    EXPECT_EQ(editor::wrapColumns("ññ", [](int from) { return from; }), (V{0, 2})) << "avanza por caracteres";
+}
+
+TEST(RowMapTest, ConvertsBetweenLinesAndRows)
+{
+    editor::Document document("a\nb\nc\nd\ne");
+    editor::RowMap map;
+    map.sync(document);
+    EXPECT_EQ(map.rowCount(), 5);
+    map.setRows(1, 3);
+    map.setRows(3, 2);
+    EXPECT_EQ(map.rowCount(), 8);
+    EXPECT_EQ(map.firstRow(2), 4);
+    EXPECT_EQ(map.rowAt(3).line, 1);
+    EXPECT_EQ(map.rowAt(3).index, 2);
+    EXPECT_EQ(map.rowAt(4).line, 2);
+    EXPECT_EQ(map.rowAt(99).line, 4);
+    EXPECT_EQ(map.rowAt(-1).line, 0);
+
+    // Una línea nueva arriba: las medidas de abajo se desplazan con su línea.
+    document.setSelections({{{{0, 1}, {0, 1}}}, 0});
+    document.insertText("\nx");
+    map.sync(document);
+    EXPECT_EQ(map.lineCount(), 6);
+    EXPECT_FALSE(map.measured(0));
+    EXPECT_EQ(map.rows(2), 3);
+    EXPECT_EQ(map.rows(4), 2);
+    EXPECT_EQ(map.rowCount(), 9);
+    document.undo();
+    map.sync(document);
+    EXPECT_EQ(map.firstRow(2), 4);
+
+    document.reload("otro\ntexto", {});
+    map.sync(document);
+    EXPECT_EQ(map.rowCount(), 2) << "al recargar se mide de nuevo";
 }

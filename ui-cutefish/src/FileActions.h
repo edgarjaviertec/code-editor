@@ -28,6 +28,7 @@ public:
 
     editor::EditorEngine &engine() { return m_engine; }
     ScrollPositions &scrollPositions() { return m_scrollPositions; }
+    WrapStates &wrapStates() { return m_wrapStates; }
 
     /// Una ventana con una pestaña vacía.
     MainWindow &newWindow();
@@ -65,4 +66,5 @@ private:
     std::uint64_t m_lastJob = 0;
     std::set<editor::DocumentId> m_saving;
     ScrollPositions m_scrollPositions;
+    WrapStates m_wrapStates;
 };

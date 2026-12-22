@@ -311,7 +311,10 @@ void Document::reload(std::string_view utf8, FileInfo file)
 {
     const std::string language(m_syntax.language());
     const std::uint64_t revision = m_revision + 1;
+    const std::uint64_t changes = m_lineChangeCount + 1;
     *this = Document(utf8);
+    // El texto es otro entero: no quedan cambios que seguir.
+    m_lineChangeCount = changes;
     m_revision = revision;
     m_syntax.setLanguage(language);
     m_savedBom = file.bom;
@@ -822,6 +825,14 @@ bool Document::convertIndentation(bool toSpaces)
     return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
 }
 
+std::optional<std::vector<LineChange>> Document::lineChangesSince(std::uint64_t count) const
+{
+    if (count > m_lineChangeCount || m_lineChangeCount - count > m_lineChanges.size())
+        return std::nullopt;
+    return std::vector<LineChange>(m_lineChanges.end() - static_cast<std::ptrdiff_t>(m_lineChangeCount - count),
+                                   m_lineChanges.end());
+}
+
 bool Document::canWrap() const
 {
     const auto language = m_syntax.language();
@@ -1090,6 +1101,11 @@ void Document::apply(const EditStep &step, bool reverse)
     const auto oldEnd = TextBuffer::endOf(step.at, remove);
     m_buffer.remove({step.at, oldEnd});
     const auto newEnd = m_buffer.insert(step.at, insert);
+    constexpr std::size_t keptChanges = 512;
+    if (m_lineChanges.size() == keptChanges)
+        m_lineChanges.erase(m_lineChanges.begin());
+    m_lineChanges.push_back({step.at.line, oldEnd.line - step.at.line + 1, newEnd.line - step.at.line + 1});
+    ++m_lineChangeCount;
     if (m_buffer.byteSize() > Syntax::maxBytes) {
         m_syntax.clear();
     } else {

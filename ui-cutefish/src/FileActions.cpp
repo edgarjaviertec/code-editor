@@ -161,8 +161,10 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
                 host = &newEmptyWindow();
             m_engine.tabs().attach(host->id(), id);
             // Pudo dejar de estar vacía mientras se leía.
-            if (blank != 0 && isBlank(blank) && windowOf(blank) == host)
+            if (blank != 0 && isBlank(blank) && windowOf(blank) == host) {
+                m_wrapStates.erase(blank);
                 m_engine.close(blank, true);
+            }
             host->sync();
             host->selectDocument(id);
             host->show();
@@ -289,6 +291,7 @@ void FileActions::confirmAll(std::vector<editor::DocumentId> pending, Done done)
 void FileActions::discard(editor::DocumentId id)
 {
     MainWindow *host = windowOf(id);
+    m_wrapStates.erase(id);
     if (!m_engine.close(id, true) || !host)
         return;
     host->sync();
@@ -310,8 +313,10 @@ void FileActions::closeWindow(editor::WindowId id)
     confirmAll(m_engine.tabs().tabs(id), [this, id](bool proceed) {
         if (!proceed)
             return;
-        for (const editor::DocumentId document : m_engine.tabs().tabs(id))
+        for (const editor::DocumentId document : m_engine.tabs().tabs(id)) {
+            m_wrapStates.erase(document);
             m_engine.close(document, true);
+        }
         removeWindow(id);
     });
 }

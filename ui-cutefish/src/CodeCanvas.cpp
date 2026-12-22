@@ -62,10 +62,11 @@ ui::TextLayoutMode modeOf(const ui::View &view)
 
 }
 
-CodeCanvas::CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions)
+CodeCanvas::CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions,
+                       WrapStates &wraps)
     : m_engine(engine)
     , m_scroll(scroll)
-    , m_positions(positions)
+    , m_positions(positions), m_wraps(wraps)
 {
     setName("editor:canvas");
     setCursorShape(ui::CursorShape::Text);
@@ -148,21 +149,113 @@ editor::TextPosition CodeCanvas::caret() const
     return {start.line, start.column + std::max(0, m_preeditCursor)};
 }
 
+void CodeCanvas::setWraps(bool wraps)
+{
+    if (wraps == this->wraps() || !document())
+        return;
+    if (wraps)
+        m_wraps[m_id];
+    else
+        m_wraps.erase(m_id);
+    m_widest = 0;
+    requestLayout();
+    selectionChanged();
+}
+
+double CodeCanvas::wrapWidth() const
+{
+    return std::max(1.0, m_scroll.geometry().width - textLeft() - insetX);
+}
+
+editor::RowMap *CodeCanvas::rows() const
+{
+    const auto found = m_wraps.find(m_id);
+    const auto *current = document();
+    if (found == m_wraps.end() || !current)
+        return nullptr;
+    WrapState &state = found->second;
+    state.rows.sync(*current);
+    const double width = wrapWidth();
+    if (width != state.width || m_zoom != state.zoom || tabSize() != state.tabSize) {
+        state.width = width;
+        state.zoom = m_zoom;
+        state.tabSize = tabSize();
+        state.rows.reset(lineCount());
+    }
+    return &state.rows;
+}
+
+std::vector<int> CodeCanvas::breaks(int index, const CodeLayout &layout) const
+{
+    editor::RowMap *map = rows();
+    if (!map)
+        return {0};
+    const std::string text = displayLine(index);
+    const double width = wrapWidth();
+    const ui::EditableText graphemes = segments(text);
+    std::vector<int> starts = editor::wrapColumns(text, [&](int from) {
+        const double limit = layout.cursorToX(from) + width;
+        std::size_t column = layout.xToCursor(limit);
+        // La columna más cercana puede caer pasado el borde.
+        if (layout.cursorToX(column) > limit)
+            column = graphemes.previousGrapheme(column);
+        return static_cast<int>(column);
+    });
+    if (index < map->lineCount())
+        map->setRows(index, static_cast<int>(starts.size()));
+    return starts;
+}
+
+int CodeCanvas::firstRow(int index) const
+{
+    const editor::RowMap *map = rows();
+    return map ? map->firstRow(index) : index;
+}
+
+int CodeCanvas::rowCount() const
+{
+    const editor::RowMap *map = rows();
+    return map ? map->rowCount() : displayLineCount();
+}
+
+std::pair<int, double> CodeCanvas::place(editor::TextPosition position) const
+{
+    const auto layout = lineLayout(position.line, modeOf(*this));
+    const std::vector<int> starts = breaks(position.line, layout);
+    const auto index = std::upper_bound(starts.begin(), starts.end(), position.column) - starts.begin() - 1;
+    return {firstRow(position.line) + static_cast<int>(index),
+            layout.cursorToX(position.column) - layout.cursorToX(starts[static_cast<std::size_t>(index)])};
+}
+
+editor::TextPosition CodeCanvas::positionInRow(int row, double x) const
+{
+    const editor::RowMap *map = rows();
+    const editor::RowMap::Row found = map ? map->rowAt(row)
+                                          : editor::RowMap::Row{std::clamp(row, 0, displayLineCount() - 1), 0};
+    const auto layout = lineLayout(found.line, modeOf(*this));
+    const std::vector<int> starts = breaks(found.line, layout);
+    const int index = std::min(found.index, static_cast<int>(starts.size()) - 1);
+    const int start = starts[static_cast<std::size_t>(index)];
+    int column = std::max(start, static_cast<int>(layout.xToCursor(x + layout.cursorToX(start))));
+    // El final de una fila que sigue es el principio de la siguiente.
+    if (index + 1 < static_cast<int>(starts.size())) {
+        const auto next = static_cast<std::size_t>(starts[static_cast<std::size_t>(index) + 1]);
+        column = std::min(column, static_cast<int>(segments(displayLine(found.line)).previousGrapheme(next)));
+    }
+    return {found.line, column};
+}
+
 ui::RectF CodeCanvas::caretRect(editor::TextPosition position) const
 {
-    const ui::TextLayoutMode scale = modeOf(*this);
-    const double height = CodeLayout::lineHeight(scale, m_zoom);
-    const auto layout = lineLayout(position.line, scale);
-    return {textLeft() + layout.cursorToX(position.column), insetY + position.line * height, 1.5, height};
+    const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
+    const auto [row, x] = place(position);
+    return {textLeft() + x, insetY + row * height, 1.5, height};
 }
 
 editor::TextPosition CodeCanvas::positionAt(ui::PointF point)
 {
-    const ui::TextLayoutMode scale = modeOf(*this);
-    const int row = static_cast<int>(std::floor((point.y - insetY) / CodeLayout::lineHeight(scale, m_zoom)));
-    const int index = std::clamp(row, 0, displayLineCount() - 1);
-    const auto layout = lineLayout(index, scale);
-    return {index, static_cast<int>(layout.xToCursor(point.x - textLeft()))};
+    const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
+    return positionInRow(static_cast<int>(std::floor((point.y - insetY) / height)), point.x - textLeft());
 }
 
 int CodeCanvas::tabSize() const
@@ -196,8 +289,9 @@ void CodeCanvas::gutterChanged()
 
 ui::SizeF CodeCanvas::sizeHint() const
 {
-    return {m_widest + textLeft() + insetX,
-            insetY + displayLineCount() * CodeLayout::lineHeight(modeOf(*this), m_zoom) + bottomInset};
+    // Con ajuste no hay desplazamiento horizontal.
+    return {wraps() ? 0 : m_widest + textLeft() + insetX,
+            insetY + rowCount() * CodeLayout::lineHeight(modeOf(*this), m_zoom) + bottomInset};
 }
 
 void CodeCanvas::post(std::function<void()> task)
@@ -344,9 +438,18 @@ void CodeCanvas::paint(ui::Painter &painter)
         post([this] { requestLayout(); });
     }
     const double top = m_scroll.scrollPosition().y;
-    const int first = std::max(0, static_cast<int>((top - insetY) / height));
-    const int last = std::min(displayLineCount(),
-                              static_cast<int>((top + m_scroll.geometry().height - insetY) / height) + 2);
+    int first = std::max(0, static_cast<int>((top - insetY) / height));
+    int last = std::min(displayLineCount(), static_cast<int>((top + m_scroll.geometry().height - insetY) / height) + 2);
+    if (editor::RowMap *map = rows()) {
+        const int bottom = static_cast<int>((top + m_scroll.geometry().height - insetY) / height) + 1;
+        const int before = map->rowCount();
+        first = map->rowAt(first).line;
+        // Se miden las líneas que se ven, de arriba abajo, hasta llenar la zona.
+        for (last = first; last < displayLineCount() && map->firstRow(last) <= bottom; ++last)
+            breaks(last, lineLayout(last, scale));
+        if (map->rowCount() != before)
+            post([this] { requestLayout(); });
+    }
     const editor::Selection s = selection();
     const editor::TextPosition start = startOf(s);
     const editor::TextPosition end = endOf(s);
@@ -385,7 +488,7 @@ void CodeCanvas::paint(ui::Painter &painter)
         auto layout = lineLayout(i, scale);
         // Con una escala fraccionaria, el origen de cada fila cae en un píxel físico
         // (redondeo con holgura, como text-editor) o el texto se corre un píxel en filas sueltas.
-        const double y = std::floor((insetY + i * height) * scale.scale + 0.5 + 1e-4) / scale.scale;
+        const double y = std::floor((insetY + firstRow(i) * height) * scale.scale + 0.5 + 1e-4) / scale.scale;
         while (current < state.items.size() && endOf(displayed(current)).line < i)
             ++current;
         auto after = current;
@@ -476,18 +579,14 @@ void CodeCanvas::moveTo(editor::TextPosition position, bool extend, bool keepX)
 
 void CodeCanvas::moveVertically(int lines, bool extend)
 {
-    const ui::TextLayoutMode scale = modeOf(*this);
-    const editor::TextPosition cursor = selection().cursor;
-    const auto layoutForMove = [&](int index) {
-        return m_preedit.empty() ? lineLayout(index, scale) : CodeLayout(line(index), scale, m_zoom, {}, {}, tabSize());
-    };
-    const double x = m_desiredX >= 0 ? m_desiredX : layoutForMove(cursor.line).cursorToX(cursor.column);
-    const int index = cursor.line + lines;
+    const auto [from, at] = place(selection().cursor);
+    const double x = m_desiredX >= 0 ? m_desiredX : at;
+    const int row = from + lines;
     editor::TextPosition target{0, 0};
-    if (index >= lineCount())
+    if (row >= rowCount())
         target = {lineCount() - 1, static_cast<int>(line(lineCount() - 1).size())};
-    else if (index >= 0)
-        target = {index, static_cast<int>(layoutForMove(index).xToCursor(x))};
+    else if (row >= 0)
+        target = positionInRow(row, x);
     moveTo(target, extend, true);
     m_desiredX = x;
 }

@@ -246,6 +246,36 @@ struct MacTextTests {
         clear()
         _ = try engine.setLanguage("", in: id)
 
+        type(String(repeating: "palabra ", count: 60) + "\nfin")
+        command("moveToBeginningOfDocument:")
+        let flat = view.frame.height
+        view.wraps = true
+        command("moveDown:")
+        var at = try engine.selections(of: id).items[0].cursor
+        check(at.line == 0 && at.column > 0 && at.column % 8 == 0, "abajo baja una fila, no una línea")
+        command("moveUp:")
+        at = try engine.selections(of: id).items[0].cursor
+        check(at == TextPosition(line: 0, column: 0), "y vuelve")
+        command("moveToEndOfDocument:")
+        command("moveUp:")
+        at = try engine.selections(of: id).items[0].cursor
+        check(at.line == 0 && at.column > 400, "desde la línea siguiente sube a su última fila")
+        check(view.frame.height >= flat, "las filas cuentan en el alto")
+        command("moveToBeginningOfDocument:")
+        command("moveDown:")
+        let normal = try engine.selections(of: id).items[0].cursor.column
+        for _ in 0..<4 { view.zoomIn(nil) }
+        command("moveToBeginningOfDocument:")
+        command("moveDown:")
+        check(try engine.selections(of: id).items[0].cursor.column < normal, "con más zoom caben menos por fila")
+        for _ in 0..<4 { view.zoomOut(nil) }
+        view.wraps = false
+        command("moveToBeginningOfDocument:")
+        command("moveDown:")
+        at = try engine.selections(of: id).items[0].cursor
+        check(at.line == 1, "sin ajuste, abajo es la línea siguiente")
+        clear()
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

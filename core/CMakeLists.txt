@@ -7,6 +7,7 @@ add_library(editor_core STATIC
     src/FileIO.cpp
     src/MatchingPair.cpp
     src/RegExp.cpp
+    src/RowMap.cpp
     src/Searcher.cpp
     src/Syntax.cpp
     src/TabModel.cpp

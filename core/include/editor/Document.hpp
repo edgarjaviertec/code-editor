@@ -51,6 +51,13 @@ struct MatchingPair {
 /// Por qué no se puede envolver. «Unavailable»: no hay una sola selección en HTML.
 enum class WrapStatus { Ok, Invalid, Unavailable };
 
+/// Desde «first», «removed» líneas dieron paso a «added».
+struct LineChange {
+    int first;
+    int removed;
+    int added;
+};
+
 /// Texto, selecciones e historial de un documento.
 class Document {
 public:
@@ -186,6 +193,10 @@ public:
     void markClean(std::uint64_t checkpoint) { m_undo.setClean(checkpoint); }
     /// Sube una vez por cada orden que cambia el texto.
     std::uint64_t revision() const { return m_revision; }
+    /// Cuántos cambios de líneas ha habido, para pedir luego los posteriores.
+    std::uint64_t lineChangeCount() const { return m_lineChangeCount; }
+    /// Los cambios desde que había «count», en orden; nada si ya no se guardan todos.
+    std::optional<std::vector<LineChange>> lineChangesSince(std::uint64_t count) const;
 
 private:
     TextRange searchScope(std::optional<TextRange> scope) const;
@@ -196,6 +207,9 @@ private:
     Selections m_selections{{Selection{{0, 0}, {0, 0}}}, 0};
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
+    /// Solo los últimos: quien se quede atrás lo mide todo otra vez.
+    std::vector<LineChange> m_lineChanges;
+    std::uint64_t m_lineChangeCount = 0;
     FileInfo m_file;
     bool m_savedBom = false;
     LineEnding m_savedLineEnding = LineEnding::Lf;

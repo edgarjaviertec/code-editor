@@ -3,6 +3,7 @@
 #include "base/timer.h"
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
+#include "editor/RowMap.hpp"
 #include "editor/UndoStack.hpp"
 #include "ui/view.h"
 
@@ -10,6 +11,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace cutefish::ui {
 class ScrollView;
@@ -23,15 +26,28 @@ class SurroundField;
 /// Dónde estaba el desplazamiento de cada documento, aunque cambie de ventana.
 using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
 
+/// El ajuste de línea de un documento y las medidas con que se calcularon sus filas.
+struct WrapState {
+    editor::RowMap rows;
+    double width = 0;
+    double zoom = 0;
+    int tabSize = 0;
+};
+/// Los documentos con ajuste activo; se quitan al cerrarlos.
+using WrapStates = std::map<editor::DocumentId, WrapState>;
+
 /// El texto de un documento, dentro de un ScrollView. Solo pide al motor las
 /// líneas que dibuja.
 class CodeCanvas : public ui::View {
 public:
-    CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions);
+    CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions,
+               WrapStates &wraps);
 
     ~CodeCanvas() override;
 
     void setDocument(editor::DocumentId id);
+    bool wraps() const { return m_wraps.count(m_id) != 0; }
+    void setWraps(bool wraps);
     void selectionChanged();
     /// Tras un cambio del texto hecho desde fuera del lienzo, como el reemplazo de la barra de búsqueda.
     void textEdited() { changed(); }
@@ -119,6 +135,16 @@ private:
     editor::TextPosition caret() const;
     ui::RectF caretRect(editor::TextPosition position) const;
 
+    /// El mapa del documento al día con el texto y las medidas, o nada sin ajuste.
+    editor::RowMap *rows() const;
+    double wrapWidth() const;
+    /// Las columnas donde empieza cada fila de la línea; anota cuántas son.
+    std::vector<int> breaks(int index, const CodeLayout &layout) const;
+    int firstRow(int index) const;
+    int rowCount() const;
+    /// La fila de la posición y su x desde donde empieza el texto.
+    std::pair<int, double> place(editor::TextPosition position) const;
+    editor::TextPosition positionInRow(int row, double x) const;
     void select(editor::Selection next, bool keepX = false);
     void moveTo(editor::TextPosition position, bool extend, bool keepX = false);
     void moveVertically(int lines, bool extend);
@@ -139,6 +165,7 @@ private:
     editor::EditorEngine &m_engine;
     ui::ScrollView &m_scroll;
     ScrollPositions &m_positions;
+    WrapStates &m_wraps;
     editor::DocumentId m_id = 0;
     /// El nombre y atributos que se están escribiendo para envolver con una etiqueta.
     std::optional<std::string> m_tagName;

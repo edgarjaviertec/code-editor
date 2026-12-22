@@ -303,7 +303,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     auto *scroll = editing->addChild<ui::ScrollView>();
     scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
     scroll->setScrollDirections(true, true);
-    m_canvas = scroll->setContent<CodeCanvas>(m_files.engine(), *scroll, m_files.scrollPositions());
+    m_canvas = scroll->setContent<CodeCanvas>(m_files.engine(), *scroll, m_files.scrollPositions(),
+                                              m_files.wrapStates());
     m_canvas->setLayoutHints({.fillWidth = true, .fillHeight = true});
     // Marca la pestaña como modificada y pone al día el título.
     m_canvas->onChange = [this] { sync(); };

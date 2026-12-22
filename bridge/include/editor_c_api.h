@@ -68,6 +68,22 @@ int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position);
 int ce_select_next(CEEngine *engine, CEDocument id);
 int ce_keep_primary(CEEngine *engine, CEDocument id);
 /* Lleva cada cursor sin selección al otro extremo de su pareja; CE_NO_CHANGE si ninguno la tiene. */
+/* Filas visibles con el ajuste de línea. CERows es de la vista, no del motor. */
+typedef struct CERows CERows;
+CERows *ce_rows_create(void);
+void ce_rows_destroy(CERows *rows);
+void ce_rows_reset(CERows *rows);
+int ce_rows_sync(CERows *rows, const CEEngine *engine, CEDocument id);
+int ce_rows_count(const CERows *rows);
+int ce_rows_measured(const CERows *rows, int line);
+void ce_rows_set(CERows *rows, int line, int count);
+int ce_rows_first(const CERows *rows, int line);
+void ce_rows_at(const CERows *rows, int row, int *line, int *index);
+/* Columnas donde empieza cada fila: «fit» dice hasta dónde cabe la que empieza en «from». Escribe como mucho
+   «capacity» y devuelve cuántas hay. */
+typedef int (*CEFit)(void *context, int from);
+int ce_wrap_columns(CEBytes line, CEFit fit, void *context, int *columns, int capacity);
+
 /* Envolver la selección en HTML. CE_WRAP_UNAVAILABLE: no hay una sola selección en HTML. */
 enum CEWrapStatus { CE_WRAP_OK, CE_WRAP_INVALID, CE_WRAP_UNAVAILABLE };
 int ce_can_wrap(const CEEngine *engine, CEDocument id, int *can);

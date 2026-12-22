@@ -1,4 +1,5 @@
 #include "editor_c_api.h"
+#include "editor/RowMap.hpp"
 
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
@@ -1367,4 +1368,85 @@ int ce_index_top(CEIndex *index, CEBytes query, CEHit *out, size_t capacity, siz
 void ce_index_destroy(CEIndex *index)
 {
     delete index;
+}
+
+struct CERows {
+    editor::RowMap map;
+};
+
+CERows *ce_rows_create(void)
+{
+    return new (std::nothrow) CERows;
+}
+
+void ce_rows_destroy(CERows *rows)
+{
+    delete rows;
+}
+
+void ce_rows_reset(CERows *rows)
+{
+    if (rows)
+        rows->map.reset(rows->map.lineCount());
+}
+
+int ce_rows_sync(CERows *rows, const CEEngine *engine, CEDocument id)
+{
+    if (!rows || !engine)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    try {
+        rows->map.sync(*document);
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_rows_count(const CERows *rows)
+{
+    return rows ? rows->map.rowCount() : 0;
+}
+
+int ce_rows_measured(const CERows *rows, int line)
+{
+    return rows && line >= 0 && line < rows->map.lineCount() && rows->map.measured(line);
+}
+
+void ce_rows_set(CERows *rows, int line, int count)
+{
+    if (rows && line >= 0 && line < rows->map.lineCount())
+        rows->map.setRows(line, count);
+}
+
+int ce_rows_first(const CERows *rows, int line)
+{
+    return rows ? rows->map.firstRow(line) : 0;
+}
+
+void ce_rows_at(const CERows *rows, int row, int *line, int *index)
+{
+    if (!rows || !line || !index)
+        return;
+    const auto found = rows->map.rowAt(row);
+    *line = found.line;
+    *index = found.index;
+}
+
+int ce_wrap_columns(CEBytes line, CEFit fit, void *context, int *columns, int capacity)
+{
+    if (!fit || (!line.data && line.size) || (!columns && capacity))
+        return 0;
+    try {
+        const auto starts = editor::wrapColumns(
+            std::string_view(reinterpret_cast<const char *>(line.data), line.size),
+            [&](int from) { return fit(context, from); });
+        for (std::size_t i = 0; i < starts.size() && static_cast<int>(i) < capacity; ++i)
+            columns[i] = starts[i];
+        return static_cast<int>(starts.size());
+    } catch (...) {
+        return 0;
+    }
 }

@@ -500,7 +500,8 @@ TEST_F(CutefishTest, MultiCursorCommands)
     {
         ui::ScrollView scroll;
         ScrollPositions positions;
-        CodeCanvas detached(engine, scroll, positions);
+        WrapStates wraps;
+        CodeCanvas detached(engine, scroll, positions, wraps);
         detached.setDocument(id);
         ASSERT_TRUE(detached.keyPress(paste));
     }
@@ -1147,6 +1148,43 @@ TEST_F(CutefishTest, SurroundsTheSelectionWithATagOrEmmet)
     driver->typeKey(ui::key::Return, 0);
     settle();
     EXPECT_EQ(document.buffer().line(0), "<strong>algo</strong>");
+}
+
+TEST_F(CutefishTest, WrappedRowsConvertBothWays)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    canvas->setFocus();
+    std::string text;
+    for (int i = 0; i < 60; ++i)
+        text += "palabra ";
+    document.insertText(text + "\nfin");
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->textEdited();
+    driver->layout();
+    canvas->setWraps(true);
+    driver->layout();
+    driver->typeKey(ui::key::Down, 0);
+    auto cursor = document.selections().items[0].cursor;
+    EXPECT_EQ(cursor.line, 0) << "abajo baja una fila, no una línea";
+    EXPECT_GT(cursor.column, 0);
+    EXPECT_EQ(cursor.column % 8, 0) << "parte tras un espacio";
+    driver->typeKey(ui::key::Up, 0);
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 0}));
+    // El mismo sitio, del documento a la pantalla y de vuelta.
+    for (const editor::TextPosition at : {editor::TextPosition{0, 243}, editor::TextPosition{1, 2}}) {
+        const ui::RectF where = canvas->caretRectAt(at);
+        EXPECT_EQ(canvas->positionAt({where.x + 0.1, where.y + where.height / 2}), at);
+    }
+    EXPECT_GT(canvas->caretRectAt({1, 0}).y, canvas->caretRectAt({0, 0}).y + canvas->caretRectAt({0, 0}).height);
+    canvas->setWraps(false);
+    driver->layout();
+    driver->typeKey(ui::key::Down, 0);
+    EXPECT_EQ(document.selections().items[0].cursor.line, 1);
 }
 
 TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)

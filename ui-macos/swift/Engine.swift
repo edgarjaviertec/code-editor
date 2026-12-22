@@ -408,6 +408,10 @@ final class Engine {
         return ranges.map { TextSelection(anchor: TextPosition($0.start), cursor: TextPosition($0.end)) }
     }
 
+    func sync(_ rows: OpaquePointer, document: UInt64) {
+        _ = ce_rows_sync(rows, handle, document)
+    }
+
     func canWrap(in document: UInt64) throws -> Bool {
         var can: Int32 = 0
         try check(ce_can_wrap(handle, document, &can))

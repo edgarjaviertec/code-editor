@@ -42,6 +42,20 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var desiredX: CGFloat?
     /// El ancho crece con las líneas vistas: medirlas todas obligaría a copiarlas.
     private var widest: CGFloat = 0
+    /// Con ajuste de línea, las filas de cada línea; sin él cada línea es una fila. Es de la pestaña.
+    private var rowMap: RowMap?
+    /// El ancho con que se midieron las filas.
+    private var measuredWidth: CGFloat = 0
+    var wraps: Bool {
+        get { rowMap != nil }
+        set {
+            guard newValue != wraps else { return }
+            rowMap = newValue ? RowMap() : nil
+            measuredWidth = 0
+            widest = 0
+            reload()
+        }
+    }
 
     init(engine: Engine, document: UInt64) {
         self.engine = engine
@@ -151,6 +165,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             if current.tabSize != indentation.tabSize {
                 style = TextLayout.Style(size: style.font.pointSize, tabSize: current.tabSize)
                 widest = 0
+                rowMap?.reset()
             }
             indentation = current
         }
@@ -163,10 +178,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     @objc private func updateSize() {
         let visible = enclosingScrollView?.contentSize ?? bounds.size
+        let rows = currentRows()
         let size = NSSize(
-            width: max(visible.width, widest + textLeft + CodeCanvasView.inset.x),
-            height: max(visible.height,
-                        CGFloat(displayLineCount) * style.lineHeight + CodeCanvasView.inset.y + CodeCanvasView.bottomInset))
+            width: rows == nil ? max(visible.width, widest + textLeft + CodeCanvasView.inset.x) : visible.width,
+            height: max(visible.height, CGFloat(rows?.count ?? displayLineCount) * style.lineHeight
+                        + CodeCanvasView.inset.y + CodeCanvasView.bottomInset))
         if size != frame.size { setFrameSize(size) }
     }
 
@@ -279,9 +295,64 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         return TextPosition(line: selection.start.line, column: selection.start.column + inside)
     }
 
+    // MARK: - Líneas y filas
+
+    private var wrapWidth: CGFloat {
+        max(1, (enclosingScrollView?.contentSize.width ?? bounds.width) - textLeft - CodeCanvasView.inset.x)
+    }
+
+    /// El mapa al día con el texto y el ancho.
+    private func currentRows() -> RowMap? {
+        guard let rows = rowMap else { return nil }
+        rows.sync(engine, document: document)
+        if wrapWidth != measuredWidth {
+            measuredWidth = wrapWidth
+            rows.reset()
+        }
+        return rows
+    }
+
+    /// Las columnas donde empieza cada fila de la línea; anota cuántas son.
+    private func breaks(_ line: Int, _ layout: TextLayout) -> [Int] {
+        guard let rows = currentRows() else { return [0] }
+        let width = wrapWidth
+        let columns = RowMap.columns(layout.text) { from in
+            let limit = layout.x(column: from) + width
+            let column = layout.column(x: limit)
+            // La columna más cercana puede caer pasado el borde.
+            return layout.x(column: column) > limit ? layout.column(before: column) : column
+        }
+        rows.set(line, rows: columns.count)
+        return columns
+    }
+
+    private func firstRow(_ line: Int) -> Int { currentRows()?.first(line) ?? line }
+
+    /// La fila de la posición y su x desde donde empieza el texto.
+    private func place(_ position: TextPosition) -> (row: Int, x: CGFloat) {
+        let line = layout(position.line)
+        let starts = breaks(position.line, line)
+        let index = starts.lastIndex { $0 <= position.column } ?? 0
+        return (firstRow(position.line) + index, line.x(column: position.column) - line.x(column: starts[index]))
+    }
+
+    private var rowCount: Int { currentRows()?.count ?? displayLineCount }
+
+    /// La posición más cercana a «x» en esa fila.
+    private func position(row: Int, x: CGFloat) -> TextPosition {
+        let found = currentRows()?.at(row) ?? (line: min(max(row, 0), displayLineCount - 1), index: 0)
+        let line = layout(found.line)
+        let starts = breaks(found.line, line)
+        let index = min(found.index, starts.count - 1)
+        var column = max(line.column(x: x + line.x(column: starts[index])), starts[index])
+        // El final de una fila que sigue es el principio de la siguiente.
+        if index + 1 < starts.count { column = min(column, line.column(before: starts[index + 1])) }
+        return TextPosition(line: found.line, column: column)
+    }
+
     private func point(of position: TextPosition) -> NSPoint {
-        NSPoint(x: textLeft + layout(position.line).x(column: position.column),
-                y: CodeCanvasView.inset.y + CGFloat(position.line) * style.lineHeight)
+        let at = place(position)
+        return NSPoint(x: textLeft + at.x, y: CodeCanvasView.inset.y + CGFloat(at.row) * style.lineHeight)
     }
 
     private func caretRect(_ position: TextPosition) -> NSRect {
@@ -290,9 +361,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     /// La posición del texto más cercana a un punto de la vista.
     func position(at point: NSPoint) -> TextPosition {
-        let row = Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight))
-        let line = min(max(row, 0), displayLineCount - 1)
-        return TextPosition(line: line, column: layout(line).column(x: point.x - textLeft))
+        position(row: Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight)), x: point.x - textLeft)
     }
 
     private func displayedSelection(at index: Int) -> TextSelection {
@@ -316,8 +385,18 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         dirtyRect.fill()
 
         let height = style.lineHeight
-        let first = max(0, Int((dirtyRect.minY - CodeCanvasView.inset.y) / height))
-        let last = min(displayLineCount, Int((dirtyRect.maxY - CodeCanvasView.inset.y) / height) + 2)
+        var first = max(0, Int((dirtyRect.minY - CodeCanvasView.inset.y) / height))
+        var last = min(displayLineCount, Int((dirtyRect.maxY - CodeCanvasView.inset.y) / height) + 2)
+        if let rows = currentRows() {
+            let bottom = Int((dirtyRect.maxY - CodeCanvasView.inset.y) / height) + 1
+            first = rows.at(first).line
+            // Se miden las líneas que se ven, de arriba abajo, hasta llenar la zona.
+            last = first
+            while last < displayLineCount && rows.first(last) <= bottom {
+                _ = breaks(last, layout(last))
+                last += 1
+            }
+        }
         guard first < last else { return }
         let focused = window?.isKeyWindow == true && window?.firstResponder === self
         var low = 0
@@ -332,7 +411,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         for (offset, text) in displayLines(first..<last).enumerated() {
             let index = first + offset
             let line = layout(index, text: text)
-            let top = CodeCanvasView.inset.y + CGFloat(index) * height
+            let top = CodeCanvasView.inset.y + CGFloat(firstRow(index)) * height
             let left = textLeft
             if index == previewPosition?.line {
                 NSColor.selectedTextBackgroundColor.withAlphaComponent(0.4).setFill()
@@ -505,17 +584,18 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         lineEnd(TextPosition(line: lineCount - 1, column: 0))
     }
 
-    private func moveVertically(by lines: Int, extending: Bool) {
+    private func moveVertically(by rows: Int, extending: Bool) {
         let cursor = selection.cursor
-        let x = desiredX ?? layout(cursor.line).x(column: cursor.column)
-        let line = cursor.line + lines
+        let from = place(cursor)
+        let x = desiredX ?? from.x
+        let row = from.row + rows
         let target: TextPosition
-        if line < 0 {
+        if row < 0 {
             target = documentStart
-        } else if line >= lineCount {
+        } else if row >= rowCount {
             target = documentEnd
         } else {
-            target = TextPosition(line: line, column: layout(line).column(x: x))
+            target = position(row: row, x: x)
         }
         move(to: target, extending: extending, keepingX: true)
         desiredX = x
@@ -782,6 +862,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func changeTextSize(_ size: CGFloat) {
         style = TextLayout.Style(size: min(32, max(8, size)), tabSize: indentation.tabSize)
         widest = 0
+        rowMap?.reset()
         reload()
         revealCaret()
         inputContext?.invalidateCharacterCoordinates()
