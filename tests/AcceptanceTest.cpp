@@ -687,3 +687,21 @@ TEST(AcceptanceTest, LineTargetMatches)
     for (const char *query : {":", ":2", ":2:6", ":2:99", ":0", ":9", ":2:", "x"})
         EXPECT_EQ(cpp.lineTarget(query), c.lineTarget(query)) << query;
 }
+
+TEST(AcceptanceTest, HighlightedPairThroughTheBridge)
+{
+    CEEngine *engine = ce_create();
+    CEDocument id = 0;
+    ASSERT_EQ(ce_new_document(engine, bytes("f(ñ)"), &id), CE_OK);
+    int found = -1;
+    CERange ranges[2] = {};
+    ASSERT_EQ(ce_highlighted_pair(engine, id, &found, ranges), CE_OK);
+    EXPECT_EQ(found, 0);
+    CESelection caret{{0, 1}, {0, 1}};
+    ASSERT_EQ(ce_set_selections(engine, id, &caret, 1, 0), CE_OK);
+    ASSERT_EQ(ce_highlighted_pair(engine, id, &found, ranges), CE_OK);
+    ASSERT_EQ(found, 1);
+    EXPECT_EQ(ranges[0].start.column, 1);
+    EXPECT_EQ(ranges[1].start.column, 4);
+    ce_destroy(engine);
+}

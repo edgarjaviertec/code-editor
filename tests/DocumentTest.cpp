@@ -187,3 +187,80 @@ TEST(DocumentTest, LineTarget)
     EXPECT_EQ(document.lineTarget(":4:").status, Status::NoSuchLine);
     EXPECT_EQ(document.selections(), selections) << "preguntar no mueve el cursor";
 }
+
+namespace {
+
+/// La pareja como «línea:columna línea:columna» de su apertura y su cierre, o «-».
+std::string pairAt(const editor::Document &document, int line, int column)
+{
+    const auto pair = document.matchingPair({line, column});
+    if (!pair)
+        return "-";
+    const auto text = [](editor::TextPosition p) { return std::to_string(p.line) + ':' + std::to_string(p.column); };
+    return text(pair->open.start) + ' ' + text(pair->close.start);
+}
+
+}
+
+TEST(DocumentTest, MatchingDelimiters)
+{
+    editor::Document document("f(a) {\n  if (x) {\n    [1]\n  }\n}");
+    EXPECT_EQ(pairAt(document, 0, 5), "0:5 4:0") << "la llave exterior va con la última";
+    EXPECT_EQ(pairAt(document, 4, 1), "0:5 4:0") << "también desde el cierre";
+    EXPECT_EQ(pairAt(document, 3, 2), "1:9 3:2");
+    EXPECT_EQ(pairAt(document, 2, 4), "2:4 2:6");
+    EXPECT_EQ(pairAt(document, 0, 4), "0:1 0:3") << "a la derecha no hay nada: cuenta el de la izquierda";
+    editor::Document both("()[]");
+    EXPECT_EQ(pairAt(both, 0, 2), "0:2 0:3") << "entre dos, el de la derecha";
+    editor::Document alone("{ (");
+    EXPECT_EQ(pairAt(alone, 0, 0), "-");
+    EXPECT_EQ(pairAt(alone, 0, 2), "-");
+}
+
+TEST(DocumentTest, MatchingSkipsLiteralText)
+{
+    editor::Document code("{ // }\n  \"}\" /* } */\n}");
+    ASSERT_TRUE(code.setLanguage("cpp"));
+    EXPECT_EQ(pairAt(code, 0, 0), "0:0 2:0");
+    EXPECT_EQ(pairAt(code, 0, 5), "-");
+    editor::Document script("a = `x ${b} }`; r = /[${}]/g;");
+    ASSERT_TRUE(script.setLanguage("js"));
+    EXPECT_EQ(pairAt(script, 0, 8), "0:8 0:10") << "la interpolación es código";
+    EXPECT_EQ(pairAt(script, 0, 10), "0:8 0:10");
+    EXPECT_EQ(pairAt(script, 0, 23), "-") << "dentro de una expresión regular no hay parejas";
+}
+
+TEST(DocumentTest, MatchingTagNames)
+{
+    editor::Document html("<div><div>texto</div></div>\n<DIV\n  class=\"a>b\"\n><br><div /><!-- </div> -->\n</div>\n<p>sin cierre");
+    ASSERT_TRUE(html.setLanguage("html"));
+    EXPECT_EQ(pairAt(html, 0, 1), "0:1 0:23") << "el exterior va con el último cierre";
+    EXPECT_EQ(pairAt(html, 0, 9), "0:6 0:17") << "con el cursor al final del nombre";
+    EXPECT_EQ(pairAt(html, 0, 24), "0:1 0:23");
+    EXPECT_EQ(pairAt(html, 1, 2), "1:1 4:2") << "apertura en varias líneas, mayúsculas, autocerrada y comentario";
+    EXPECT_EQ(pairAt(html, 4, 3), "1:1 4:2");
+    EXPECT_EQ(pairAt(html, 3, 3), "-") << "br es un elemento vacío";
+    EXPECT_EQ(pairAt(html, 3, 7), "-") << "autocerrada";
+    EXPECT_EQ(pairAt(html, 5, 1), "-") << "sin cierre";
+    EXPECT_EQ(pairAt(html, 2, 4), "-") << "en un atributo no se marca";
+
+    editor::Document php("<ul>\n<?php if ($a) { echo \"</ul>\"; } ?>\n<li><?= $x ?></li>\n</ul>");
+    ASSERT_TRUE(php.setLanguage("php"));
+    EXPECT_EQ(pairAt(php, 0, 1), "0:1 3:2");
+    EXPECT_EQ(pairAt(php, 1, 14), "1:14 1:30");
+    EXPECT_EQ(pairAt(php, 2, 1), "2:1 2:15");
+}
+
+TEST(DocumentTest, HighlightedPairFollowsTheCaretAndTheText)
+{
+    editor::Document document("()");
+    ASSERT_TRUE(document.highlightedPair());
+    document.setSelections({{{{0, 2}, {0, 0}}}, 0});
+    EXPECT_FALSE(document.highlightedPair()) << "con selección no se marca";
+    document.setSelections({{{{0, 1}, {0, 1}}}, 0});
+    ASSERT_TRUE(document.highlightedPair());
+    ASSERT_TRUE(document.insertText("\n"));
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    ASSERT_TRUE(document.highlightedPair());
+    EXPECT_EQ(document.highlightedPair()->close.start, (editor::TextPosition{1, 0}));
+}

@@ -393,6 +393,16 @@ final class Engine {
         return (Int(status), TextPosition(position))
     }
 
+    /// La apertura y el cierre que toca el cursor principal, o nada.
+    func highlightedPair(in document: UInt64) throws -> [TextSelection] {
+        var found: Int32 = 0
+        let zero = CEPosition(line: 0, column: 0)
+        var ranges = [CERange](repeating: CERange(start: zero, end: zero), count: 2)
+        try check(ce_highlighted_pair(handle, document, &found, &ranges))
+        guard found != 0 else { return [] }
+        return ranges.map { TextSelection(anchor: TextPosition($0.start), cursor: TextPosition($0.end)) }
+    }
+
     func newline(in document: UInt64) throws -> Bool {
         try changed(ce_newline(handle, document, 1))
     }

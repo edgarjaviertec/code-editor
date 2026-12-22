@@ -367,6 +367,8 @@ void CodeCanvas::paint(ui::Painter &painter)
             limit = middle;
     }
     bool grew = false;
+    // Con una composición las columnas del motor no son las que se ven.
+    const auto pair = m_preedit.empty() ? document()->highlightedPair() : std::nullopt;
     for (int i = first; i < last; ++i) {
         auto layout = lineLayout(i, scale);
         // Con una escala fraccionaria, el origen de cada fila cae en un píxel físico
@@ -392,6 +394,15 @@ void CodeCanvas::paint(ui::Painter &painter)
             painter.fillRect({0, y, geometry().width, height}, theme.selection.withAlpha(0.4));
         if (LineGutter::isShown())
             LineGutter::draw(painter, i + 1, left, y, scale, m_zoom, i == (m_preview ? m_preview->line : caret().line));
+        if (pair) {
+            for (const editor::TextRange &end : {pair->open, pair->close}) {
+                if (end.start.line != i)
+                    continue;
+                const double from = layout.cursorToX(end.start.column);
+                painter.fillRect({left + from, y + 1, layout.cursorToX(end.end.column) - from, height - 2},
+                                 theme.text.withAlpha(0.22));
+            }
+        }
         layout.draw(painter, {left, y});
         if (!m_preedit.empty() && i == start.line) {
             const double from = layout.cursorToX(start.column);

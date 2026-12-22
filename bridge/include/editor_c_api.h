@@ -79,6 +79,9 @@ enum {
     CE_FIND_WORD_START = 1u << 6, CE_FIND_WORD_END = 1u << 7
 };
 typedef struct { CEPosition start; CEPosition end; } CERange;
+/* La pareja que toca el cursor principal sin selección: «ranges» recibe la apertura y el cierre (en una etiqueta,
+   solo su nombre) cuando «found» queda en 1. */
+int ce_highlighted_pair(const CEEngine *engine, CEDocument id, int *found, CERange ranges[2]);
 /* Con CE_FIND_IN_SELECTION usa la selección principal al entrar. Cero coincidencias conserva las selecciones. */
 int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size_t *count);
 /* El alcance explícito se conserva al navegar; NULL usa el alcance normal de ce_find. */

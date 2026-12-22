@@ -327,6 +327,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             if displayedSelection(at: middle).end.line < first { low = middle + 1 } else { high = middle }
         }
         var grew = false
+        // Con una composición las columnas del motor no son las que se ven.
+        let pair = composing ? [] : (try? engine.highlightedPair(in: document)) ?? []
         for (offset, text) in displayLines(first..<last).enumerated() {
             let index = first + offset
             let line = layout(index, text: text)
@@ -354,6 +356,12 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     NSRect(x: left + from, y: top, width: to - from, height: height).fill()
                 }
                 scanned += 1
+            }
+            for end in pair where end.start.line == index {
+                let from = line.x(column: end.start.column)
+                let box = NSRect(x: left + from, y: top + 1, width: line.x(column: end.end.column) - from, height: height - 2)
+                NSColor.labelColor.withAlphaComponent(0.22).setFill()
+                box.fill()
             }
             line.draw(at: NSPoint(x: left, y: top + style.textInset))
             if composing && index == selection.start.line {

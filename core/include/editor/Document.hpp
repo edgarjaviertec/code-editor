@@ -41,6 +41,12 @@ struct LineTarget {
     TextPosition position{0, 0};
 };
 
+/// Los dos extremos de una pareja: cada delimitador o, en una etiqueta, solo su nombre.
+struct MatchingPair {
+    TextRange open;
+    TextRange close;
+};
+
 /// Texto, selecciones e historial de un documento.
 class Document {
 public:
@@ -56,6 +62,11 @@ public:
     /// avanza hasta su parada y una columna que caiga dentro de ella queda antes. No mueve el cursor.
     /// La posición es frontera de carácter, no de grafema: eso lo ajusta la interfaz.
     LineTarget lineTarget(std::string_view query) const;
+    /// La pareja del delimitador que toca el cursor, o de la etiqueta en cuyo nombre está. No devuelve nada
+    /// si no la tiene o si, sin resaltado, no puede saberse qué es texto y qué es código.
+    std::optional<MatchingPair> matchingPair(TextPosition caret) const;
+    /// La del cursor principal sin selección, para pintarla: se calcula una vez por texto y posición.
+    std::optional<MatchingPair> highlightedPair() const;
     /// La columna de «position» como la cuenta la barra de estado, desde uno.
     int visualColumn(TextPosition position) const;
     /// Ajusta y normaliza las posiciones. Ignora una lista vacía o un principal fuera de ella.
@@ -167,6 +178,13 @@ private:
     std::string m_savedEncoding = "UTF-8";
     Indentation m_indentation;
     mutable Syntax m_syntax;
+    struct PairCache {
+        std::uint64_t revision;
+        TextPosition caret;
+        std::string language;
+        std::optional<MatchingPair> pair;
+    };
+    mutable std::optional<PairCache> m_pairCache;
 };
 
 }

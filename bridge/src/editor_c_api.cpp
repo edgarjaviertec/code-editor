@@ -250,6 +250,29 @@ int ce_line_target(const CEEngine *engine, CEDocument id, CEBytes query, int *st
     }
 }
 
+int ce_highlighted_pair(const CEEngine *engine, CEDocument id, int *found, CERange ranges[2])
+{
+    if (!engine || !found || !ranges)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    try {
+        const auto pair = document->highlightedPair();
+        *found = pair ? 1 : 0;
+        if (pair) {
+            const auto range = [](const editor::TextRange &from) {
+                return CERange{{from.start.line, from.start.column}, {from.end.line, from.end.column}};
+            };
+            ranges[0] = range(pair->open);
+            ranges[1] = range(pair->close);
+        }
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
 int ce_indentation(const CEEngine *engine, CEDocument id, CEIndentation *out)
 {
     if (!engine || !out)
