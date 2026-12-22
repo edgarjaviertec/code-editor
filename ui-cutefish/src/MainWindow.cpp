@@ -8,6 +8,7 @@
 #include "ProjectSidebar.h"
 #include "StatusBar.h"
 #include "base/event_loop.h"
+#include "base/i18n.h"
 #include "base/url.h"
 #include "editor/Document.hpp"
 #include "editor/Syntax.hpp"
@@ -389,6 +390,7 @@ MainWindow::~MainWindow()
 /// los atienden la ventana y el editor.
 void MainWindow::buildMenu()
 {
+    using cutefish::i18n::tr;
     m_menu = std::make_unique<ui::Menu>();
     const uint32_t control = ui::ControlModifier;
     const uint32_t shift = ui::ControlModifier | ui::ShiftModifier;
@@ -420,17 +422,17 @@ void MainWindow::buildMenu()
     application->addSeparator();
     add(application, std::string("Salir de ") + EDITOR_DISPLAY_NAME, [this] { m_files.quit(); }, "q", control);
 
-    ui::Menu *file = m_menu->addSubmenu("Archivo");
-    add(file, "Nueva pestaña", [this] { m_files.newTab(*this); }, "t", control);
-    add(file, "Nueva ventana", [this] { m_files.newWindow().show(); }, "n", control);
+    ui::Menu *file = m_menu->addSubmenu(tr("File"));
+    add(file, tr("New Tab"), [this] { m_files.newTab(*this); }, "t", control);
+    add(file, tr("New Window"), [this] { m_files.newWindow().show(); }, "n", control);
     file->addSeparator();
-    add(file, "Abrir…", [this] { chooseFiles(); }, "o", control);
-    add(file, "Abrir carpeta…", [this] { chooseFolder(); }, "o", shift);
+    add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
+    add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
     file->addSeparator();
-    add(file, "Guardar", [this] { m_files.save(m_current); }, "s", control);
-    add(file, "Guardar como…", [this] { m_files.saveAs(m_current); }, "s", shift);
+    add(file, tr("Save"), [this] { m_files.save(m_current); }, "s", control);
+    add(file, tr("Save As…"), [this] { m_files.saveAs(m_current); }, "s", shift);
     file->addSeparator();
-    add(file, "Cerrar pestaña", [this] { requestClose(m_current); }, "w", control);
+    add(file, tr("Close Tab"), [this] { requestClose(m_current); }, "w", control);
 
     ui::Menu *editing = m_menu->addSubmenu("Edición");
     edit(editing, "Deshacer", 'z', control);

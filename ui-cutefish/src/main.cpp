@@ -1,5 +1,6 @@
 #include "FileActions.h"
 #include "MainWindow.h"
+#include "base/i18n.h"
 #include "editor/Version.hpp"
 #include "ui/application.h"
 
@@ -18,6 +19,7 @@ int main(int argc, char **argv)
 
     ui::Application application(argc, argv);
     application.setApplicationId(EDITOR_EXECUTABLE);
+    cutefish::i18n::setDomain(EDITOR_EXECUTABLE);
 
     std::vector<std::string> paths;
     for (int i = 1; i < argc; ++i) {

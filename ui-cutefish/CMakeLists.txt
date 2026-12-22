@@ -24,6 +24,10 @@ target_link_libraries(code_editor_linux PRIVATE editor_core Cutefish::Toolkit)
 # Instalación (también la usa CPack, ver cmake/Package.cmake). El nombre del ejecutable, el del
 # escritorio y el del icono salen de Product.cmake para que un cambio de nombre no toque nada más.
 include(GNUInstallDirs)
+# Va detrás de GNUInstallDirs: sin CMAKE_INSTALL_LOCALEDIR los catálogos se instalarían en «/es».
+# El dominio es el nombre del ejecutable, el mismo que registra main.cpp. El toolkit busca los
+# catálogos en su propio directorio de idiomas, así que sin instalar la app sale en inglés.
+cutefish_add_translations(${EDITOR_EXECUTABLE} SOURCES src)
 configure_file(packaging/code-editor.desktop.in
     "${CMAKE_CURRENT_BINARY_DIR}/${EDITOR_EXECUTABLE}.desktop" @ONLY)
 install(TARGETS code_editor_linux RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

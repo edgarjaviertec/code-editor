@@ -41,6 +41,17 @@ add_custom_command(TARGET code_editor_mac POST_BUILD
         "$<TARGET_BUNDLE_CONTENT_DIR:code_editor_mac>/Resources"
     VERBATIM
 )
+set(languages en es)
+foreach(language ${languages})
+    set(lproj "${CMAKE_CURRENT_SOURCE_DIR}/resources/${language}.lproj")
+    add_custom_command(TARGET code_editor_mac POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${lproj}"
+            "$<TARGET_BUNDLE_CONTENT_DIR:code_editor_mac>/Resources/${language}.lproj"
+        VERBATIM
+    )
+    # La copia va detrás del enlazado: sin esta dependencia, cambiar solo un texto no la repite.
+    set_property(TARGET code_editor_mac APPEND PROPERTY LINK_DEPENDS "${lproj}/Localizable.strings")
+endforeach()
 target_compile_options(code_editor_mac PRIVATE
     "SHELL:-import-objc-header \"${bridging_header}\"")
 # c++ es el runtime que necesitan las bibliotecas del motor.
