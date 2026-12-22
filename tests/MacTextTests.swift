@@ -295,6 +295,13 @@ struct MacTextTests {
         check(try engine.lineCount(of: id) == 4 && engine.lines(2, count: 1, in: id) == ["}"], "sin borrar nada")
         clear()
 
+        // AppKit puede redibujar la vista cuando su documento ya se cerró.
+        let closed = try engine.newDocument("uno\ndos")
+        let stale = CodeCanvasView(engine: engine, document: closed)
+        stale.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        try engine.close(closed, discard: true)
+        stale.cacheDisplay(in: stale.bounds, to: stale.bitmapImageRepForCachingDisplay(in: stale.bounds)!)
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

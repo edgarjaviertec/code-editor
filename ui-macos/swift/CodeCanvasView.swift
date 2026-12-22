@@ -527,6 +527,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         let folded = !composing && engine.hasFolds(in: document)
         // Con algo plegado no se copian las líneas escondidas.
         let texts = folded ? [] : displayLines(first..<last)
+        // AppKit puede redibujar durante la animación de una ventana cuyo documento ya se cerró.
+        guard folded || texts.count == last - first else { return }
         var next = first
         while next < last {
             let index = next
