@@ -368,6 +368,8 @@ struct Element {
     bool hasText = false;
     std::string text;
     std::vector<Element> children;
+    /// El nodo del que salió: las repeticiones de «*» lo comparten.
+    const Node *source = nullptr;
 };
 
 struct Counter {
@@ -454,6 +456,7 @@ private:
                     return false;
                 out.push_back(build(node, current, parent));
                 Element &element = out.back();
+                element.source = &node;
                 if (!expand(node.children, current, lowered(element.name), element.children))
                     return false;
             }
@@ -1037,6 +1040,54 @@ std::optional<Expansion> expand(std::string_view abbreviation, std::string_view 
     if (language == "css")
         return expandCss(abbreviation);
     return std::nullopt;
+}
+
+namespace {
+/// Deja la marca del contenido en el elemento más interior del último hermano y en sus repeticiones.
+void markContent(std::vector<Element> &level, bool &afterContent)
+{
+    const Node *last = level.back().source;
+    for (std::size_t i = level.size(); i-- > 0;) {
+        if (level[i].source != last)
+            continue;
+        Element &element = level[i];
+        if (!element.children.empty()) {
+            markContent(element.children, afterContent);
+        } else if (!element.name.empty() && isVoidElement(element.name) && !element.hasText) {
+            Element content;
+            content.hasText = true;
+            content.text = Wrapping::contentMark;
+            afterContent = true;
+            level.insert(level.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(content));
+        } else {
+            element.hasText = true;
+            element.text += Wrapping::contentMark;
+        }
+    }
+}
+}
+
+std::optional<Wrapping> wrap(std::string_view abbreviation, std::string_view indent)
+{
+    while (!abbreviation.empty() && abbreviation.back() == '>')
+        abbreviation.remove_suffix(1);
+    if (abbreviation.empty() || abbreviation.size() > 4096
+        || std::any_of(abbreviation.begin(), abbreviation.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; }))
+        return std::nullopt;
+    const auto parsed = Parser(abbreviation).parse();
+    std::vector<Element> elements;
+    if (!parsed || !Expander().run(*parsed, elements) || elements.empty())
+        return std::nullopt;
+
+    Wrapping result;
+    markContent(elements, result.afterContent);
+    Output out;
+    out.indent = indent;
+    for (std::size_t i = 0; i < elements.size(); ++i)
+        emit(elements[i], i, elements, nullptr, out);
+    result.text = std::move(out.text);
+    result.field = out.caret;
+    return result;
 }
 
 std::size_t abbreviationLength(std::string_view lineBeforeCursor, std::string_view language)

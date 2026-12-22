@@ -709,6 +709,93 @@ int ce_keep_primary(CEEngine *engine, CEDocument id)
     });
 }
 
+namespace {
+std::string_view textOf(CEBytes bytes)
+{
+    return bytes.data ? std::string_view(reinterpret_cast<const char *>(bytes.data), bytes.size) : std::string_view();
+}
+
+int wrapStatus(editor::WrapStatus status)
+{
+    switch (status) {
+    case editor::WrapStatus::Ok: return CE_WRAP_OK;
+    case editor::WrapStatus::Invalid: return CE_WRAP_INVALID;
+    default: return CE_WRAP_UNAVAILABLE;
+    }
+}
+}
+
+int ce_can_wrap(const CEEngine *engine, CEDocument id, int *can)
+{
+    if (!engine || !can)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    try {
+        *can = document->canWrap() ? 1 : 0;
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_check_wrap(const CEEngine *engine, CEDocument id, CEBytes abbreviation, int *status)
+{
+    if (!engine || !status)
+        return CE_INVALID_ARGUMENT;
+    const editor::Document *document = engine->engine.document(id);
+    if (!document)
+        return CE_NOT_FOUND;
+    try {
+        *status = wrapStatus(document->checkWrap(textOf(abbreviation)));
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_wrap(CEEngine *engine, CEDocument id, CEBytes abbreviation, int *status)
+{
+    if (!status || !editor::Unicode::isValid(textOf(abbreviation)))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [&](editor::Document &document) {
+        *status = wrapStatus(document.wrapWithAbbreviation(textOf(abbreviation)));
+        return *status == CE_WRAP_OK;
+    });
+}
+
+int ce_begin_tag_wrap(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.beginTagWrap(); });
+}
+
+int ce_set_tag_wrap_name(CEEngine *engine, CEDocument id, CEBytes name)
+{
+    if (!editor::Unicode::isValid(textOf(name)))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [&](editor::Document &document) { return document.setTagWrapName(textOf(name)); });
+}
+
+int ce_commit_tag_wrap(CEEngine *engine, CEDocument id, int *status)
+{
+    if (!status)
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [&](editor::Document &document) {
+        *status = wrapStatus(document.commitTagWrap());
+        return *status == CE_WRAP_OK;
+    });
+}
+
+int ce_cancel_tag_wrap(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) {
+        const bool active = document.tagWrapActive();
+        document.cancelTagWrap();
+        return active;
+    });
+}
+
 int ce_type_tag_end(CEEngine *engine, CEDocument id)
 {
     return edit(engine, id, [](editor::Document &document) { return document.typeTagEnd(); });

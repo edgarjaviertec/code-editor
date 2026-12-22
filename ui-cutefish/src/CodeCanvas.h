@@ -18,6 +18,7 @@ class ScrollView;
 namespace ui = cutefish::ui;
 
 class CodeLayout;
+class SurroundField;
 
 /// Dónde estaba el desplazamiento de cada documento, aunque cambie de ventana.
 using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
@@ -27,6 +28,8 @@ using ScrollPositions = std::map<editor::DocumentId, ui::PointF>;
 class CodeCanvas : public ui::View {
 public:
     CodeCanvas(editor::EditorEngine &engine, ui::ScrollView &scroll, ScrollPositions &positions);
+
+    ~CodeCanvas() override;
 
     void setDocument(editor::DocumentId id);
     void selectionChanged();
@@ -45,6 +48,14 @@ public:
     /// Expande con Emmet la abreviatura antes de cada cursor, en el lenguaje del documento.
     /// false, sin cambiar nada, si ninguna se reconoce.
     bool expandAbbreviation();
+    /// Si hay una selección que envolver.
+    bool canSurround() const;
+    /// El menú «Etiqueta / Emmet» junto a la selección.
+    void surround();
+    void surroundWithTag();
+    void surroundWithEmmet();
+    /// Cierra la etiqueta que se esté escribiendo: la aplica si el nombre sirve y, si no, la cancela.
+    void finishTagWrap();
     /// «línea:columna» del cursor principal, como las muestra la barra de estado.
     std::string currentLineQuery() const;
     /// Como el motor, pero sin partir un grafema.
@@ -92,6 +103,13 @@ protected:
 private:
     const editor::Document *document() const;
     editor::Selection selection() const;
+    SurroundField &surroundOverlay();
+    /// La altura de la selección en la ventana, junto a la que se abre el menú o el campo.
+    ui::RectF selectionAnchor() const;
+    void showTagName(const std::string &name);
+    void typeTagName(const std::string &text);
+    /// La tecla mientras se escribe la etiqueta; false si debe seguir su curso tras cerrarla.
+    bool tagWrapKey(const ui::KeyEvent &event);
     int lineCount() const;
     std::string line(int index) const;
     /// La línea como se ve, con la composición en curso.
@@ -122,6 +140,11 @@ private:
     ui::ScrollView &m_scroll;
     ScrollPositions &m_positions;
     editor::DocumentId m_id = 0;
+    /// El nombre y atributos que se están escribiendo para envolver con una etiqueta.
+    std::optional<std::string> m_tagName;
+    /// Pertenece a la capa superior de la ventana; se crea la primera vez.
+    SurroundField *m_surroundField = nullptr;
+    std::string m_lastAbbreviation;
     /// Composición en curso: se ve aquí y no llega al motor hasta confirmarse.
     std::string m_preedit;
     int m_preeditCursor = 0;

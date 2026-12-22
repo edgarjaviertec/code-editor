@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, localized("Replace…"), #selector(openReplace(_:)), "r")
         add(editing, localized("Go to File…"), #selector(openPalette(_:)), "p")
         add(editing, localized("Go to Line…"), #selector(openLinePalette(_:)), "g", .control)
+        add(editing, localized("Surround With…"), #selector(CodeCanvasView.surround(_:)), "j", [.command, .option])
         add(editing, localized("Jump to Matching Bracket"), #selector(CodeCanvasView.jumpToMatchingPair(_:)), "m", .control)
         add(editing, localized("Select Next Occurrence"), #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
         add(editing, localized("Expand Abbreviation"), #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])

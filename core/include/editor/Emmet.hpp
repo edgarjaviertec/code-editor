@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace editor::emmet {
 
@@ -18,6 +19,20 @@ struct Expansion {
 /// se añade por nivel. Devuelve nullopt si la abreviatura no es válida o no se reconoce: una palabra suelta
 /// que no es una etiqueta conocida no se expande, y tampoco una propiedad CSS desconocida.
 std::optional<Expansion> expand(std::string_view abbreviation, std::string_view language, std::string_view indent);
+
+/// Lo que rodea a un contenido. «text» usa LF y lleva «contentMark» en cada sitio donde va.
+struct Wrapping {
+    static constexpr char contentMark = '\x01';
+    std::string text;
+    /// El primer atributo o elemento que quedó vacío; -1 si no hay.
+    int field = -1;
+    /// El contenido sigue a un elemento sin cierre, como «br»: el cursor va detrás de él.
+    bool afterContent = false;
+};
+
+/// Envuelve como «Surround with Emmet» de PhpStorm: el contenido va en el elemento más interior del último
+/// hermano, y en todas sus repeticiones. Admite palabras desconocidas y un «>» final.
+std::optional<Wrapping> wrap(std::string_view abbreviation, std::string_view indent);
 
 /// Cuántos bytes del final de «lineBeforeCursor» forman la abreviatura (0 si no hay). En HTML admite
 /// espacios dentro de `[]`, `{}` y `()`, y se detiene en el final de una etiqueta (`<div>`).

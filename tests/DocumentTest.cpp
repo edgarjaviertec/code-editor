@@ -397,3 +397,121 @@ TEST(DocumentTest, TypedTagEndWithSeveralCursorsAndUndo)
     selected.typeTagEnd();
     EXPECT_EQ(contents(selected), "<p >") << "con selección solo se reemplaza";
 }
+
+namespace {
+
+/// Un documento HTML con «[» y «]» marcando la selección.
+editor::Document selected(std::string marked, const char *language = "html")
+{
+    editor::TextPosition ends[2];
+    std::string text;
+    int line = 0, column = 0;
+    for (const char c : marked) {
+        if (c == '[' || c == ']') {
+            ends[c == ']'] = {line, column};
+            continue;
+        }
+        text += c;
+        column = c == '\n' ? 0 : column + 1;
+        line += c == '\n';
+    }
+    editor::Document document(text);
+    document.setLanguage(language);
+    document.setSelections({{{ends[1], ends[0]}}, 0});
+    document.setIndentation({true, 4});
+    return document;
+}
+
+}
+
+namespace {
+
+/// El resultado de envolver, con «|» donde queda el cursor.
+std::string wrapped(const char *marked, const char *abbreviation)
+{
+    auto document = selected(marked);
+    if (document.wrapWithAbbreviation(abbreviation) != editor::WrapStatus::Ok)
+        return "-";
+    std::string text = contents(document);
+    const auto cursor = document.selections().items[0].cursor;
+    std::size_t offset = 0;
+    for (int line = 0; line < cursor.line; ++line)
+        offset = text.find('\n', offset) + 1;
+    return text.insert(offset + static_cast<std::size_t>(cursor.column), "|");
+}
+
+}
+
+TEST(DocumentTest, WrapWithAbbreviation)
+{
+    const char *one = "<div>\n    [algo]\n</div>";
+    EXPECT_EQ(wrapped(one, "strong"), "<div>\n    <strong>|algo</strong>\n</div>");
+    EXPECT_EQ(wrapped(one, "ul>li"), "<div>\n    <ul>\n        <li>|algo</li>\n    </ul>\n</div>");
+    EXPECT_EQ(wrapped("[algo]", ".padre>.hijo"),
+              "<div class=\"padre\">\n    <div class=\"hijo\">|algo</div>\n</div>");
+    EXPECT_EQ(wrapped("[algo]", "a"), "<a href=\"|\">algo</a>");
+    EXPECT_EQ(wrapped("[algo]", "br"), "<br>algo|");
+    EXPECT_EQ(wrapped("[algo]", "li*3"), "<li>|algo</li>\n<li>algo</li>\n<li>algo</li>");
+    EXPECT_EQ(wrapped("[algo]", "ul>li*2"), "<ul>\n    <li>|algo</li>\n    <li>algo</li>\n</ul>");
+    EXPECT_EQ(wrapped("[algo]", "p+p"), "<p>|</p>\n<p>algo</p>");
+    EXPECT_EQ(wrapped("[algo]", "div>"), "<div>|algo</div>");
+    EXPECT_EQ(wrapped("[algo]", "kajsdk"), "<kajsdk>|algo</kajsdk>");
+
+    auto undone = selected("a [algo] b");
+    ASSERT_EQ(undone.wrapWithAbbreviation("ul>li"), editor::WrapStatus::Ok);
+    undone.undo();
+    EXPECT_EQ(contents(undone), "a algo b");
+}
+
+TEST(DocumentTest, WrapABlock)
+{
+    const char *block = "<main>\n    [<p>uno</p>\n    <p>dos</p>]\n</main>";
+    EXPECT_EQ(wrapped(block, "ul>li"),
+              "<main>\n    <ul>\n        <li>|<p>uno</p>\n            <p>dos</p></li>\n    </ul>\n</main>");
+    EXPECT_EQ(wrapped("<main>\n[    <p>$a {x}</p>\n\n      <?= $b ?>\n]</main>", "div"),
+              "<main>\n    <div>|<p>$a {x}</p>\n\n          <?= $b ?></div>\n</main>");
+}
+
+TEST(DocumentTest, WrapRejectsWhatIsNotAnAbbreviation)
+{
+    auto document = selected("[algo]");
+    for (const char *abbreviation : {"((", "", ">", "div[", "a b<"}) {
+        EXPECT_EQ(document.wrapWithAbbreviation(abbreviation), editor::WrapStatus::Invalid) << abbreviation;
+        EXPECT_EQ(contents(document), "algo");
+    }
+    EXPECT_FALSE(selected("[a]", "js").canWrap());
+    EXPECT_FALSE(selected("[]a").canWrap());
+    EXPECT_FALSE(selected("<?php [$a] ?>", "php").canWrap());
+    EXPECT_FALSE(selected("<script>[a]</script>").canWrap());
+    EXPECT_TRUE(selected("<?php x() ?> [a]", "php").canWrap());
+}
+
+TEST(DocumentTest, TagWrapShowsTheNameOnBothEnds)
+{
+    auto document = selected("[TEXTO]");
+    const auto before = document.selections();
+    ASSERT_TRUE(document.beginTagWrap());
+    EXPECT_EQ(contents(document), "<>TEXTO</>");
+    EXPECT_EQ(document.commitTagWrap(), editor::WrapStatus::Invalid);
+    ASSERT_TRUE(document.setTagWrapName("span class=\"x\""));
+    EXPECT_EQ(contents(document), "<span class=\"x\">TEXTO</span>");
+    ASSERT_TRUE(document.setTagWrapName("strong"));
+    EXPECT_EQ(contents(document), "<strong>TEXTO</strong>");
+    EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 7}));
+    document.cancelTagWrap();
+    EXPECT_EQ(contents(document), "TEXTO");
+    EXPECT_EQ(document.selections(), before);
+    EXPECT_FALSE(document.undo()) << "el historial queda como estaba";
+
+    ASSERT_TRUE(document.beginTagWrap());
+    document.setTagWrapName("em");
+    ASSERT_EQ(document.commitTagWrap(), editor::WrapStatus::Ok);
+    EXPECT_FALSE(document.tagWrapActive());
+    document.undo();
+    EXPECT_EQ(contents(document), "TEXTO") << "todo el envoltorio es un solo paso";
+
+    ASSERT_TRUE(document.beginTagWrap());
+    document.cancelTagWrap();
+    ASSERT_TRUE(document.redo()) << "cancelar no pierde lo que se podía rehacer";
+    EXPECT_EQ(contents(document), "<em>TEXTO</em>");
+}

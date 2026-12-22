@@ -253,6 +253,18 @@ msgstr "Escribe línea o línea:columna"
 msgid "Line:column"
 msgstr "Línea:columna"
 
+msgid "Surround With…"
+msgstr "Envolver con…"
+
+msgid "Tag"
+msgstr "Etiqueta"
+
+msgid "Emmet"
+msgstr "Emmet"
+
+msgid "Abbreviation"
+msgstr "Abreviatura"
+
 msgid "Jump to Matching Bracket"
 msgstr "Ir al delimitador correspondiente"
 

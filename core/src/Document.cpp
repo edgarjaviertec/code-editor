@@ -822,6 +822,167 @@ bool Document::convertIndentation(bool toSpaces)
     return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
 }
 
+bool Document::canWrap() const
+{
+    const auto language = m_syntax.language();
+    if ((language != "html" && language != "php") || m_selections.items.size() != 1)
+        return false;
+    const TextRange range = rangeOf(m_selections.items.front());
+    if (range.start == range.end)
+        return false;
+    emmet::LanguageContext context(language);
+    for (int line = 0; line < range.start.line; ++line)
+        context.advance(m_buffer.line(line));
+    auto atStart = context;
+    atStart.advance(std::string_view(m_buffer.line(range.start.line)).substr(0, range.start.column));
+    for (int line = range.start.line; line < range.end.line; ++line)
+        context.advance(m_buffer.line(line));
+    context.advance(std::string_view(m_buffer.line(range.end.line)).substr(0, range.end.column));
+    return atStart.language() == "html" && context.language() == "html";
+}
+
+Replacement Document::wrapping(TextRange range, std::string_view markup, int field, bool afterContent) const
+{
+    std::string content = m_buffer.text(range);
+    const std::string &first = m_buffer.line(range.start.line);
+    const std::string base = first.substr(0, indentLength(first));
+    const std::string unit = indentUnit(m_indentation);
+    const bool block = content.find('\n') != std::string::npos;
+    const auto column = static_cast<std::size_t>(range.start.column);
+    std::string text;
+    bool trailing = false;
+    if (block) {
+        // Una selección desde el principio de la línea incluye su sangría: se repone delante.
+        if (column < base.size()) {
+            text = base.substr(column);
+            content.erase(0, std::min(content.size(), base.size() - column));
+        }
+        // Con líneas enteras seleccionadas, el salto final queda detrás del cierre.
+        trailing = !content.empty() && content.back() == '\n';
+        if (trailing)
+            content.pop_back();
+    }
+
+    int caret = -1;
+    std::size_t markupLine = 0;
+    bool placed = false;
+    for (std::size_t i = 0; i <= markup.size(); ++i) {
+        if (static_cast<int>(i) == field)
+            caret = static_cast<int>(text.size());
+        if (i == markup.size())
+            break;
+        if (markup[i] == '\n') {
+            text += '\n' + base;
+            markupLine = i + 1;
+        } else if (markup[i] != emmet::Wrapping::contentMark) {
+            text += markup[i];
+        } else {
+            const auto before = static_cast<int>(text.size());
+            // Las líneas que siguen a la primera van un nivel dentro de la que abre el elemento.
+            const auto words = std::min(markup.find_first_not_of(" \t", markupLine), markup.size());
+            const std::string margin = base + std::string(markup.substr(markupLine, words - markupLine)) + unit;
+            std::string_view rest = content;
+            for (bool firstLine = true;; firstLine = false) {
+                const auto end = rest.find('\n');
+                std::string_view line = rest.substr(0, end);
+                if (!firstLine) {
+                    if (line.starts_with(base))
+                        line.remove_prefix(base.size());
+                    text += '\n';
+                    if (!line.empty())
+                        text += margin;
+                }
+                text += line;
+                if (end == std::string_view::npos)
+                    break;
+                rest.remove_prefix(end + 1);
+            }
+            if (!placed && field < 0)
+                caret = afterContent ? static_cast<int>(text.size()) : before;
+            placed = true;
+        }
+    }
+    if (trailing)
+        text += '\n';
+    return {range, std::move(text), 0, caret};
+}
+
+WrapStatus Document::checkWrap(std::string_view abbreviation) const
+{
+    return emmet::wrap(abbreviation, indentUnit(m_indentation)) ? WrapStatus::Ok : WrapStatus::Invalid;
+}
+
+WrapStatus Document::wrapWithAbbreviation(std::string_view abbreviation)
+{
+    if (!canWrap())
+        return WrapStatus::Unavailable;
+    const auto markup = emmet::wrap(abbreviation, indentUnit(m_indentation));
+    if (!markup)
+        return WrapStatus::Invalid;
+    applyBatch({wrapping(rangeOf(m_selections.items.front()), markup->text, markup->field, markup->afterContent)});
+    return WrapStatus::Ok;
+}
+
+void Document::applyTagWrap(std::string_view typed)
+{
+    const std::string opening(typed);
+    // El cierre solo copia el nombre, sin los atributos.
+    const std::string name = opening.substr(0, opening.find_first_of(" \t/"));
+    const std::string markup = '<' + opening + '>' + emmet::Wrapping::contentMark + "</" + name + '>';
+    applyBatch({wrapping(rangeOf(m_selections.items.front()), markup, static_cast<int>(1 + opening.size()), false)});
+    m_tagWrap->name = opening;
+    m_tagWrap->revision = m_revision;
+}
+
+void Document::revertTagWrap()
+{
+    // El historial vuelve a ser el de antes, con lo que se podía rehacer.
+    undo();
+    m_undo = m_tagWrap->undo;
+}
+
+bool Document::beginTagWrap()
+{
+    if (!canWrap())
+        return false;
+    m_tagWrap = TagWrap{m_selections, m_undo, m_revision, {}};
+    applyTagWrap({});
+    return true;
+}
+
+bool Document::setTagWrapName(std::string_view name)
+{
+    if (!tagWrapActive())
+        return false;
+    revertTagWrap();
+    applyTagWrap(name);
+    return true;
+}
+
+WrapStatus Document::commitTagWrap()
+{
+    if (!tagWrapActive()) {
+        m_tagWrap.reset();
+        return WrapStatus::Unavailable;
+    }
+    const std::string name = m_tagWrap->name.substr(0, m_tagWrap->name.find_first_of(" \t/"));
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const auto rest = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '-' || c == ':' || c == '.' || c == '_'; };
+    if (name.empty() || !letter(name.front()) || !std::all_of(name.begin(), name.end(), rest))
+        return WrapStatus::Invalid;
+    m_tagWrap.reset();
+    return WrapStatus::Ok;
+}
+
+void Document::cancelTagWrap()
+{
+    if (tagWrapActive()) {
+        revertTagWrap();
+        setSelections(m_tagWrap->selections);
+    }
+    m_tagWrap.reset();
+}
+
 bool Document::expandAbbreviation(std::string_view language, std::string_view indent)
 {
     if (language != "css" && language != "html" && language != "php")

@@ -28,6 +28,11 @@ struct EngineError: LocalizedError {
 }
 
 /// Un trabajo de archivo. perform() puede ir en otro hilo: no toca el motor.
+/// Los valores de CEWrapStatus.
+enum WrapStatus: Int32 {
+    case ok, invalid, unavailable
+}
+
 final class FileJob {
     fileprivate let handle: OpaquePointer
 
@@ -401,6 +406,47 @@ final class Engine {
         try check(ce_highlighted_pair(handle, document, &found, &ranges))
         guard found != 0 else { return [] }
         return ranges.map { TextSelection(anchor: TextPosition($0.start), cursor: TextPosition($0.end)) }
+    }
+
+    func canWrap(in document: UInt64) throws -> Bool {
+        var can: Int32 = 0
+        try check(ce_can_wrap(handle, document, &can))
+        return can != 0
+    }
+
+    private func withBytes<T>(_ text: String, _ body: (CEBytes) throws -> T) rethrows -> T {
+        var utf8 = Array(text.utf8)
+        return try utf8.withUnsafeMutableBufferPointer { try body(CEBytes(data: $0.baseAddress, size: $0.count)) }
+    }
+
+    func checkWrap(_ abbreviation: String, in document: UInt64) throws -> WrapStatus {
+        var status: Int32 = 0
+        try withBytes(abbreviation) { try check(ce_check_wrap(handle, document, $0, &status)) }
+        return WrapStatus(rawValue: status) ?? .unavailable
+    }
+
+    func wrap(_ abbreviation: String, in document: UInt64) throws -> WrapStatus {
+        var status: Int32 = 0
+        try withBytes(abbreviation) { _ = try changed(ce_wrap(handle, document, $0, &status)) }
+        return WrapStatus(rawValue: status) ?? .unavailable
+    }
+
+    func beginTagWrap(in document: UInt64) throws -> Bool {
+        try changed(ce_begin_tag_wrap(handle, document))
+    }
+
+    func setTagWrapName(_ name: String, in document: UInt64) throws {
+        try withBytes(name) { _ = try changed(ce_set_tag_wrap_name(handle, document, $0)) }
+    }
+
+    func commitTagWrap(in document: UInt64) throws -> WrapStatus {
+        var status: Int32 = 0
+        _ = try changed(ce_commit_tag_wrap(handle, document, &status))
+        return WrapStatus(rawValue: status) ?? .unavailable
+    }
+
+    func cancelTagWrap(in document: UInt64) throws {
+        _ = try changed(ce_cancel_tag_wrap(handle, document))
     }
 
     func typeTagEnd(in document: UInt64) throws {

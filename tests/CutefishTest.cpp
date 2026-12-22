@@ -1117,6 +1117,38 @@ TEST_F(CutefishTest, TypingGreaterThanClosesTheTag)
     EXPECT_EQ(document.buffer().line(0), "<p>x</p>");
 }
 
+TEST_F(CutefishTest, SurroundsTheSelectionWithATagOrEmmet)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    const auto settle = [&] {
+        Driver::waitFor([] { return false; }, std::chrono::milliseconds(30));
+        driver->layout();
+    };
+    canvas->setFocus();
+    ASSERT_TRUE(document.setLanguage("html"));
+    document.insertText("algo");
+    const editor::Selections all{{{{0, 4}, {0, 0}}}, 0};
+    document.setSelections(all);
+    canvas->textEdited();
+    canvas->surroundWithTag();
+    driver->typeText("em");
+    EXPECT_EQ(document.buffer().line(0), "<em>algo</em>");
+    driver->typeKey(ui::key::Escape, 0);
+    EXPECT_EQ(document.buffer().line(0), "algo");
+
+    canvas->surroundWithEmmet();
+    settle();
+    driver->typeText("strong");
+    driver->typeKey(ui::key::Return, 0);
+    settle();
+    EXPECT_EQ(document.buffer().line(0), "<strong>algo</strong>");
+}
+
 TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
 {
     MainWindow &window = files.newWindow();

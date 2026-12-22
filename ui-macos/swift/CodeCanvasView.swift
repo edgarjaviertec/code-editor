@@ -402,6 +402,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func resignFirstResponder() -> Bool {
         unmarkText()
+        finishTagWrap()
         blink?.invalidate()
         blink = nil
         needsDisplay = true
@@ -524,11 +525,18 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         max(1, Int(visibleRect.height / style.lineHeight) - 1)
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Un atajo del menú actúa sobre el documento ya cerrado el envoltorio.
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { finishTagWrap() }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         interpretKeyEvents([event])
     }
 
     override func doCommand(by selector: Selector) {
+        if tagName != nil && tagWrapCommand(selector) { return }
         let cursor = selection.cursor
         let extending = NSStringFromSelector(selector).hasSuffix("AndModifySelection:")
         let name = NSStringFromSelector(selector).replacingOccurrences(of: "AndModifySelection:", with: ":")
@@ -587,6 +595,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func mouseDown(with event: NSEvent) {
         // El clic cae donde se ve: la vista previa se descarta sin devolver el desplazamiento.
         endPreview(restoringScroll: false)
+        finishTagWrap()
         _ = dismissPalette()
         window?.makeFirstResponder(self)
         if composing {
@@ -645,6 +654,124 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     @objc func selectNextOccurrence(_ sender: Any?) {
         guard window?.firstResponder === self, !composing else { return }
         if (try? engine.selectNext(in: document)) == true { selectionChanged() }
+    }
+
+    // MARK: - Envolver con…
+
+    /// El nombre que se está escribiendo para envolver con una etiqueta.
+    private var tagName: String?
+    private var surroundPopover: NSPopover?
+    private var menuObserver: NSObjectProtocol?
+    private static var lastAbbreviation = ""
+
+    @objc func surround(_ sender: Any?) {
+        guard window?.firstResponder === self, !composing, (try? engine.canWrap(in: document)) == true else {
+            NSSound.beep()
+            return
+        }
+        let menu = NSMenu()
+        for (title, action, key) in [(localized("Tag"), #selector(surroundWithTag(_:)), "t"),
+                                     (localized("Emmet"), #selector(surroundWithEmmet(_:)), "e")] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = []
+            item.target = self
+        }
+        let start = caretRect(selection.start)
+        menu.popUp(positioning: nil, at: NSPoint(x: start.minX, y: start.maxY + 2), in: self)
+    }
+
+    @objc func surroundWithTag(_ sender: Any?) {
+        guard (try? engine.beginTagWrap(in: document)) == true else { return }
+        tagName = ""
+        // Elegir en la barra de menús no quita el foco a la vista: se cierra al abrirla.
+        menuObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: NSApp.mainMenu, queue: nil
+        ) { [weak self] _ in self?.finishTagWrap() }
+        refreshAfterWrap()
+    }
+
+    private func typeTagName(_ text: String) {
+        guard let name = tagName else { return }
+        // Tras el nombre se pueden escribir atributos.
+        let allowed = text.allSatisfy { !"<>".contains($0) && !$0.isNewline }
+        guard allowed else {
+            NSSound.beep()
+            return
+        }
+        showTagName(name + text)
+    }
+
+    private func showTagName(_ name: String) {
+        tagName = name
+        try? engine.setTagWrapName(name, in: document)
+        refreshAfterWrap()
+    }
+
+    /// Devuelve false si la orden debe seguir su curso tras cerrar el envoltorio.
+    private func tagWrapCommand(_ selector: Selector) -> Bool {
+        switch NSStringFromSelector(selector) {
+        case "deleteBackward:":
+            showTagName(String((tagName ?? "").dropLast()))
+        case "insertNewline:", "insertTab:":
+            if (try? engine.commitTagWrap(in: document)) == .ok { endTagWrap() } else { NSSound.beep() }
+        case "cancelOperation:":
+            try? engine.cancelTagWrap(in: document)
+            endTagWrap()
+        default:
+            finishTagWrap()
+            return false
+        }
+        return true
+    }
+
+    /// Cierra lo que esté abierto: lo aplica si el nombre sirve y, si no, lo cancela.
+    func finishTagWrap() {
+        guard tagName != nil else { return }
+        if (try? engine.commitTagWrap(in: document)) != .ok { try? engine.cancelTagWrap(in: document) }
+        endTagWrap()
+    }
+
+    private func endTagWrap() {
+        tagName = nil
+        if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
+        menuObserver = nil
+        refreshAfterWrap()
+    }
+
+    private func refreshAfterWrap() {
+        desiredX = nil
+        reload()
+        selectionChanged()
+        onChange()
+    }
+
+    @objc func surroundWithEmmet(_ sender: Any?) {
+        guard let window else { return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let close = { [weak self, weak popover] in
+            popover?.close()
+            if let self { window.makeFirstResponder(self) }
+        }
+        let original = selection
+        popover.contentViewController = SurroundField(
+            initial: CodeCanvasView.lastAbbreviation,
+            check: { [weak self] in
+                guard let self else { return .unavailable }
+                return (try? self.engine.checkWrap($0, in: self.document)) ?? .unavailable
+            },
+            accept: { [weak self] abbreviation in
+                close()
+                // Si el documento o la selección cambiaron, no se envuelve otra cosa.
+                guard let self, self.selection == original else { return }
+                CodeCanvasView.lastAbbreviation = abbreviation
+                self.edit { _ = try self.engine.wrap(abbreviation, in: self.document) }
+            },
+            cancel: close)
+        surroundPopover = popover
+        let start = caretRect(selection.start)
+        let end = caretRect(selection.end)
+        popover.show(relativeTo: start.union(end), of: self, preferredEdge: .maxY)
     }
 
     @objc func jumpToMatchingPair(_ sender: Any?) {
@@ -782,6 +909,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         switch item.action {
         case #selector(copy(_:)), #selector(cut(_:)): return selections.contains { !$0.isEmpty }
         case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
+        case #selector(surround(_:)): return (try? engine.canWrap(in: document)) == true
         case #selector(toggleIndentWithSpaces(_:)):
             item.state = indentation.insertSpaces ? .on : .off
             return true
@@ -815,6 +943,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = plain(string)
+        if tagName != nil {
+            marked = ""
+            typeTagName(text)
+            return
+        }
         // Con composición, lo confirmado ocupa su sitio, que es el de la selección.
         if !composing, let range = textRange(replacementRange),
            range.start != selection.start || range.end != selection.end {

@@ -229,6 +229,23 @@ struct MacTextTests {
         clear()
         _ = try engine.setLanguage("", in: id)
 
+        try check(engine.setLanguage("html", in: id), "vuelve a HTML")
+        type("texto")
+        view.selectAll(nil)
+        view.surroundWithTag(nil)
+        type("em")
+        check(try engine.line(0, in: id) == "<em>texto</em>", "la etiqueta se ve al escribirla")
+        command("insertNewline:")
+        clear()
+        type("texto")
+        view.selectAll(nil)
+        view.surroundWithTag(nil)
+        type("b")
+        command("cancelOperation:")
+        check(try engine.line(0, in: id) == "texto", "Escape deja el texto como estaba")
+        clear()
+        _ = try engine.setLanguage("", in: id)
+
         // ñ, un emoji de varios puntos de código y un acento combinado.
         let family = "👩‍👩‍👧"
         let accented = "e\u{301}"

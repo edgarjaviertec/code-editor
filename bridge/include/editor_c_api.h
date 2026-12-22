@@ -68,6 +68,16 @@ int ce_toggle_caret(CEEngine *engine, CEDocument id, CEPosition position);
 int ce_select_next(CEEngine *engine, CEDocument id);
 int ce_keep_primary(CEEngine *engine, CEDocument id);
 /* Lleva cada cursor sin selección al otro extremo de su pareja; CE_NO_CHANGE si ninguno la tiene. */
+/* Envolver la selección en HTML. CE_WRAP_UNAVAILABLE: no hay una sola selección en HTML. */
+enum CEWrapStatus { CE_WRAP_OK, CE_WRAP_INVALID, CE_WRAP_UNAVAILABLE };
+int ce_can_wrap(const CEEngine *engine, CEDocument id, int *can);
+int ce_check_wrap(const CEEngine *engine, CEDocument id, CEBytes abbreviation, int *status);
+int ce_wrap(CEEngine *engine, CEDocument id, CEBytes abbreviation, int *status);
+/* Envolver escribiendo el nombre de la etiqueta; CE_NO_CHANGE si no hay nada abierto. */
+int ce_begin_tag_wrap(CEEngine *engine, CEDocument id);
+int ce_set_tag_wrap_name(CEEngine *engine, CEDocument id, CEBytes name);
+int ce_commit_tag_wrap(CEEngine *engine, CEDocument id, int *status);
+int ce_cancel_tag_wrap(CEEngine *engine, CEDocument id);
 /* Para un «>» tecleado; puede añadir el cierre de la etiqueta. */
 int ce_type_tag_end(CEEngine *engine, CEDocument id);
 int ce_jump_to_matching_pair(CEEngine *engine, CEDocument id);

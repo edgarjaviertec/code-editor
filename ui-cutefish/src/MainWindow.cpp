@@ -379,7 +379,11 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
 
     const auto shortcut = [this](uint32_t modifiers, uint32_t key, std::function<void()> action) {
         // Más tarde: la acción puede destruir esta ventana.
-        m_window.addShortcut(modifiers, key, [this, action = std::move(action)] { post(action); });
+        m_window.addShortcut(modifiers, key, [this, action = std::move(action)] {
+            // La orden actúa sobre el documento ya cerrada la etiqueta que se escribía.
+            m_canvas->finishTagWrap();
+            post(action);
+        });
     };
     shortcut(ui::ControlModifier, 'b', [this] { toggleSidebar(); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
@@ -387,6 +391,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 'r', [this] { openFind(true); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
+    shortcut(ui::ControlModifier | ui::AltModifier, 'j', [this] { m_canvas->surround(); });
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
@@ -415,8 +420,10 @@ void MainWindow::buildMenu()
                             const std::string &key = {}, uint32_t modifiers = 0) {
         const std::size_t index = menu->addItem(text, [this, action = std::move(action)] {
             // Con un diálogo abierto, la ventana no admite órdenes.
-            if (!m_dialog && !m_chooser.isOpen())
+            if (!m_dialog && !m_chooser.isOpen()) {
+                m_canvas->finishTagWrap();
                 post(action);
+            }
         });
         if (!key.empty())
             menu->setItemKeyEquivalent(index, key, modifiers);
@@ -463,6 +470,7 @@ void MainWindow::buildMenu()
     add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
     add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
+    add(editing, tr("Surround With…"), [this] { m_canvas->surround(); }, "j", control | ui::AltModifier);
     edit(editing, tr("Jump to Matching Bracket"), 'm', control);
     edit(editing, tr("Select Next Occurrence"), 'd', control);
     add(editing, tr("Expand Abbreviation"), [this] {

@@ -5,6 +5,7 @@ add_executable(code_editor_linux
     src/main.cpp
     src/FileActions.cpp
     src/FilePalette.cpp
+    src/SurroundField.cpp
     src/FindBar.cpp
     src/LineGutter.cpp
     src/StatusBar.cpp

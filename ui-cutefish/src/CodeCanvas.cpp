@@ -1,4 +1,7 @@
 #include "CodeCanvas.h"
+#include "SurroundField.h"
+#include "base/i18n.h"
+#include "ui/window.h"
 
 #include "CodeLayout.h"
 #include "EditorTheme.h"
@@ -18,6 +21,9 @@
 #include <chrono>
 #include <cmath>
 #include <utility>
+
+namespace i18n = cutefish::i18n;
+using i18n::tr;
 
 namespace {
 
@@ -282,6 +288,12 @@ void CodeCanvas::center(editor::TextPosition position)
 
 void CodeCanvas::setDocument(editor::DocumentId id)
 {
+    // La ventana vuelve a fijar el mismo documento tras cada cambio: solo otro cierra lo que esté abierto.
+    if (id != m_id) {
+        finishTagWrap();
+        if (m_surroundField)
+            m_surroundField->close();
+    }
     if (id != m_id && onDocumentLeaving)
         onDocumentLeaving();
     if (id == m_id) {
@@ -513,6 +525,170 @@ void CodeCanvas::restartBlink()
         m_blink.start(std::chrono::milliseconds(500));
 }
 
+namespace {
+/// El principio y el final de una selección.
+std::pair<editor::TextPosition, editor::TextPosition> ordered(const editor::Selection &s)
+{
+    const bool forward = std::pair(s.anchor.line, s.anchor.column) <= std::pair(s.cursor.line, s.cursor.column);
+    return forward ? std::pair(s.anchor, s.cursor) : std::pair(s.cursor, s.anchor);
+}
+}
+
+CodeCanvas::~CodeCanvas() = default;
+
+bool CodeCanvas::canSurround() const
+{
+    const auto *current = document();
+    return current && m_preedit.empty() && current->canWrap();
+}
+
+SurroundField &CodeCanvas::surroundOverlay()
+{
+    if (!m_surroundField) {
+        m_surroundField = window()->overlay()->addChild<SurroundField>();
+        m_surroundField->onCheck = [this](const std::string &abbreviation) {
+            const auto *current = document();
+            return current ? current->checkWrap(abbreviation) : editor::WrapStatus::Unavailable;
+        };
+        m_surroundField->onCancel = [this] {
+            m_surroundField->close();
+            setFocus();
+        };
+        // Después de la tecla: la letra elegida no debe llegar a lo que se abre.
+        m_surroundField->onTag = [this] {
+            m_surroundField->close();
+            setFocus();
+            post([this] { surroundWithTag(); });
+        };
+        m_surroundField->onEmmet = [this] {
+            m_surroundField->close();
+            setFocus();
+            post([this] { surroundWithEmmet(); });
+        };
+    }
+    m_surroundField->setGeometry(window()->overlay()->localRect());
+    return *m_surroundField;
+}
+
+ui::RectF CodeCanvas::selectionAnchor() const
+{
+    const auto [first, last] = ordered(selection());
+    const ui::RectF start = caretRect(first);
+    const ui::RectF end = caretRect(last);
+    const ui::PointF top = mapToWindow({start.x, start.y});
+    return {top.x, top.y, 1, mapToWindow({end.x, end.y + end.height}).y - top.y};
+}
+
+void CodeCanvas::surround()
+{
+    if (canSurround() && window())
+        surroundOverlay().openChoice(selectionAnchor());
+}
+
+void CodeCanvas::surroundWithTag()
+{
+    auto *current = m_engine.document(m_id);
+    if (!current || !current->beginTagWrap())
+        return;
+    setFocus();
+    m_tagName = std::string();
+    changed();
+}
+
+void CodeCanvas::showTagName(const std::string &name)
+{
+    auto *current = m_engine.document(m_id);
+    if (!current)
+        return;
+    m_tagName = name;
+    current->setTagWrapName(name);
+    changed();
+}
+
+void CodeCanvas::typeTagName(const std::string &text)
+{
+    // Tras el nombre se pueden escribir atributos.
+    if (m_tagName && text.find_first_of("<>\r\n") == std::string::npos)
+        showTagName(*m_tagName + text);
+}
+
+bool CodeCanvas::tagWrapKey(const ui::KeyEvent &event)
+{
+    auto *current = m_engine.document(m_id);
+    if (!current)
+        return false;
+    if (event.key == ui::key::Escape) {
+        current->cancelTagWrap();
+        m_tagName.reset();
+        changed();
+        return true;
+    }
+    if (event.key == ui::key::Return || event.key == ui::key::KeypadEnter || event.key == ui::key::Tab) {
+        if (current->commitTagWrap() == editor::WrapStatus::Ok) {
+            m_tagName.reset();
+            changed();
+        }
+        return true;
+    }
+    if (event.key == ui::key::BackSpace) {
+        std::string name = *m_tagName;
+        // Se quita el carácter entero, no solo su último byte.
+        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80)
+            name.pop_back();
+        if (!name.empty())
+            name.pop_back();
+        showTagName(name);
+        return true;
+    }
+    const bool command = event.modifiers & (ui::ControlModifier | ui::AltModifier);
+    if (!command && !event.text.empty() && static_cast<unsigned char>(event.text[0]) >= 0x20
+        && event.text[0] != 0x7f) {
+        typeTagName(event.text);
+        return true;
+    }
+    // Mayúsculas y otras teclas sin texto no terminan la etiqueta.
+    if (!command && event.text.empty() && event.key != ui::key::Left && event.key != ui::key::Right
+        && event.key != ui::key::Up && event.key != ui::key::Down && event.key != ui::key::Home
+        && event.key != ui::key::End && event.key != ui::key::Delete)
+        return true;
+    finishTagWrap();
+    return false;
+}
+
+void CodeCanvas::finishTagWrap()
+{
+    if (!m_tagName)
+        return;
+    m_tagName.reset();
+    if (auto *current = m_engine.document(m_id)) {
+        if (current->commitTagWrap() != editor::WrapStatus::Ok)
+            current->cancelTagWrap();
+        changed();
+    }
+}
+
+void CodeCanvas::surroundWithEmmet()
+{
+    if (!canSurround() || !window())
+        return;
+    SurroundField &field = surroundOverlay();
+    const editor::DocumentId id = m_id;
+    const editor::Selection original = selection();
+    m_surroundField->onAccept = [this, id, original](const std::string &abbreviation) {
+        m_surroundField->close();
+        setFocus();
+        auto *current = m_engine.document(m_id);
+        // Si el documento o la selección cambiaron, no se envuelve otra cosa.
+        if (!current || m_id != id || !(selection() == original))
+            return;
+        if (current->wrapWithAbbreviation(abbreviation) == editor::WrapStatus::Ok) {
+            m_lastAbbreviation = abbreviation;
+            changed();
+        }
+    };
+    field.open(selectionAnchor(), m_lastAbbreviation);
+}
+
 void CodeCanvas::selectionChanged()
 {
     m_desiredX = -1;
@@ -612,6 +788,8 @@ void CodeCanvas::paste()
 
 bool CodeCanvas::keyPress(const ui::KeyEvent &event)
 {
+    if (m_tagName && tagWrapKey(event))
+        return true;
     editor::Document *current = m_engine.document(m_id);
     if (!current)
         return false;
@@ -773,6 +951,11 @@ ui::TextInputState CodeCanvas::textInputState() const
 
 void CodeCanvas::textInput(const ui::TextInputEvent &event)
 {
+    // Lo que confirma el método de entrada también escribe la etiqueta.
+    if (m_tagName) {
+        typeTagName(event.commit);
+        return;
+    }
     editor::Document *current = m_engine.document(m_id);
     if (!current)
         return;
@@ -799,6 +982,7 @@ void CodeCanvas::textInput(const ui::TextInputEvent &event)
 
 void CodeCanvas::pointerPress(const ui::PointerEvent &event)
 {
+    finishTagWrap();
     // El clic cae donde se ve: la vista previa se descarta sin devolver el desplazamiento.
     endPreview(false);
     if (dismissPalette)
@@ -849,6 +1033,7 @@ void CodeCanvas::focusIn(ui::FocusReason)
 
 void CodeCanvas::focusOut()
 {
+    finishTagWrap();
     m_blink.stop();
     m_preedit.clear();
     m_dragging = false;

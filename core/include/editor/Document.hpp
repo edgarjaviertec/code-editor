@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace editor {
 
@@ -47,6 +48,9 @@ struct MatchingPair {
     TextRange close;
 };
 
+/// Por qué no se puede envolver. «Unavailable»: no hay una sola selección en HTML.
+enum class WrapStatus { Ok, Invalid, Unavailable };
+
 /// Texto, selecciones e historial de un documento.
 class Document {
 public:
@@ -67,6 +71,20 @@ public:
     std::optional<MatchingPair> matchingPair(TextPosition caret) const;
     /// La del cursor principal sin selección, para pintarla: se calcula una vez por texto y posición.
     std::optional<MatchingPair> highlightedPair() const;
+    /// Si hay una sola selección y empieza y acaba en HTML, también en el de un archivo PHP.
+    bool canWrap() const;
+    /// Si «abbreviation» sirve para envolver la selección, sin cambiar nada.
+    WrapStatus checkWrap(std::string_view abbreviation) const;
+    /// Envuelve la selección en un solo paso de deshacer, con el cursor en el primer campo vacío o antes del texto.
+    WrapStatus wrapWithAbbreviation(std::string_view abbreviation);
+    /// Envolver escribiendo la apertura: cada «setTagWrapName» muestra «<nombre atributos>…</nombre>», con el
+    /// cursor en la apertura. «cancel» deja texto, selección e historial como antes; «commit» falla sin un
+    /// nombre válido y sigue abierto. Otra edición lo da por terminado.
+    bool beginTagWrap();
+    bool setTagWrapName(std::string_view name);
+    WrapStatus commitTagWrap();
+    void cancelTagWrap();
+    bool tagWrapActive() const { return m_tagWrap && m_tagWrap->revision == m_revision; }
     /// Lleva cada cursor sin selección al otro extremo de su pareja, en el mismo punto relativo si desde ahí
     /// se puede volver. Los cursores sin pareja y las selecciones no cambian. false si ninguno se movió.
     bool jumpToMatchingPair();
@@ -184,6 +202,18 @@ private:
     std::string m_savedEncoding = "UTF-8";
     Indentation m_indentation;
     mutable Syntax m_syntax;
+    struct TagWrap {
+        Selections selections;
+        UndoStack undo;
+        std::uint64_t revision;
+        std::string name;
+    };
+    std::optional<TagWrap> m_tagWrap;
+    void applyTagWrap(std::string_view name);
+    void revertTagWrap();
+    /// El cambio que pone «range» en cada marca de «markup»; el cursor queda en «field» o, sin él, antes del
+    /// contenido (detrás si «afterContent»).
+    Replacement wrapping(TextRange range, std::string_view markup, int field, bool afterContent) const;
     struct PairCache {
         std::uint64_t revision;
         TextPosition caret;
