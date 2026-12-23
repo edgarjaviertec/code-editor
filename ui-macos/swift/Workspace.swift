@@ -57,6 +57,17 @@ final class ProjectWorkspace {
 
     var hasRoots: Bool { !rows.isEmpty }
     private var indexer: FileIndexer?
+    /// La última búsqueda en archivos de la ventana: la consulta y la fila en que se dejó.
+    var lastSearch: (query: String, url: URL?, line: Int)?
+    var rootCount: Int { rows.filter { $0.depth == 0 }.count }
+    private weak var engine: Engine?
+
+    /// El motor de los documentos, para buscar en lo que aún no se ha guardado.
+    func attach(_ engine: Engine) { self.engine = engine }
+
+    func contentSearch(for query: String) -> ContentSearch? {
+        engine?.makeSearch(workspace: handle, query: query).map(ContentSearch.init(handle:))
+    }
 
     /// Cambia cuando se agregan o quitan raíces o se refresca una rama.
     var revision: UInt64 { ce_workspace_revision(handle) }

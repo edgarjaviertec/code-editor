@@ -32,7 +32,7 @@ final class FileActions {
     }
 
     /// Los archivos se abren en pestañas; las carpetas pasan a la barra lateral.
-    func open(_ urls: [URL]) {
+    func open(_ urls: [URL], then: ((UInt64) -> Void)? = nil) {
         var folders: [URL] = []
         var documents: [URL] = []
         for url in urls {
@@ -53,6 +53,7 @@ final class FileActions {
                     do {
                         let id = try self.engine.finish(job)
                         self.window.show(id)
+                        defer { then?(id) }
                         // Pudo dejar de estar vacía mientras se leía.
                         if let blank = blank, blank != id, self.window.isBlank(blank) {
                             self.window.discard(blank)

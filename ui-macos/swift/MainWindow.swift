@@ -190,6 +190,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
             project = existing
         } else {
             project = ProjectWorkspace()
+            project.attach(engine)
             project.onChange = { [weak self, weak project] in
                 guard let self = self else { return }
                 for id in self.windows.keys {
@@ -234,6 +235,48 @@ final class MainWindow: NSObject, NSWindowDelegate {
         split.page.palette.open()
     }
 
+    func openContentSearch() {
+        guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
+        split.page.find.close(restoreFocus: false)
+        split.page.palette.project = project
+        split.page.palette.openContent()
+    }
+
+    /// El texto seleccionado, si es de una sola línea: con él empieza la búsqueda en archivos.
+    private func selectedLineText(_ id: UInt64) -> String? {
+        guard let selection = try? engine.selection(of: id), !selection.isEmpty,
+              selection.start.line == selection.end.line, let line = try? engine.line(selection.start.line, in: id)
+        else { return nil }
+        let bytes = Array(line.utf8)
+        guard selection.end.column <= bytes.count else { return nil }
+        return String(decoding: bytes[selection.start.column..<selection.end.column], as: UTF8.self)
+    }
+
+    /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
+    private func reveal(_ match: ContentMatch, query: String) {
+        let go: (UInt64) -> Void = { [weak self] id in
+            guard let self = self, let split = self.split(of: id),
+                  let canvas = self.windows[id]?.initialFirstResponder as? CodeCanvasView else { return }
+            // Cambió entre la búsqueda y la apertura: se busca otra vez para elegir.
+            guard let line = try? self.engine.line(match.line, in: id), match.stillMatches(line) else {
+                NSSound.beep()
+                split.page.palette.project = split.sidebar.project
+                split.page.palette.openContent(with: query, notice: localized("The file changed"))
+                return
+            }
+            self.windows[id]?.makeFirstResponder(canvas)
+            canvas.jump(to: TextPosition(line: match.line, column: match.column))
+        }
+        // Ya abierto, aunque se haya borrado del disco: se va a su pestaña.
+        let path = match.url.resolvingSymlinksInPath().path
+        if let id = windows.keys.first(where: { (try? engine.path(of: $0)) == path }) {
+            selectDocument(id)
+            go(id)
+        } else {
+            files.open([match.url], then: go)
+        }
+    }
+
     func openLinePalette() {
         guard let id = currentDocument, let split = split(of: id) else { return }
         split.page.find.close(restoreFocus: false)
@@ -264,6 +307,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let palette = FilePalette(canvas: canvas)
         palette.openFile = { [weak self] url in self?.files.open([url]) }
         palette.addFolder = { [weak self] in self?.addFolder() }
+        palette.selectedText = { [weak self] in self?.selectedLineText(id) }
+        palette.openMatch = { [weak self] match, query in self?.reveal(match, query: query) }
         canvas.dismissPalette = { [weak palette] in
             guard let palette = palette, !palette.isHidden else { return false }
             palette.close(restoreFocus: false)

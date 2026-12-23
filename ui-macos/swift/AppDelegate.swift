@@ -119,6 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.openPalette()
     }
 
+    @objc func openContentSearch(_ sender: Any?) {
+        mainWindow?.openContentSearch()
+    }
+
     @objc func openLinePalette(_ sender: Any?) {
         mainWindow?.openLinePalette()
     }
@@ -185,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, localized("Select All"), #selector(NSText.selectAll(_:)), "a")
         add(editing, localized("Find…"), #selector(openFind(_:)), "f")
         add(editing, localized("Replace…"), #selector(openReplace(_:)), "r")
+        add(editing, localized("Find in Files…"), #selector(openContentSearch(_:)), "f", [.command, .shift])
         add(editing, localized("Go to File…"), #selector(openPalette(_:)), "p")
         add(editing, localized("Go to Line…"), #selector(openLinePalette(_:)), "g", .control)
         add(editing, localized("Surround With…"), #selector(CodeCanvasView.surround(_:)), "j", [.command, .option])

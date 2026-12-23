@@ -314,6 +314,14 @@ final class Engine {
         return FileJob(prepared)
     }
 
+    /// Para ce_search_create: copia las raíces y los documentos sin guardar.
+    func makeSearch(workspace: OpaquePointer, query: String) -> OpaquePointer? {
+        let bytes = Array(query.utf8)
+        return bytes.withUnsafeBufferPointer {
+            ce_search_create(workspace, handle, CEBytes(data: $0.baseAddress, size: $0.count), 0)
+        }
+    }
+
     func finish(_ job: FileJob) throws -> UInt64 {
         var id: CEDocument = 0
         try check(ce_finish_file_job(handle, job.handle, &id))

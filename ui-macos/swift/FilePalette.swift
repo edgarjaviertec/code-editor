@@ -7,7 +7,7 @@ struct FileMatch {
 }
 
 /// Rutas de bytes del motor a URL, sin pasar por texto: un nombre no tiene por qué ser UTF-8 válido.
-private func fileURL(_ path: Data) -> URL {
+func fileURL(_ path: Data) -> URL {
     path.withUnsafeBytes { buffer in
         var bytes = buffer.bindMemory(to: CChar.self).map { $0 }
         bytes.append(0)
@@ -167,6 +167,22 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     var project: ProjectWorkspace?
     var openFile: ((URL) -> Void)?
     var addFolder: (() -> Void)?
+    /// El texto elegido en el documento, si es de una sola línea.
+    var selectedText: (() -> String?)?
+    var openMatch: ((ContentMatch, String) -> Void)?
+    /// Se busca dentro de los archivos en vez de por su nombre.
+    private(set) var isContentMode = false
+    private(set) var contentMatches: [ContentMatch] = []
+    private var contentSearch: ContentSearch?
+    private var contentRevision: UInt64 = 0
+    /// Las filas son de una consulta anterior: se ven, pero no se pueden abrir.
+    private var isStale = false
+    /// Aviso que acompaña al recuento hasta que cambia la consulta.
+    private var notice: String?
+    /// La fila a la que volver si la búsqueda la encuentra y el usuario no se ha movido.
+    private var wanted: (url: URL, line: Int)?
+    private let title = NSTextField(labelWithString: localized("Find in Files"))
+    private let clear = ClearButton(frame: .zero)
     private weak var canvas: CodeCanvasView?
     private let field = NSSearchField()
     private let status = NSTextField(labelWithString: "")
@@ -209,6 +225,10 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private static let minimumRows = 2
     /// Cuánto espera el campo antes de consultar: agrupa varias pulsaciones.
     private static let debounce: TimeInterval = 0.04
+    /// Buscar en el contenido cuesta más que filtrar nombres.
+    private static let contentDebounce: TimeInterval = 0.15
+    private static let headerHeight: CGFloat = 28
+    private static let contentRowHeight: CGFloat = 22
 
     /// Dentro del fondo translúcido el campo hereda una apariencia «vibrante» y se dibujaba gris oscuro. Se le fija
     /// la apariencia normal de la ventana, clara u oscura, para que se vea como los campos de la barra de búsqueda.
@@ -274,6 +294,13 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         scroll.hasVerticalScroller = false
         scroll.drawsBackground = false
         addSubview(scroll)
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        title.isHidden = true
+        addSubview(title)
+        clear.target = self
+        clear.action = #selector(clearQuery)
+        clear.isHidden = true
+        addSubview(clear)
         isHidden = true
     }
 
@@ -285,6 +312,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     /// Alto que pide el contenido, sin pasar de `available`: si no caben 5 filas se muestran
     /// menos, hasta 3. La lista se desplaza por dentro.
     func preferredHeight(available: CGFloat) -> CGFloat {
+        if isContentMode { return contentHeight(available: available) }
         if isLineMode {
             return FilePalette.marginY + FilePalette.fieldHeight
                 + (lineError.isEmpty ? FilePalette.marginY : FilePalette.statusHeight)
@@ -302,6 +330,9 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 
     override func layout() {
         super.layout()
+        title.isHidden = !isContentMode
+        clear.isHidden = !isContentMode || field.stringValue.isEmpty
+        if isContentMode { return layoutContent() }
         field.frame = NSRect(x: FilePalette.marginX, y: bounds.height - FilePalette.marginY - FilePalette.fieldHeight,
                              width: bounds.width - 2 * FilePalette.marginX, height: FilePalette.fieldHeight)
         // En la misma columna que los nombres de archivo.
@@ -321,6 +352,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // Buscar en el documento y esta paleta no capturan texto a la vez.
         canvas?.unmarkText()
         pendingQuery?.cancel()
+        leaveContentMode()
         leaveLineMode()
         lineOnly = false
         currentLine = ""
@@ -337,6 +369,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     func openLine() {
         canvas?.unmarkText()
         stopSearching()
+        leaveContentMode()
         leaveLineMode()
         lineOnly = true
         matches = []
@@ -401,6 +434,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     }
 
     func close(restoreFocus: Bool) {
+        leaveContentMode()
         leaveLineMode()
         pendingQuery?.cancel()
         indexer?.pause()
@@ -413,6 +447,10 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 
     func updateQuery(_ query: String) {
         pendingQuery?.cancel()
+        if isContentMode {
+            if field.stringValue != query { field.stringValue = query }
+            return scheduleContentSearch()
+        }
         if lineOnly || query.hasPrefix(":") {
             if !isLineMode {
                 isLineMode = true
@@ -446,6 +484,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     }
 
     func accept() {
+        if isContentMode { return acceptContent() }
         if isLineMode {
             // Enter sin escribir nada solo cierra: no quita los demás cursores.
             if lineQuery == currentLine { return close(restoreFocus: true) }
@@ -478,7 +517,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         openFile?(url)
     }
 
-    private var rowCount: Int { offersFolder ? 1 : matches.count }
+    private var rowCount: Int { offersFolder ? 1 : isContentMode ? contentMatches.count : matches.count }
 
     private func attachIndexer(query: String) {
         indexer?.onResults = nil
@@ -538,6 +577,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             cell.needsLayout = true
             return cell
         }
+        if isContentMode { return contentCell(tableView, row: row, selected: selected) }
         let match = matches[row]
         let text = NSMutableAttributedString(string: match.name, attributes: attributes(size: 13, color: primary))
         let folder = (match.relative as NSString).deletingLastPathComponent
@@ -575,5 +615,213 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         default: return false
         }
         return true
+    }
+
+    // MARK: - Buscar en archivos
+
+    func openContent(with query: String? = nil, notice: String? = nil) {
+        guard let project = project else { return }
+        canvas?.unmarkText()
+        let selection = query ?? selectedText?()
+        stopSearching()
+        leaveContentMode()
+        leaveLineMode()
+        lineOnly = false
+        currentLine = ""
+        matches = []
+        offersFolder = !project.hasRoots
+        isContentMode = true
+        isHidden = false
+        setContentField()
+        let last = project.lastSearch
+        field.stringValue = selection ?? last?.query ?? ""
+        if let last = last, last.query == field.stringValue, let url = last.url { wanted = (url, last.line) }
+        reloadList()
+        status.stringValue = offersFolder ? localized("No folders open") : ""
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+        self.notice = notice
+        startContentSearch()
+    }
+
+    /// La × nativa se sustituye por la propia, que va a la izquierda del borde.
+    private func setContentField() {
+        (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
+        field.placeholderString = localized("Text to find")
+        field.setAccessibilityLabel(localized("Find in Files"))
+        table.rowHeight = FilePalette.contentRowHeight
+        table.setAccessibilityLabel(localized("Matches"))
+        scroll.contentInsets.top = 0
+        needsLayout = true
+    }
+
+    private func leaveContentMode() {
+        guard isContentMode else { return }
+        rememberPosition()
+        contentSearch?.cancel()
+        contentSearch = nil
+        pendingQuery?.cancel()
+        contentMatches = []
+        wanted = nil
+        isStale = false
+        isContentMode = false
+        status.stringValue = ""
+        table.rowHeight = FilePalette.rowHeight
+        table.setAccessibilityLabel(localized("Files"))
+        scroll.contentInsets.top = FilePalette.listTopPadding
+        setPlainField(false)
+        title.isHidden = true
+        clear.isHidden = true
+        table.reloadData()
+    }
+
+    private func rememberPosition() {
+        let row = table.selectedRow
+        let found = contentMatches.indices.contains(row) ? contentMatches[row] : nil
+        project?.lastSearch = (field.stringValue, found?.url, found?.line ?? 0)
+    }
+
+    @objc private func clearQuery() {
+        field.stringValue = ""
+        window?.makeFirstResponder(field)
+        updateQuery("")
+    }
+
+    private func scheduleContentSearch() {
+        wanted = nil
+        notice = nil
+        isStale = true
+        contentSearch?.cancel()
+        contentSearch = nil
+        needsLayout = true
+        // Sin texto no hay nada que esperar.
+        if field.stringValue.isEmpty { return startContentSearch() }
+        let work = DispatchWorkItem { [weak self] in self?.startContentSearch() }
+        pendingQuery = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + FilePalette.contentDebounce, execute: work)
+    }
+
+    private func startContentSearch() {
+        contentSearch?.cancel()
+        contentSearch = nil
+        guard let project = project, !offersFolder else { return }
+        let query = field.stringValue
+        contentRevision = project.revision
+        guard !query.isEmpty, let search = project.contentSearch(for: query) else {
+            showContent([], status: "")
+            return
+        }
+        contentSearch = search
+        status.stringValue = localized("Searching…")
+        var fresh = true
+        search.onBatch = { [weak self] found, summary, done in
+            guard let self = self, let project = self.project else { return }
+            // Las carpetas cambiaron a media búsqueda: se repite.
+            if project.revision != self.contentRevision { return self.startContentSearch() }
+            let counted = done || summary.matches > 0 ? summary.text : localized("Searching…")
+            let text = [self.notice, counted].compactMap { $0 }.joined(separator: " · ")
+            if fresh {
+                // Las filas anteriores se quedan hasta tener algo que poner: sin parpadeo al escribir.
+                guard done || !found.isEmpty else { return }
+                fresh = false
+                self.showContent(found, status: text)
+            } else {
+                self.appendContent(found, status: text)
+            }
+        }
+        search.start()
+    }
+
+    private func showContent(_ found: [ContentMatch], status text: String) {
+        contentMatches = found
+        isStale = false
+        status.stringValue = text
+        table.reloadData()
+        if !found.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        table.scrollRowToVisible(0)
+        restoreWanted(from: 0)
+        superview?.needsLayout = true
+        needsLayout = true
+    }
+
+    private func appendContent(_ found: [ContentMatch], status text: String) {
+        status.stringValue = text
+        if !found.isEmpty {
+            let start = contentMatches.count
+            contentMatches += found
+            table.insertRows(at: IndexSet(integersIn: start..<contentMatches.count), withAnimation: [])
+            restoreWanted(from: start)
+            superview?.needsLayout = true
+        }
+        needsLayout = true
+    }
+
+    private func restoreWanted(from start: Int) {
+        guard let target = wanted, let row = contentMatches.indices.dropFirst(start).first(where: {
+            contentMatches[$0].url == target.url && contentMatches[$0].line == target.line
+        }) else { return }
+        wanted = nil
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+    }
+
+    private func acceptContent() {
+        if offersFolder {
+            close(restoreFocus: true)
+            addFolder?()
+            return
+        }
+        let row = table.selectedRow
+        guard !isStale, contentMatches.indices.contains(row) else { return }
+        let match = contentMatches[row]
+        let query = field.stringValue
+        close(restoreFocus: true)
+        openMatch?(match, query)
+    }
+
+    /// La ruta relativa; con varias carpetas, con el nombre de la suya delante.
+    private func place(of match: ContentMatch) -> String {
+        guard let project = project, project.rootCount > 1 else { return match.relative }
+        var root = match.url
+        for _ in match.relative.split(separator: "/") { root.deleteLastPathComponent() }
+        return root.lastPathComponent + "/" + match.relative
+    }
+
+    private func contentCell(_ tableView: NSTableView, row: Int, selected: Bool) -> NSView {
+        let id = NSUserInterfaceItemIdentifier("content")
+        let cell = (tableView.makeView(withIdentifier: id, owner: self) as? ContentRowView) ?? {
+            let created = ContentRowView(frame: .zero)
+            created.identifier = id
+            return created
+        }()
+        let match = contentMatches[row]
+        cell.show(match, label: place(of: match), selected: selected)
+        return cell
+    }
+
+    private func contentHeight(available: CGFloat) -> CGFloat {
+        let fixed = FilePalette.headerHeight + FilePalette.fieldHeight + FilePalette.marginY
+        let fitting = Int(max(0, available - fixed - FilePalette.listTopPadding) / FilePalette.contentRowHeight)
+        let limit = min(max(fitting, FilePalette.minimumRows), FilePalette.visibleRows)
+        let rows = min(rowCount, limit)
+        // La lista acaba en la última fila entera: el margen de abajo lo pone «fixed».
+        return fixed + (rows == 0 ? 0 : FilePalette.listTopPadding + CGFloat(rows) * FilePalette.contentRowHeight)
+    }
+
+    private func layoutContent() {
+        let titleSize = title.intrinsicContentSize
+        title.frame = NSRect(x: PaletteCellView.inset - 4, y: bounds.height - 6 - titleSize.height,
+                             width: ceil(titleSize.width), height: titleSize.height)
+        status.isHidden = false
+        status.frame = NSRect(x: title.frame.maxX + 10, y: title.frame.minY,
+                              width: max(0, bounds.width - title.frame.maxX - 20), height: 14)
+        field.frame = NSRect(x: FilePalette.marginX, y: bounds.height - FilePalette.headerHeight - FilePalette.fieldHeight,
+                             width: bounds.width - 2 * FilePalette.marginX, height: FilePalette.fieldHeight)
+        clear.frame = NSRect(x: field.frame.maxX - 28, y: field.frame.midY - 9, width: 18, height: 18)
+        scroll.isHidden = rowCount == 0
+        // El aire bajo el campo va fuera de la lista: dentro, asomaría por él media fila al desplazarse.
+        scroll.frame = NSRect(x: 0, y: FilePalette.marginY, width: bounds.width,
+                              height: max(0, field.frame.minY - FilePalette.listTopPadding - FilePalette.marginY))
+        table.tableColumns[0].width = scroll.contentSize.width
     }
 }

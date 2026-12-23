@@ -139,3 +139,14 @@
 "Word Wrap" = "Ajuste de línea";
 "Fold" = "Plegar";
 "Unfold" = "Desplegar";
+"Find in Files…" = "Buscar en archivos…";
+"Find in Files" = "Buscar en archivos";
+"Text to find" = "Texto a buscar";
+"Matches" = "Coincidencias";
+"Searching…" = "Buscando…";
+"in 1 file" = "en 1 archivo";
+"in %ld files" = "en %ld archivos";
+"showing %ld of %ld lines" = "se muestran %ld de %ld líneas";
+"partial" = "resultado parcial";
+"Clear" = "Borrar";
+"The file changed" = "El archivo cambió";

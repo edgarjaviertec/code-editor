@@ -155,6 +155,56 @@ struct MacTextTests {
         check(first !== project.fileIndexer(), "otra raíz invalida el índice")
     }
 
+    static func contentSearch() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("mac-content-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: folder) }
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("uno\n\t$user = getUser($userId);\n".utf8).write(to: folder.appendingPathComponent("a.php"))
+        try Data("User:hover\n".utf8).write(to: folder.appendingPathComponent("b.css"))
+
+        let engine = try Engine()
+        let canvas = CodeCanvasView(engine: engine, document: try engine.newDocument(""))
+        let palette = FilePalette(canvas: canvas)
+        let project = ProjectWorkspace()
+        project.attach(engine)
+        try project.addRoot(folder)
+        var opened: [(ContentMatch, String)] = []
+        var selected: String? = "user"
+        palette.openMatch = { opened.append(($0, $1)) }
+        palette.selectedText = { selected }
+        palette.project = project
+
+        palette.openContent()
+        check(palette.query == "user", "la selección inicia la consulta")
+        check(wait { palette.contentMatches.count == 2 }, "una fila por línea")
+        let php = palette.contentMatches.firstIndex { $0.relative == "a.php" }!
+        let match = palette.contentMatches[php]
+        check(match.line == 1 && match.column == 2 && match.ranges.count == 3, "tres marcas; la primera tras el $")
+        check(match.stillMatches("\t$user = 1;") && !match.stillMatches("\t$otro = 1;"), "detecta que la línea cambió")
+        palette.moveSelection(php - palette.selectedRow)
+        palette.accept()
+        check(opened.count == 1 && opened[0].0.line == 1 && !palette.isOpen, "Enter entrega la fila y cierra")
+
+        // Al reabrir sin selección vuelve la consulta y la fila en que se dejó.
+        selected = nil
+        palette.openContent()
+        check(palette.query == "user", "recuerda la consulta")
+        check(wait { palette.contentMatches.count == 2 && palette.selectedRow == php }, "recupera la fila")
+
+        // Mientras cambia la consulta, Enter no abre una fila anterior.
+        palette.updateQuery(":hover")
+        palette.accept()
+        check(opened.count == 1, "no se abre una fila vieja")
+        palette.updateQuery("")
+        check(wait { palette.contentMatches.isEmpty }, "una consulta vacía limpia la lista")
+
+        // Cambiar de modo detiene la búsqueda y quita sus filas.
+        palette.open()
+        check(!palette.isContentMode && palette.contentMatches.isEmpty, "el modo de archivos queda limpio")
+        palette.close(restoreFocus: false)
+    }
+
     static func translations() {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../ui-macos/resources").standardizedFileURL
@@ -171,6 +221,7 @@ struct MacTextTests {
         translations()
         try projectSidebar()
         try filePalette()
+        try contentSearch()
         let engine = try Engine()
         let id = try engine.newDocument("")
         let view = CodeCanvasView(engine: engine, document: id)

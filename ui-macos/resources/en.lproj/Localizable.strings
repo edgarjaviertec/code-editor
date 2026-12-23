@@ -139,3 +139,14 @@
 "Word Wrap" = "Word Wrap";
 "Fold" = "Fold";
 "Unfold" = "Unfold";
+"Find in Files…" = "Find in Files…";
+"Find in Files" = "Find in Files";
+"Text to find" = "Text to find";
+"Matches" = "Matches";
+"Searching…" = "Searching…";
+"in 1 file" = "in 1 file";
+"in %ld files" = "in %ld files";
+"showing %ld of %ld lines" = "showing %ld of %ld lines";
+"partial" = "partial";
+"Clear" = "Clear";
+"The file changed" = "The file changed";
