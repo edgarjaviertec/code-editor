@@ -315,10 +315,18 @@ final class Engine {
     }
 
     /// Para ce_search_create: copia las raíces y los documentos sin guardar.
-    func makeSearch(workspace: OpaquePointer, query: String) -> OpaquePointer? {
-        let bytes = Array(query.utf8)
-        return bytes.withUnsafeBufferPointer {
-            ce_search_create(workspace, handle, CEBytes(data: $0.baseAddress, size: $0.count), 0)
+    func makeSearch(workspace: OpaquePointer, query: String, options: ContentOptions) -> OpaquePointer? {
+        let pattern = Array(query.utf8)
+        let directory = Array((options.inDirectory ? options.directoryPath : "").utf8)
+        let mask = Array(options.activeMask.utf8)
+        return pattern.withUnsafeBufferPointer { pattern in
+            directory.withUnsafeBufferPointer { directory in
+                mask.withUnsafeBufferPointer { mask in
+                    ce_search_create(workspace, handle, CEBytes(data: pattern.baseAddress, size: pattern.count),
+                                     options.flags, CEBytes(data: directory.baseAddress, size: directory.count),
+                                     CEBytes(data: mask.baseAddress, size: mask.count))
+                }
+            }
         }
     }
 

@@ -59,14 +59,16 @@ final class ProjectWorkspace {
     private var indexer: FileIndexer?
     /// La última búsqueda en archivos de la ventana: la consulta y la fila en que se dejó.
     var lastSearch: (query: String, url: URL?, line: Int)?
+    var searchOptions = ContentOptions()
+    var firstRootPath: String { rows.first { $0.depth == 0 }.map { String(decoding: $0.path, as: UTF8.self) } ?? "" }
     var rootCount: Int { rows.filter { $0.depth == 0 }.count }
     private weak var engine: Engine?
 
     /// El motor de los documentos, para buscar en lo que aún no se ha guardado.
     func attach(_ engine: Engine) { self.engine = engine }
 
-    func contentSearch(for query: String) -> ContentSearch? {
-        engine?.makeSearch(workspace: handle, query: query).map(ContentSearch.init(handle:))
+    func contentSearch(for query: String, options: ContentOptions) -> ContentSearch? {
+        engine?.makeSearch(workspace: handle, query: query, options: options).map(ContentSearch.init(handle:))
     }
 
     /// Cambia cuando se agregan o quitan raíces o se refresca una rama.

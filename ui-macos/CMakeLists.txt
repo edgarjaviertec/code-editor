@@ -20,6 +20,8 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/FileActions.swift
     swift/FilePalette.swift
     swift/ContentSearch.swift
+    swift/ContentFilters.swift
+    swift/ContentPreview.swift
     swift/SurroundField.swift
     swift/RowMap.swift
     swift/ViewLine.swift

@@ -150,3 +150,13 @@
 "partial" = "partial";
 "Clear" = "Clear";
 "The file changed" = "The file changed";
+"Project" = "Project";
+"Directory" = "Directory";
+"Mask" = "Mask";
+"Clear Filters" = "Clear Filters";
+"Choose Folder" = "Choose Folder";
+"Whole Words" = "Whole Words";
+"mask %@" = "mask %@";
+"That folder does not exist" = "That folder does not exist";
+"Invalid regular expression" = "Invalid regular expression";
+"Find in This Folder…" = "Find in This Folder…";

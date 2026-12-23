@@ -150,3 +150,13 @@
 "partial" = "resultado parcial";
 "Clear" = "Borrar";
 "The file changed" = "El archivo cambió";
+"Project" = "Proyecto";
+"Directory" = "Directorio";
+"Mask" = "Máscara";
+"Clear Filters" = "Limpiar filtros";
+"Choose Folder" = "Elegir carpeta";
+"Whole Words" = "Palabra completa";
+"mask %@" = "máscara %@";
+"That folder does not exist" = "Esa carpeta no existe";
+"Invalid regular expression" = "Expresión regular no válida";
+"Find in This Folder…" = "Buscar en esta carpeta…";

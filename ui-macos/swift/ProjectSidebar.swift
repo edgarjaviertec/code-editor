@@ -40,6 +40,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     var onVisibility: ((Bool) -> Void)?
     var selectDocument: ((UInt64) -> Void)?
     var closeDocument: ((UInt64) -> Void)?
+    var searchFolder: ((String) -> Void)?
     var documents: [OpenDocument] = [] {
         // Se asigna en cada tecla: solo se recarga si algo cambió.
         didSet { if documents != oldValue { refreshRows() } }
@@ -355,8 +356,15 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             item.target = self
             item.representedObject = row.id
         }
+        add(localized("Find in This Folder…"), #selector(searchAction(_:)))
         add(localized("Refresh"), #selector(refreshAction(_:)))
         if row.depth == 0 { add(localized("Remove from Project"), #selector(removeAction(_:))) }
+    }
+
+    @objc private func searchAction(_ sender: NSMenuItem) {
+        guard let node = sender.representedObject as? UInt64,
+              let row = project?.rows.first(where: { $0.id == node }) else { return }
+        searchFolder?(String(decoding: row.path, as: UTF8.self))
     }
 
     @objc private func refreshAction(_ sender: NSMenuItem) {

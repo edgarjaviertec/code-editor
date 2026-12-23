@@ -210,6 +210,45 @@ struct MacTextTests {
         check(wait { palette.contentMatches.count == 200 }, "200 filas como mucho")
         check(palette.statusText.contains("500") && palette.statusText.contains("250"), "recuento: \(palette.statusText)")
 
+        // Los filtros: cada uno recorta, y limpiarlos devuelve el total.
+        func options(_ change: (inout ContentOptions) -> Void) {
+            var next = ContentOptions()
+            change(&next)
+            palette.controls.apply(next)
+        }
+        palette.updateQuery("user")
+        check(wait { palette.contentMatches.count == 2 }, "sin filtros")
+        options { $0.maskEnabled = true; $0.mask = "*.php" }
+        check(wait { palette.contentMatches.map(\.relative) == ["a.php"] }, "máscara")
+        options { $0.maskEnabled = true; $0.mask = "*.md" }
+        check(wait { palette.contentMatches.isEmpty && !palette.controls.clearButton.isHidden },
+              "sin resultados se ofrece limpiar")
+        palette.controls.clearButton.performClick(nil)
+        check(wait { palette.contentMatches.count == 2 }, "limpiar recupera el total")
+        options { $0.caseSensitive = true }
+        check(wait { palette.contentMatches.count == 1 }, "Cc")
+        options { $0.regex = true }
+        palette.updateQuery("(user")
+        check(wait { !palette.statusText.isEmpty && palette.contentMatches.isEmpty }, "regex no válida")
+        palette.accept()
+        check(opened.count == 1 && palette.isOpen, "con regex no válida Enter no abre")
+        palette.updateQuery("(user)")
+        check(wait { palette.contentMatches.count == 2 }, "se corrige sin cerrar")
+        options { $0.inDirectory = true; $0.directory = folder.appendingPathComponent("no-existe").path }
+        check(wait { palette.contentMatches.isEmpty }, "carpeta inválida")
+        options { $0.inDirectory = true; $0.directory = folder.path }
+        palette.updateQuery("user")
+        check(wait { palette.contentMatches.count == 2 }, "en una carpeta")
+        check(wait { palette.preview.shownTitle == palette.contentMatches[palette.selectedRow].relative },
+              "la vista previa acompaña a la fila")
+        palette.moveSelection(1)
+        check(wait { palette.preview.shownTitle == palette.contentMatches[1].relative }, "y cambia con ella")
+        // En poco alto se recorta antes la vista previa que la lista.
+        let tall = palette.preferredHeight(available: 1000)
+        let short = palette.preferredHeight(available: 244)
+        check(short < tall && short <= 244, "cabe en la ventana mínima: \(short)")
+        options { _ in }
+
         // Cambiar de modo detiene la búsqueda y quita sus filas.
         palette.open()
         check(!palette.isContentMode && palette.contentMatches.isEmpty, "el modo de archivos queda limpio")

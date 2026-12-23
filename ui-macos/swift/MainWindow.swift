@@ -235,11 +235,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         split.page.palette.open()
     }
 
-    func openContentSearch() {
+    func openContentSearch(directory: String? = nil) {
         guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
         split.page.find.close(restoreFocus: false)
         split.page.palette.project = project
-        split.page.palette.openContent()
+        split.page.palette.openContent(directory: directory)
     }
 
     /// El texto seleccionado, si es de una sola línea: con él empieza la búsqueda en archivos.
@@ -250,6 +250,16 @@ final class MainWindow: NSObject, NSWindowDelegate {
         let bytes = Array(line.utf8)
         guard selection.end.column <= bytes.count else { return nil }
         return String(decoding: bytes[selection.start.column..<selection.end.column], as: UTF8.self)
+    }
+
+    private func openDocument(_ url: URL) -> UInt64? {
+        let path = url.resolvingSymlinksInPath().path
+        return windows.keys.first { (try? engine.path(of: $0)) == path }
+    }
+
+    /// Lo que se ve es lo que se buscó: un documento abierto, con sus cambios.
+    private func previewSource(_ url: URL) -> PreviewSource? {
+        openDocument(url).map { DocumentPreviewSource(engine: engine, document: $0) }
     }
 
     /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
@@ -268,8 +278,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
             canvas.jump(to: TextPosition(line: match.line, column: match.column))
         }
         // Ya abierto, aunque se haya borrado del disco: se va a su pestaña.
-        let path = match.url.resolvingSymlinksInPath().path
-        if let id = windows.keys.first(where: { (try? engine.path(of: $0)) == path }) {
+        if let id = openDocument(match.url) {
             selectDocument(id)
             go(id)
         } else {
@@ -309,6 +318,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         palette.addFolder = { [weak self] in self?.addFolder() }
         palette.selectedText = { [weak self] in self?.selectedLineText(id) }
         palette.openMatch = { [weak self] match, query in self?.reveal(match, query: query) }
+        palette.openSource = { [weak self] url in self?.previewSource(url) }
         canvas.dismissPalette = { [weak palette] in
             guard let palette = palette, !palette.isHidden else { return false }
             palette.close(restoreFocus: false)
@@ -324,6 +334,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         status.apply(canvas.statusState())
         let split = EditorSplit(page: EditorPage(scroll: scroll, find: find, palette: palette, status: status))
         split.sidebar.openFile = { [weak self] url in self?.files.open([url]) }
+        split.sidebar.searchFolder = { [weak self] path in self?.openContentSearch(directory: path) }
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
         window.contentViewController = split
@@ -586,4 +597,13 @@ private final class EditorBody: NSView {
         find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
         scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
     }
+}
+
+private struct DocumentPreviewSource: PreviewSource {
+    let engine: Engine
+    let document: UInt64
+
+    var lineCount: Int { (try? engine.lineCount(of: document)) ?? 0 }
+    func line(_ index: Int) -> [UInt8] { Array(((try? engine.line(index, in: document)) ?? "").utf8) }
+    func spans(_ index: Int) -> [CESpan] { (try? engine.syntaxSpans(on: index, in: document)) ?? [] }
 }
