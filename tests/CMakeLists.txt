@@ -85,7 +85,7 @@ if(TARGET code_editor_mac)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-macos/swift")
     add_executable(mac_text_test MacTextTests.swift
         "${ui_dir}/Localized.swift" "${ui_dir}/CodeCanvasView.swift" "${ui_dir}/Engine.swift" "${ui_dir}/TextLayout.swift"
-        "${ui_dir}/FindBar.swift" "${ui_dir}/EditorTheme.swift" "${ui_dir}/LineGutter.swift" "${ui_dir}/StatusBar.swift" "${ui_dir}/FilePalette.swift" "${ui_dir}/ContentSearch.swift" "${ui_dir}/ContentFilters.swift" "${ui_dir}/FieldError.swift" "${ui_dir}/ContentPreview.swift" "${ui_dir}/SurroundField.swift" "${ui_dir}/RowMap.swift" "${ui_dir}/ViewLine.swift" "${ui_dir}/ProjectSidebar.swift" "${ui_dir}/Workspace.swift")
+        "${ui_dir}/FindBar.swift" "${ui_dir}/EditorTheme.swift" "${ui_dir}/LineGutter.swift" "${ui_dir}/StatusBar.swift" "${ui_dir}/FilePalette.swift" "${ui_dir}/ContentSearch.swift" "${ui_dir}/ContentFilters.swift" "${ui_dir}/FieldError.swift" "${ui_dir}/Controls.swift" "${ui_dir}/ContentPreview.swift" "${ui_dir}/SurroundField.swift" "${ui_dir}/RowMap.swift" "${ui_dir}/ViewLine.swift" "${ui_dir}/ProjectSidebar.swift" "${ui_dir}/Workspace.swift")
     target_compile_options(mac_text_test PRIVATE -parse-as-library
         "SHELL:-import-objc-header \"${PROJECT_SOURCE_DIR}/ui-macos/bridge/Bridging-Header.h\"")
     set_target_properties(mac_text_test PROPERTIES Swift_LANGUAGE_VERSION 5)

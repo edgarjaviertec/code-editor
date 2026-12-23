@@ -1,14 +1,16 @@
 import AppKit
 
 /// Borde rojo y globo con el motivo para cualquier vista.
-/// Aparece y se quita al momento; `delay` permite esperar a que se deje de escribir.
+/// Aparece y se quita al momento; `delay` permite esperar a que se deje de escribir. El globo va arriba; con
+/// `below`, debajo, para los campos pegados al borde superior de la ventana.
 enum FieldError {
     private static var states: [ObjectIdentifier: State] = [:]
 
-    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0) {
+    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0, below: Bool = false) {
         let key = ObjectIdentifier(control)
         let state = states[key] ?? State(control)
         states[key] = state
+        state.below = below
         state.schedule(message, after: delay)
     }
 
@@ -31,6 +33,7 @@ enum FieldError {
     private final class State {
         private weak var control: NSView?
         private var pending: Timer?
+        var below = false
         private(set) var message = ""
         private var border: Border?
         private var panel: NSPanel?
@@ -77,6 +80,8 @@ enum FieldError {
             panel.backgroundColor = .clear
             panel.hasShadow = true
             panel.ignoresMouseEvents = true
+            // Acompaña a su campo, que sigue a la vista al cambiar de aplicación.
+            panel.hidesOnDeactivate = false
             let box = NSView()
             box.wantsLayer = true
             box.layer?.backgroundColor = NSColor(srgbRed: 1, green: 242 / 255, blue: 243 / 255, alpha: 1).cgColor
@@ -131,10 +136,11 @@ enum FieldError {
             let height = ceil(size.height) + 12
             label.frame = NSRect(x: 10, y: 6, width: width - 20, height: ceil(size.height))
             let target = window.convertToScreen(control.convert(visible, to: nil))
-            var origin = NSPoint(x: target.maxX - width, y: target.maxY + FieldError.gap)
+            let under = target.minY - FieldError.gap - height
+            var origin = NSPoint(x: target.maxX - width, y: below ? under : target.maxY + FieldError.gap)
             if let screen = window.screen?.visibleFrame {
                 // Sin sitio arriba, va debajo.
-                if origin.y + height > screen.maxY { origin.y = target.minY - FieldError.gap - height }
+                if origin.y + height > screen.maxY { origin.y = under }
                 origin.x = min(max(origin.x, screen.minX), screen.maxX - width)
             }
             panel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: true)

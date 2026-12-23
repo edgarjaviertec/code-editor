@@ -230,6 +230,18 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         page.find.open(replace: replace)
     }
 
+    func findStep(backwards: Bool) {
+        guard let id = currentDocument, let page = split(of: id)?.page else { return }
+        page.palette.close(restoreFocus: false)
+        page.find.step(backwards: backwards)
+    }
+
+    func selectAllOccurrences() {
+        guard let id = currentDocument, let page = split(of: id)?.page else { return }
+        page.palette.close(restoreFocus: false)
+        page.find.selectAllOccurrences()
+    }
+
     func openPalette() {
         guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
         split.page.find.close(restoreFocus: false)
@@ -237,24 +249,14 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.page.palette.open()
     }
 
-    func openContentSearch(directory: String? = nil) {
+    func openContentSearch(directory: String? = nil, replace: Bool = false) {
         guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
         split.page.find.close(restoreFocus: false)
         split.page.palette.project = project
         // Como en PhpStorm: si lo último fue la barra lateral, se busca en la carpeta que se señaló en ella.
         let pointed = directory ?? project.sidebarFolder
         project.sidebarFolder = nil
-        split.page.palette.openContent(directory: pointed)
-    }
-
-    /// El texto seleccionado, si es de una sola línea: con él empieza la búsqueda en archivos.
-    private func selectedLineText(_ id: UInt64) -> String? {
-        guard let selection = try? engine.selection(of: id), !selection.isEmpty,
-              selection.start.line == selection.end.line, let line = try? engine.line(selection.start.line, in: id)
-        else { return nil }
-        let bytes = Array(line.utf8)
-        guard selection.end.column <= bytes.count else { return nil }
-        return String(decoding: bytes[selection.start.column..<selection.end.column], as: UTF8.self)
+        split.page.palette.openContent(directory: pointed, replace: replace)
     }
 
     private func openDocument(_ url: URL) -> UInt64? {
@@ -298,6 +300,58 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         window.tabbingMode = .preferred
         syncTabs()
         typing?.makeKey()
+    }
+
+    /// Los archivos cambiados quedan en pestañas, sin guardar.
+    private func replace(in urls: [URL], query: String, with replacement: String, flags: UInt32,
+                         only match: ContentMatch?, done: @escaping (Int, [URL]) -> Void) {
+        var pending = urls[...]
+        var replaced = 0
+        var failed: [URL] = []
+        func next() {
+            guard let url = pending.popFirst() else {
+                if !failed.isEmpty { reportReplaceFailure(failed) }
+                return done(replaced, failed)
+            }
+            loadPreview(url, while: { true }) { [weak self] id in
+                guard let self = self else { return }
+                defer { next() }
+                guard let id = id else { return failed.append(url) }
+                var count = 0
+                do {
+                    if let match = match {
+                        // Cambió desde la búsqueda: no se toca.
+                        guard match.stillMatches(try self.engine.line(match.line, in: id)) else {
+                            self.releasePreview(id)
+                            return failed.append(url)
+                        }
+                        try self.engine.select(TextSelection(
+                            anchor: TextPosition(line: match.line, column: match.column),
+                            cursor: TextPosition(line: match.endLine, column: match.endColumn)), in: id)
+                    }
+                    count = try self.engine.replace(query, with: replacement,
+                                                    flags: flags | (match == nil ? UInt32(CE_FIND_ALL) : 0),
+                                                    scope: nil, in: id)
+                } catch {
+                    failed.append(url)
+                }
+                replaced += count
+                if count > 0 { self.previewEdited(id) } else { self.releasePreview(id) }
+            }
+        }
+        next()
+    }
+
+    private func reportReplaceFailure(_ urls: [URL]) {
+        let alert = NSAlert()
+        alert.messageText = localized("Could not replace in some files")
+        alert.informativeText = urls.prefix(10).map(\.path).joined(separator: "\n")
+        alert.runModal()
+    }
+
+    /// Las pestañas con cambios sin guardar, en el orden en que se ven.
+    var modifiedDocuments: [UInt64] {
+        windows.keys.sorted().filter { (try? engine.isModified($0)) == true }
     }
 
     /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
@@ -357,10 +411,18 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         canvas.openDropped = { [weak self] urls in self?.files.open(urls) }
         scroll.documentView = canvas
         let find = FindBar(engine: engine, document: id, canvas: canvas)
+        canvas.dismissFind = { [weak find] in
+            guard let find = find, find.isOpen else { return false }
+            find.close(restoreFocus: false)
+            return true
+        }
         let palette = FilePalette(canvas: canvas)
         palette.openFile = { [weak self] url in self?.files.open([url]) }
         palette.addFolder = { [weak self] in self?.addFolder() }
-        palette.selectedText = { [weak self] in self?.selectedLineText(id) }
+        palette.selectedText = { [weak self] in self?.engine.selectedText(of: id) }
+        palette.replaceInFiles = { [weak self] urls, query, replacement, flags, match, done in
+            self?.replace(in: urls, query: query, with: replacement, flags: flags, only: match, done: done)
+        }
         palette.openMatch = { [weak self] match, query, edited in
             self?.reveal(match, query: query, edited: edited)
         }
@@ -387,8 +449,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
-        // Ancho 600: es el umbral de la barra de búsqueda; por debajo pasaría a tres filas con «Reemplazar»
-        // abierto y dejaría al editor dos líneas. Alto 260: con la barra de dos filas quedan unas cinco líneas
+        // Ancho 600: la barra de búsqueda cabe holgada. Alto 260: con ella en dos filas quedan unas cinco líneas
         // visibles, y la paleta (3 filas sin barra de pestañas, 2 con ella) cabe de sobra.
         window.contentMinSize = NSSize(width: 600, height: 260)
         window.initialFirstResponder = canvas
@@ -632,9 +693,8 @@ private final class EditorBody: NSView {
 
     override func layout() {
         super.layout()
-        find.arrange(width: bounds.width)
-        let height = find.isHidden ? 0 : find.fittingSize.height
-        find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
+        let height = find.isHidden ? 0 : find.preferredHeight
+        find.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - height))
     }
 }

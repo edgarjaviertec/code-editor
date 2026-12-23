@@ -359,7 +359,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         }
         add(localized("Find in This Folder…"), #selector(searchAction(_:)))
         add(localized("Refresh"), #selector(refreshAction(_:)))
-        if row.depth == 0 { add(localized("Remove from Project"), #selector(removeAction(_:))) }
+        if row.depth == 0 { add(localized("Remove Folder"), #selector(removeAction(_:))) }
     }
 
     @objc private func searchAction(_ sender: NSMenuItem) {

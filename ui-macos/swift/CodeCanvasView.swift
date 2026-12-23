@@ -28,6 +28,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     var openDropped: ([URL]) -> Void = { _ in }
     /// Se llama cuando cambia lo que muestra la barra de estado: cursor, selección, zoom o sangría.
     var onStateChanged: () -> Void = {}
+    /// Escape sin nada más que cancelar cierra la barra de búsqueda; dice si estaba abierta.
+    var dismissFind: () -> Bool = { false }
     /// Cierra la paleta si está abierta y dice si lo hizo. Un clic en el texto la cierra y Escape también,
     /// aunque el foco ya no esté en su campo, como en Sublime Text.
     var dismissPalette: () -> Bool = { false }
@@ -246,7 +248,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         engine.previewReveal(position, in: document)
         updateSize()
         needsDisplay = true
-        center(position)
+        center(position, at: 0.2)
     }
 
     func endPreview(restoringScroll: Bool) {
@@ -273,13 +275,13 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         center(position)
     }
 
-    private func center(_ position: TextPosition) {
+    private func center(_ position: TextPosition, at height: CGFloat = 0.5) {
         widest = max(widest, layout(visibleStart(position.line)).width)
         updateSize()
         guard let clip = enclosingScrollView?.contentView else { return }
         let rect = caretRect(position)
         var origin = clip.bounds.origin
-        origin.y = min(max(0, rect.midY - clip.bounds.height / 2), max(0, frame.height - clip.bounds.height))
+        origin.y = min(max(0, rect.midY - clip.bounds.height * height), max(0, frame.height - clip.bounds.height))
         // En horizontal se vuelve al principio salvo que el destino quede fuera.
         let right = rect.maxX + CodeCanvasView.inset.x
         origin.x = max(0, right - clip.bounds.width)
@@ -883,7 +885,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 inputContext?.discardMarkedText()
                 reload()
             }
-            if (try? engine.keepPrimary(in: document)) == true { selectionChanged() }
+            if (try? engine.keepPrimary(in: document)) == true { selectionChanged() } else { _ = dismissFind() }
         default: break
         }
     }

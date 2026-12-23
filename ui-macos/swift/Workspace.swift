@@ -64,6 +64,7 @@ final class ProjectWorkspace {
     var searchOptions = ContentOptions()
     var firstRootPath: String { rows.first { $0.depth == 0 }.map { String(decoding: $0.path, as: UTF8.self) } ?? "" }
     var rootCount: Int { rows.filter { $0.depth == 0 }.count }
+    var rootPaths: [String] { rows.filter { $0.depth == 0 }.map { String(decoding: $0.path, as: UTF8.self) } }
     private weak var engine: Engine?
 
     /// El motor de los documentos, para buscar en lo que aún no se ha guardado.

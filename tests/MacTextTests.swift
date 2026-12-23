@@ -228,6 +228,32 @@ struct MacTextTests {
         _ = wait { false }
         check(palette.contentMatches.isEmpty, "no llegan filas de consultas anteriores")
 
+        // Varias líneas: una fila por coincidencia, en su primera línea.
+        try Data("uno\nalfa\n  beta fin\n".utf8).write(to: folder.appendingPathComponent("multi.txt"))
+        palette.updateQuery("alfa\n  beta")
+        check(wait { palette.contentMatches.count == 1 }, "varias líneas en archivos")
+        if let found = palette.contentMatches.first {
+            check(found.line == 1 && found.endLine == 2 && found.endColumn == 6,
+                  "dónde empieza y termina: \(found.line) \(found.endLine) \(found.endColumn)")
+        }
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("multi.txt"))
+
+        // Reemplazar en archivos: los botones esperan a la búsqueda y entregan los archivos.
+        var requested: [(files: [String], replacement: String, one: Bool)] = []
+        palette.replaceInFiles = { urls, _, replacement, _, match, done in
+            requested.append((urls.map(\.lastPathComponent).sorted(), replacement, match != nil))
+            done(1, [])
+        }
+        palette.openContent(with: "user", replace: true)
+        check(palette.isReplaceMode && !palette.replaceButton.isEnabled, "sin resultados aún no se reemplaza")
+        check(wait { palette.replaceButton.isEnabled && palette.replaceAllButton.isEnabled }, "con resultados sí")
+        palette.replaceField.stringValue = "admin"
+        palette.replaceButton.performClick(nil)
+        check(requested.count == 1 && requested.first?.one == true && requested.first?.replacement == "admin"
+              && palette.isOpen, "Replace cambia una y sigue abierto")
+        palette.openContent()
+        check(!palette.isReplaceMode && palette.replaceButton.isHidden, "Buscar en archivos vuelve sin botones")
+
         // 250 líneas con dos apariciones: se cuentan todas y se muestran 200.
         try Data(String(repeating: "zeta zeta\n", count: 250).utf8).write(to: folder.appendingPathComponent("c.txt"))
         palette.updateQuery("zeta")
@@ -294,8 +320,7 @@ struct MacTextTests {
         check(wait { FieldError.message(on: palette.controls.directoryField) != nil }, "carpeta señalada")
         options { _ in }
         check(wait { FieldError.message(on: palette.controls.directoryField) == nil }, "carpeta corregida")
-        check(wait { (0..<palette.controls.maskField.numberOfItems).contains {
-            palette.controls.maskField.itemObjectValue(at: $0) as? String == "*.php" } }, "extensiones de las carpetas")
+        check(wait { palette.controls.maskItems.contains("*.php") }, "extensiones de las carpetas")
 
         // El ámbito elegido se recuerda, también en otra pestaña.
         ContentControls.chosenInDirectory = nil
@@ -906,15 +931,42 @@ struct MacTextTests {
         findHost.addSubview(findCanvas)
         findHost.addSubview(find)
         window.contentView = findHost
+        findCanvas.onStateChanged = { [weak find] in find?.documentMayHaveChanged() }
         find.open()
-        func field(in parent: NSView) -> NSTextField? {
-            if let field = parent as? NSTextField, field.accessibilityIdentifier() == "editor:findQuery" {
+        func field(in parent: NSView) -> SearchArea? {
+            if let field = parent as? SearchArea, field.editor.accessibilityIdentifier() == "editor:findQuery" {
                 return field
             }
             return parent.subviews.lazy.compactMap { field(in: $0) }.first
         }
         if let query = field(in: find) {
             query.stringValue = "apple"
+            find.step(backwards: false)
+            check(wait { query.countText == "1 of 3" }, "lugar de la coincidencia: \(query.countText)")
+            find.step(backwards: false)
+            check(wait { query.countText == "2 of 3" }, "siguiente: \(query.countText)")
+            find.step(backwards: true)
+            check(wait { query.countText == "1 of 3" }, "anterior: \(query.countText)")
+            findCanvas.doCommand(by: NSSelectorFromString("moveToEndOfDocument:"))
+            check(wait { query.countText == "3 matches" }, "fuera de una coincidencia, solo el total")
+            query.stringValue = "zzz"
+            find.step(backwards: false)
+            check(wait { query.countText == "0 matches" && query.textColor == .systemRed }, "sin resultados en rojo")
+            query.stringValue = "apple"
+            check(find.preferredHeight == 48, "una fila: \(find.preferredHeight)")
+            find.open(replace: true)
+            check(find.preferredHeight == 84, "dos con reemplazar: \(find.preferredHeight)")
+            query.stringValue = "a\nb\nc\nd\ne"
+            check(query.preferredHeight == 60, "crece hasta tres líneas: \(query.preferredHeight)")
+            query.stringValue = "apple\ncherry"
+            find.step(backwards: false)
+            check(wait { query.countText == "1 of 1" }, "varias líneas: \(query.countText)")
+            find.close(restoreFocus: false)
+            find.open(replace: true)
+            check(query.stringValue == "apple\ncherry", "se rellena con la selección: \(query.stringValue)")
+            query.stringValue = "apple"
+            try engine.select(TextSelection(anchor: TextPosition(line: 0, column: 0),
+                                            cursor: TextPosition(line: 0, column: 0)), in: findID)
             find.findAll()
             check(find.isHidden, "Find All cierra la barra")
             check(window.firstResponder === findCanvas, "Find All devuelve el foco al editor")

@@ -64,6 +64,8 @@ final class CountJob {
 
     func perform() { ce_perform_count_job(handle) }
     func cancel() { ce_cancel_count_job(handle) }
+    /// El lugar de la selección entre las coincidencias, desde 1; 0 si no era una.
+    var position: Int { Int(ce_count_job_position(handle)) }
 }
 
 /// Línea desde cero y columna en bytes UTF-8.
@@ -693,5 +695,23 @@ final class Engine {
         guard code == Int32(CE_OK) else { throw EngineError(code: code) }
         // Se copia ya: los bytes son prestados del motor.
         return String(decoding: UnsafeBufferPointer(start: bytes.data, count: bytes.size), as: UTF8.self)
+    }
+}
+
+extension Engine {
+    /// Lo seleccionado, con sus saltos de línea; nil si no hay nada.
+    func selectedText(of document: UInt64) -> String? {
+        guard let selection = try? selection(of: document), !selection.isEmpty,
+              let lines = try? lines(selection.start.line, count: selection.end.line - selection.start.line + 1,
+                                     in: document), let first = lines.first, let last = lines.last
+        else { return nil }
+        func piece(_ line: String, _ from: Int, _ to: Int) -> String {
+            let bytes = Array(line.utf8)
+            let low = min(from, bytes.count)
+            return String(decoding: bytes[low..<max(low, min(to, bytes.count))], as: UTF8.self)
+        }
+        if lines.count == 1 { return piece(first, selection.start.column, selection.end.column) }
+        return ([piece(first, selection.start.column, .max)] + lines.dropFirst().dropLast()
+                + [piece(last, 0, selection.end.column)]).joined(separator: "\n")
     }
 }

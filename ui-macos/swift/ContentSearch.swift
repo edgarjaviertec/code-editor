@@ -10,6 +10,9 @@ struct ContentMatch {
     let ranges: [Range<Int>]
     /// Resaltado de sintaxis del tramo, en bytes de la línea real.
     var spans: [(range: Range<Int>, style: Int)] = []
+    /// Dónde termina la primera coincidencia, si sigue en otras líneas.
+    var endLine = 0
+    var endColumn = 0
 
     var column: Int { ranges.first?.lowerBound ?? 0 }
 
@@ -49,6 +52,8 @@ final class ContentSearch {
     private let queue = DispatchQueue(label: "code-editor.content-search", qos: .userInitiated)
     /// Solo se toca en el hilo principal.
     private var cancelled = false
+    /// Todos los archivos con coincidencias hasta ahora, tengan fila o no. Del hilo principal.
+    private(set) var files: [URL] = []
 
     /// Cuánto se juntan las filas antes de entregarlas. La primera tanda sale en cuanto existe.
     private static let batch: TimeInterval = 0.05
@@ -73,9 +78,10 @@ final class ContentSearch {
             var complete: Int32 = 0
             var code = Int32(CE_OK)
             var rows: [ContentMatch] = []
+            var found: [URL] = []
             repeat {
                 code = ce_search_advance(handle, 1, &complete)
-                rows += takeRows()
+                rows += takeRows(files: &found)
             } while code == Int32(CE_OK) && complete == 0
                 && (delivered || rows.isEmpty) && Date().timeIntervalSince(start) < ContentSearch.batch
             var totals = CESearchTotals()
@@ -85,6 +91,7 @@ final class ContentSearch {
             let done = complete != 0 || code != Int32(CE_OK)
             DispatchQueue.main.async { [self] in
                 guard !cancelled else { return }
+                files += found
                 onBatch?(rows, summary, done)
                 if !done { step(delivered: delivered || !rows.isEmpty) }
             }
@@ -92,9 +99,15 @@ final class ContentSearch {
     }
 
     /// Solo en la cola.
-    private func takeRows() -> [ContentMatch] {
+    private func takeRows(files: inout [URL]) -> [ContentMatch] {
         var count = 0
         guard ce_search_take(handle, &count) == Int32(CE_OK) else { return [] }
+        for index in 0..<ce_search_file_count(handle) {
+            var path = CEBytes(data: nil, size: 0)
+            if ce_search_file(handle, index, &path) == Int32(CE_OK) {
+                files.append(fileURL(Data(bytes: path.data, count: path.size)))
+            }
+        }
         return (0..<count).compactMap { index in
             var row = CESearchRow()
             guard ce_search_row(handle, index, &row) == Int32(CE_OK) else { return nil }
@@ -108,7 +121,8 @@ final class ContentSearch {
                                 ranges: ranges.map { Int($0.start)..<Int($0.end) },
                                 spans: UnsafeBufferPointer(start: row.spans, count: row.span_count).map {
                                     (Int($0.start)..<Int($0.start + $0.length), Int($0.style))
-                                })
+                                },
+                                endLine: Int(row.end_line), endColumn: Int(row.end_column))
         }
     }
 }
@@ -202,61 +216,5 @@ final class ContentRowView: NSView {
         // La etiqueta deja 2 pt a cada lado de su texto.
         code.frame = NSRect(x: ContentRowView.inset - 2, y: ((bounds.height - codeHeight) / 2).rounded(),
                             width: max(0, width - placeWidth - ContentRowView.gap), height: codeHeight)
-    }
-}
-
-/// Un botón que puede quedar encima de un campo de texto y conserva la flecha.
-class ArrowButton: NSButton {
-    private var pointerArea: NSTrackingArea?
-
-    // Encima del campo de texto los rectángulos de puntero de AppKit no bastan: se pone a cada movimiento.
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area = pointerArea { removeTrackingArea(area) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
-                                                         .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        pointerArea = area
-    }
-
-    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
-    override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
-}
-
-/// La × para vaciar el campo: sin fondo en reposo y dentro de un círculo gris muy claro con el puntero encima.
-final class ClearButton: ArrowButton {
-    private var isHovered = false
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        isBordered = false
-        imagePosition = .imageOnly
-        refusesFirstResponder = true
-        contentTintColor = .secondaryLabelColor
-        setAccessibilityLabel(localized("Clear"))
-        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
-    }
-
-    required init?(coder: NSCoder) { fatalError("El botón se crea solo desde código") }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        isHovered = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if isHovered {
-            NSColor.labelColor.withAlphaComponent(0.09).setFill()
-            NSBezierPath(ovalIn: bounds).fill()
-        }
-        super.draw(dirtyRect)
     }
 }

@@ -82,7 +82,16 @@ final class ContentPreviewView: NSView {
         setAccessibilityLabel(text)
         var marks: [Int: [(range: Range<Int>, bytes: [UInt8])]] = [:]
         for other in matches where other.url == url {
-            marks[other.line] = other.ranges.compactMap { range in
+            // El resto de una coincidencia de varias líneas: las de en medio enteras y la última hasta donde acaba.
+            var line = other.line + 1
+            while line <= other.endLine, let text = try? engine.line(line, in: document) {
+                let bytes = Array(text.utf8)
+                let end = line == other.endLine ? min(other.endColumn, bytes.count) : bytes.count
+                marks[line, default: []].append((0..<end, Array(bytes[0..<end])))
+                line += 1
+            }
+            marks[other.line, default: []] += other.ranges.compactMap {
+                range -> (range: Range<Int>, bytes: [UInt8])? in
                 let inSnippet = (range.lowerBound - other.snippetStart)..<(range.upperBound - other.snippetStart)
                 guard inSnippet.lowerBound >= 0, inSnippet.upperBound <= other.snippet.count else { return nil }
                 return (range, Array(other.snippet[inSnippet]))

@@ -22,6 +22,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/ContentSearch.swift
     swift/ContentFilters.swift
     swift/FieldError.swift
+    swift/Controls.swift
     swift/ContentPreview.swift
     swift/SurroundField.swift
     swift/RowMap.swift

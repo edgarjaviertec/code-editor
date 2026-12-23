@@ -111,6 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.openFind()
     }
 
+    @objc func findNext(_ sender: Any?) { mainWindow?.findStep(backwards: false) }
+    @objc func findPrevious(_ sender: Any?) { mainWindow?.findStep(backwards: true) }
+    @objc func selectAllOccurrences(_ sender: Any?) { mainWindow?.selectAllOccurrences() }
+
     @objc func openReplace(_ sender: Any?) {
         mainWindow?.openFind(replace: true)
     }
@@ -121,6 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openContentSearch(_ sender: Any?) {
         mainWindow?.openContentSearch()
+    }
+
+    @objc func replaceInFiles(_ sender: Any?) {
+        mainWindow?.openContentSearch(replace: true)
     }
 
     @objc func openLinePalette(_ sender: Any?) {
@@ -145,6 +153,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // En la vista previa sin cambios no hay nada que escribir.
         if main.window(of: id) == nil { return }
         main.files.save(id)
+    }
+
+    /// Uno tras otro: cada guardado puede preguntar. Cancelar uno detiene los demás.
+    @objc func saveAllDocuments(_ sender: Any?) {
+        guard let main = mainWindow else { return }
+        var pending = main.modifiedDocuments[...]
+        func next() {
+            guard let id = pending.popFirst() else { return }
+            main.files.save(id) { saved in
+                if saved { next() }
+            }
+        }
+        next()
     }
 
     @objc func saveDocumentAs(_ sender: Any?) {
@@ -180,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         file.addItem(.separator())
         add(file, localized("Save"), #selector(saveDocument(_:)), "s")
         add(file, localized("Save As…"), #selector(saveDocumentAs(_:)), "s", [.command, .shift])
+        add(file, localized("Save All"), #selector(saveAllDocuments(_:)), "s", [.command, .option])
         file.addItem(.separator())
         add(file, localized("Close Tab"), #selector(NSWindow.performClose(_:)), "w")
         // Las acciones las atiende la vista con el foco, o el campo de un panel.
@@ -193,12 +215,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(editing, localized("Select All"), #selector(NSText.selectAll(_:)), "a")
         add(editing, localized("Find…"), #selector(openFind(_:)), "f")
         add(editing, localized("Replace…"), #selector(openReplace(_:)), "r")
+        add(editing, localized("Find Next"), #selector(findNext(_:)), "g")
+        add(editing, localized("Find Previous"), #selector(findPrevious(_:)), "g", [.command, .shift])
         add(editing, localized("Find in Files…"), #selector(openContentSearch(_:)), "f", [.command, .shift])
+        add(editing, localized("Replace in Files…"), #selector(replaceInFiles(_:)), "r", [.command, .shift])
         add(editing, localized("Go to File…"), #selector(openPalette(_:)), "p")
         add(editing, localized("Go to Line…"), #selector(openLinePalette(_:)), "g", .control)
         add(editing, localized("Surround With…"), #selector(CodeCanvasView.surround(_:)), "j", [.command, .option])
         add(editing, localized("Jump to Matching Bracket"), #selector(CodeCanvasView.jumpToMatchingPair(_:)), "m", .control)
         add(editing, localized("Select Next Occurrence"), #selector(CodeCanvasView.selectNextOccurrence(_:)), "d")
+        add(editing, localized("Select All Occurrences"), #selector(selectAllOccurrences(_:)), "g", [.control, .command])
         add(editing, localized("Expand Abbreviation"), #selector(CodeCanvasView.expandAbbreviation(_:)), "e", [.control, .option])
         let view = submenu(localized("View"))
         add(view, localized("Show or Hide Sidebar"), #selector(toggleProjectSidebar(_:)), "b")
