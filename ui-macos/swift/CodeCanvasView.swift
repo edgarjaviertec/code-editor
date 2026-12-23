@@ -91,10 +91,6 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: .iBeam)
-    }
-
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
@@ -904,22 +900,50 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             foldsChanged()
             return true
         }
+        guard let (view, marker) = marker(at: point) else { return false }
+        let target = view.position(marker.column)
+        engine.unfold(marker.anchor, in: document)
+        foldsChanged()
+        select(TextSelection(target))
+        return true
+    }
+
+    /// El marcador de pliegue bajo un punto del texto.
+    private func marker(at point: NSPoint) -> (ViewLine, ViewLine.Marker)? {
+        let row = Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight))
+        guard row >= 0, row < rowCount else { return nil }
+        let start = line(atRow: row)
         let view = viewLine(start)
-        guard !view.markers.isEmpty else { return false }
+        guard !view.markers.isEmpty else { return nil }
         let shaped = layout(view)
         let starts = breaks(start, shaped)
         let index = min(row - firstRow(start), starts.count - 1)
         let x = point.x - textLeft - shift(index, starts, shaped)
-        for marker in view.markers where marker.column >= starts[index] {
-            if x >= shaped.x(column: marker.column) && x <= shaped.x(column: marker.column + marker.length) {
-                let target = view.position(marker.column)
-                engine.unfold(marker.anchor, in: document)
-                foldsChanged()
-                select(TextSelection(target))
-                return true
-            }
+        let found = view.markers.first {
+            $0.column >= starts[index] && x >= shaped.x(column: $0.column) && x <= shaped.x(column: $0.column + $0.length)
         }
-        return false
+        return found.map { (view, $0) }
+    }
+
+    /// Mano donde un clic pliega o despliega, flecha en el resto del margen y cursor de texto en el código.
+    func pointerShape(at point: NSPoint) -> NSCursor {
+        guard LineGutter.isShown && point.x - scrolledX < textLeft else {
+            return marker(at: point) != nil ? .pointingHand : .iBeam
+        }
+        let row = Int(floor((point.y - CodeCanvasView.inset.y) / style.lineHeight))
+        guard point.x - scrolledX >= textLeft - LineGutter.trailing, row >= 0, row < rowCount else { return .arrow }
+        let start = line(atRow: row)
+        return firstRow(start) == row && engine.foldState(start, in: document) != 0 ? .pointingHand : .arrow
+    }
+
+    private func updatePointer(_ event: NSEvent) {
+        // El área de seguimiento también avisa con la paleta u otra vista encima.
+        guard window?.contentView?.hitTest(event.locationInWindow) === self else { return }
+        pointerShape(at: convert(event.locationInWindow, from: nil)).set()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        updatePointer(event)
     }
 
     @objc func foldBlock(_ sender: Any?) {
@@ -937,7 +961,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow,
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
+                                                              .activeInKeyWindow,
                                                               .inVisibleRect], owner: self, userInfo: nil))
     }
 
@@ -951,6 +976,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         super.mouseMoved(with: event)
         let local = convert(event.locationInWindow, from: nil)
         hover(LineGutter.isShown && local.x - scrolledX < textLeft)
+        updatePointer(event)
     }
 
     override func mouseExited(with event: NSEvent) {

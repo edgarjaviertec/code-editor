@@ -337,6 +337,13 @@ struct MacTextTests {
         check(engine.hasFolds(in: id), "clic en la flecha pliega")
         check(try engine.selections(of: id).items[0].cursor.line == 3, "sin mover el cursor")
         let marker = inView(5)
+        let last = inView(17)
+        func shape(_ x: CGFloat, _ y: CGFloat) -> NSCursor { view.pointerShape(at: NSPoint(x: x, y: y)) }
+        check(shape(opening.minX - 6, opening.midY) == .pointingHand, "mano en la flecha de plegado")
+        check(shape(marker.minX + 6, marker.midY) == .pointingHand, "mano en el marcador")
+        check(shape(opening.minX - 30, opening.midY) == .arrow, "flecha sobre los números")
+        check(shape(last.minX - 6, last.midY) == .arrow, "flecha donde no hay bloque")
+        check(shape(opening.minX + 2, opening.midY) == .iBeam, "cursor de texto en el código")
         click(NSPoint(x: marker.minX + 6, y: marker.midY))
         check(!engine.hasFolds(in: id), "clic en el marcador abre")
         clear()

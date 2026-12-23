@@ -1249,6 +1249,17 @@ TEST_F(CutefishTest, ClicksFoldAndUnfoldAndEachTabKeepsItsView)
     const ui::RectF opener = canvas->caretRectAt({0, 4});
     click({canvas->textLeft() - 6, opener.y + opener.height / 2});
     ASSERT_EQ(document.folds().size(), 1u) << "clic en la flecha";
+    const auto shapeAt = [&](ui::PointF at) {
+        ui::TestInput::movePointer(window.window(), canvas->mapToWindow(at));
+        return canvas->cursorShape();
+    };
+    const double middle = opener.y + opener.height / 2;
+    EXPECT_EQ(shapeAt({canvas->textLeft() - 6, middle}), ui::CursorShape::Pointer) << "mano en la flecha de plegado";
+    EXPECT_EQ(shapeAt({opener.x + 8, middle}), ui::CursorShape::Pointer) << "mano en el marcador";
+    EXPECT_EQ(shapeAt({canvas->textLeft() - 30, middle}), ui::CursorShape::Default) << "flecha sobre los números";
+    EXPECT_EQ(shapeAt({canvas->textLeft() - 6, middle + opener.height}), ui::CursorShape::Default)
+        << "flecha donde no hay bloque";
+    EXPECT_EQ(shapeAt({canvas->textLeft() + 2, middle}), ui::CursorShape::Text) << "cursor de texto en el código";
     EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{3, 0})) << "sin mover el cursor";
     click({opener.x + 8, opener.y + opener.height / 2});
     EXPECT_TRUE(document.folds().empty()) << "clic en el marcador";

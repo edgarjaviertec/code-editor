@@ -1324,9 +1324,28 @@ bool CodeCanvas::clickFold(ui::PointF point)
         foldsChanged();
         return true;
     }
+    const auto found = markerAt(point);
+    if (!found)
+        return false;
+    const auto &[view, marker] = *found;
+    const editor::TextPosition target = view.position(marker.column);
+    current->unfold(marker.anchor);
+    foldsChanged();
+    select({target, target});
+    return true;
+}
+
+std::optional<std::pair<editor::ViewLine, editor::ViewLine::Marker>> CodeCanvas::markerAt(ui::PointF point) const
+{
+    const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
+    const int row = static_cast<int>(std::floor((point.y - insetY) / height));
+    if (row < 0 || row >= rowCount())
+        return std::nullopt;
+    const editor::RowMap *map = rows();
+    const int start = map ? map->rowAt(row).line : row;
     const editor::ViewLine view = viewAt(start);
     if (view.markers.empty())
-        return false;
+        return std::nullopt;
     const auto layout = lineLayout(start, modeOf(*this));
     const std::vector<int> starts = breaks(start, layout);
     const int index = std::min(row - firstRow(start), static_cast<int>(starts.size()) - 1);
@@ -1335,15 +1354,39 @@ bool CodeCanvas::clickFold(ui::PointF point)
         const int end = marker.column + static_cast<int>(marker.label.size());
         // «...» mide pocos puntos en la letra de Cutefish: se admite un margen al apuntar.
         if (marker.column >= starts[static_cast<std::size_t>(index)] && x >= layout.cursorToX(marker.column) - 4
-            && x <= layout.cursorToX(end) + 4) {
-            const editor::TextPosition target = view.position(marker.column);
-            current->unfold(marker.anchor);
-            foldsChanged();
-            select({target, target});
-            return true;
-        }
+            && x <= layout.cursorToX(end) + 4)
+            return std::make_pair(view, marker);
     }
-    return false;
+    return std::nullopt;
+}
+
+// Mano donde un clic pliega o despliega, flecha en el resto del margen y cursor de texto en el código.
+void CodeCanvas::updatePointer(ui::PointF point)
+{
+    const double x = point.x - m_scroll.scrollPosition().x;
+    if (!LineGutter::isShown() || x >= textLeft()) {
+        setCursorShape(markerAt(point) ? ui::CursorShape::Pointer : ui::CursorShape::Text);
+        return;
+    }
+    setCursorShape(onFoldArrow(point) ? ui::CursorShape::Pointer : ui::CursorShape::Default);
+}
+
+bool CodeCanvas::onFoldArrow(ui::PointF point) const
+{
+    const auto *current = document();
+    const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
+    const int row = static_cast<int>(std::floor((point.y - insetY) / height));
+    if (!current || point.x - m_scroll.scrollPosition().x < textLeft() - LineGutter::padding || row < 0
+        || row >= rowCount())
+        return false;
+    const editor::RowMap *map = rows();
+    const int start = map ? map->rowAt(row).line : row;
+    if (firstRow(start) != row)
+        return false;
+    const auto &folds = current->folds();
+    return current->foldableAt(start)
+        || std::any_of(folds.begin(), folds.end(),
+                       [&](const editor::Fold &fold) { return fold.anchor.line == start; });
 }
 
 void CodeCanvas::hoverGutter(bool inside)
@@ -1356,6 +1399,7 @@ void CodeCanvas::hoverGutter(bool inside)
 
 void CodeCanvas::hoverMove(const ui::PointerEvent &event)
 {
+    updatePointer(event.position);
     hoverGutter(LineGutter::isShown() && event.position.x - m_scroll.scrollPosition().x < textLeft());
 }
 

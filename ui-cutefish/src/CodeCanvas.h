@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -163,6 +164,9 @@ private:
     void foldsChanged();
     /// Un clic en la flecha del margen o en un marcador; false si no cayó en ninguno.
     bool clickFold(ui::PointF point);
+    std::optional<std::pair<editor::ViewLine, editor::ViewLine::Marker>> markerAt(ui::PointF point) const;
+    void updatePointer(ui::PointF point);
+    bool onFoldArrow(ui::PointF point) const;
     void drawFoldArrow(ui::Painter &painter, int line, double top, double height) const;
     void hoverGutter(bool inside);
     /// Con el ratón sobre el margen se ven las flechas de plegado.
