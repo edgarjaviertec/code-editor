@@ -427,3 +427,33 @@ msgid "in 1 file"
 msgid_plural "in {n} files"
 msgstr[0] "en 1 archivo"
 msgstr[1] "en {n} archivos"
+
+msgid "Project"
+msgstr "Proyecto"
+
+msgid "Directory"
+msgstr "Directorio"
+
+msgid "Mask"
+msgstr "Máscara"
+
+msgid "Clear Filters"
+msgstr "Limpiar filtros"
+
+msgid "Choose Folder"
+msgstr "Elegir carpeta"
+
+msgid "Whole Words"
+msgstr "Palabra completa"
+
+msgid "mask {mask}"
+msgstr "máscara {mask}"
+
+msgid "That folder does not exist"
+msgstr "Esa carpeta no existe"
+
+msgid "Invalid regular expression"
+msgstr "Expresión regular no válida"
+
+msgid "Find in This Folder…"
+msgstr "Buscar en esta carpeta…"

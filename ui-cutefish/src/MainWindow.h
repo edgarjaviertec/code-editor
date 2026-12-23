@@ -60,7 +60,7 @@ public:
     void openFind(bool replace = false);
     void openPalette();
     void openLinePalette();
-    void openContentSearch();
+    void openContentSearch(const std::string &directory = {});
     /// Deja el cursor delante de la coincidencia; si la línea cambió, busca otra vez.
     void showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query);
     /// Agrega la carpeta a la barra y la muestra.

@@ -1360,6 +1360,47 @@ TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
     palette->updateQuery("");
     ASSERT_TRUE(Driver::waitFor([&] { return palette->contentMatches().empty(); }));
 
+    // Los filtros: cada uno recorta, y limpiarlos devuelve el total.
+    const auto options = [&](auto change) {
+        ContentOptions next;
+        change(next);
+        palette->controls().apply(next);
+    };
+    const auto found = [&](std::size_t count) {
+        return Driver::waitFor([&] { return palette->contentMatches().size() == count; });
+    };
+    palette->updateQuery("user");
+    ASSERT_TRUE(found(2));
+    options([](ContentOptions &o) { o.maskEnabled = true; o.mask = "*.php"; });
+    ASSERT_TRUE(found(1));
+    options([](ContentOptions &o) { o.maskEnabled = true; o.mask = "*.md"; });
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->contentMatches().empty()
+                                          && palette->controls().clearButton->isVisible(); }));
+    palette->controls().clearButton->onClicked();
+    ASSERT_TRUE(found(2));
+    options([](ContentOptions &o) { o.caseSensitive = true; });
+    ASSERT_TRUE(found(1));
+    options([](ContentOptions &o) { o.regex = true; });
+    palette->updateQuery("(user");
+    ASSERT_TRUE(found(0));
+    palette->accept();
+    EXPECT_EQ(opened.size(), 1u);
+    EXPECT_TRUE(palette->isOpen());
+    palette->updateQuery("(user)");
+    ASSERT_TRUE(found(2));
+    options([&](ContentOptions &o) { o.inDirectory = true; o.directory = (folder / "falta").string(); });
+    ASSERT_TRUE(found(0));
+    options([&](ContentOptions &o) { o.inDirectory = true; o.directory = folder.string(); });
+    palette->updateQuery("user");
+    ASSERT_TRUE(found(2));
+    ASSERT_TRUE(Driver::waitFor([&] {
+        return palette->preview().shownTitle() == palette->contentMatches()[palette->selected()].relative;
+    }));
+    palette->moveSelection(1);
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->preview().shownTitle() == palette->contentMatches()[1].relative; }));
+    EXPECT_LT(palette->preferredHeight(244), palette->preferredHeight(1000));
+    EXPECT_LE(palette->preferredHeight(244), 244);
+
     palette->open();
     EXPECT_FALSE(palette->isContentMode());
     palette->close();

@@ -1011,6 +1011,8 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         scroll.frame = NSRect(x: 0, y: max(FilePalette.marginY, top - FilePalette.listTopPadding - listHeight),
                               width: width, height: listHeight)
         table.tableColumns[0].width = scroll.contentSize.width
+        // Con menos alto, la fila elegida puede haber quedado fuera.
+        if table.selectedRow >= 0 && rows > 0 { table.scrollRowToVisible(table.selectedRow) }
         preview.isHidden = rows == 0 || shape.lines == 0 || offersFolder
         preview.frame = NSRect(x: 1, y: FilePalette.marginY, width: width - 2,
                                height: max(0, scroll.frame.minY - FilePalette.marginY))

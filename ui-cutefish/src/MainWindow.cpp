@@ -331,6 +331,47 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_frame->palette = m_palette;
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
     m_palette->onSelectedText = [this] { return selectedLineText(); };
+    m_palette->onOpenSource = [this](const std::filesystem::path &path) -> std::optional<PreviewSource> {
+        std::error_code ignored;
+        const std::filesystem::path wanted = std::filesystem::weakly_canonical(path, ignored);
+        for (MainWindow *window : m_files.windows()) {
+            for (const editor::DocumentId id : window->m_tabs) {
+                const editor::Document *document = m_files.engine().document(id);
+                if (!document || document->file().path != wanted)
+                    continue;
+                // Se vuelve a pedir en cada dibujo: el documento puede haberse cerrado.
+                editor::EditorEngine *engine = &m_files.engine();
+                return PreviewSource{
+                    document->buffer().lineCount(),
+                    [engine, id](int line) {
+                        const editor::Document *now = engine->document(id);
+                        return now && line < now->buffer().lineCount() ? now->buffer().line(line) : std::string();
+                    },
+                    [engine, id](int line) {
+                        const editor::Document *now = engine->document(id);
+                        if (!now || line >= now->buffer().lineCount())
+                            return std::vector<editor::SyntaxSpan>();
+                        const auto spans = now->syntaxSpans(line);
+                        return std::vector<editor::SyntaxSpan>(spans.begin(), spans.end());
+                    }};
+            }
+        }
+        return std::nullopt;
+    };
+    m_palette->onChooseDirectory = [this](std::function<void(const std::string &)> done) {
+        post([this, done] {
+            m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
+            m_chooser.onAccepted = [this, done](const std::vector<std::string> &paths, const std::string &) {
+                post([done, paths] {
+                    if (!paths.empty())
+                        done(paths.front());
+                });
+            };
+            m_chooser.onRejected = {};
+            m_chooser.open();
+        });
+    };
+    m_sidebar->onSearchFolder = [this](const std::string &path) { openContentSearch(path); };
     m_palette->onUnsavedTexts = [this] { return m_files.engine().unsavedTexts(); };
     m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
@@ -592,10 +633,10 @@ std::string MainWindow::selectedLineText() const
     return document->buffer().line(one.cursor.line).substr(from, to - from);
 }
 
-void MainWindow::openContentSearch()
+void MainWindow::openContentSearch(const std::string &directory)
 {
     m_findBar->close();
-    m_palette->openContent();
+    m_palette->openContent({}, {}, directory);
 }
 
 void MainWindow::showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query)

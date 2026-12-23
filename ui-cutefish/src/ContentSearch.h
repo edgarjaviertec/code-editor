@@ -10,6 +10,20 @@
 #include <string>
 #include <vector>
 
+/// Lo que acota una búsqueda en archivos. Se recuerda por ventana.
+struct ContentOptions {
+    bool caseSensitive = false;
+    bool wholeWords = false;
+    bool regex = false;
+    /// false: todas las carpetas de la ventana.
+    bool inDirectory = false;
+    std::string directory;
+    bool maskEnabled = false;
+    std::string mask;
+
+    friend bool operator==(const ContentOptions &, const ContentOptions &) = default;
+};
+
 /// Una línea con coincidencias. Las columnas son bytes de la línea real.
 struct ContentMatch {
     std::filesystem::path path;

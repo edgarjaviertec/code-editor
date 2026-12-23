@@ -358,6 +358,10 @@ void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF po
     if (!found || !found->directory || !window())
         return;
     m_menu = std::make_unique<ui::Menu>();
+    m_menu->addItem(tr("Find in This Folder…"), [this, path = found->path.string()] {
+        if (onSearchFolder)
+            onSearchFolder(path);
+    });
     m_menu->addItem(tr("Refresh"), [this, id] { refreshFolder(id); });
     if (found->depth == 0)
         m_menu->addItem(tr("Remove from Project"), [this, id] { removeRoot(id); });
