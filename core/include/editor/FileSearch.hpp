@@ -73,6 +73,8 @@ public:
         Searcher::Options options;
         std::vector<UnsavedText> unsaved;
         std::size_t maxRows = kDefaultRows;
+        /// Nombres de archivo separados por comas, con «*» y «?»; los que empiezan por «!» excluyen. Vacía, todos.
+        std::string mask;
     };
 
     /// «cancelled» puede activarse desde cualquier hilo. No toca el disco salvo para identificar las raíces.
@@ -96,6 +98,8 @@ private:
     void readFolder(const Pending &folder);
     void searchFile(const Pending &file);
     void searchText(const Pending &file, const TextBuffer &text);
+    /// Si el nombre pasa la máscara.
+    bool wanted(const fs::path &name) const;
     bool insideRoots(const fs::path &path) const;
     void queueUnvisited();
 
@@ -103,6 +107,8 @@ private:
     std::shared_ptr<const std::atomic_bool> m_cancelled;
     std::unique_ptr<Searcher> m_searcher;
     std::size_t m_maxRows;
+    std::vector<std::string> m_included;
+    std::vector<std::string> m_excluded;
     std::deque<Pending> m_folders;
     std::deque<Pending> m_files;
     /// Copias aún no buscadas; las que el recorrido no encuentre se buscan al final.

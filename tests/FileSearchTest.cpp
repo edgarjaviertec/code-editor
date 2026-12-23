@@ -1,5 +1,6 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
+#include "editor/FilePreview.hpp"
 #include "editor/FileSearch.hpp"
 
 #include <gtest/gtest.h>
@@ -268,3 +269,35 @@ TEST(FileSearchTest, StopsWhenCancelled)
     EXPECT_FALSE(search.advance(1000));
     EXPECT_TRUE(search.take().empty());
 }
+
+TEST(FileSearchTest, FiltersByFileNameMask)
+{
+    Folder folder;
+    addSample(folder);
+    const auto masked = [&folder](const std::string &mask) {
+        FileSearch::Request request{{folder.path}, "user", {}, {}, FileSearch::kDefaultRows};
+        request.mask = mask;
+        return run(std::move(request));
+    };
+    expectTotals(masked("*.php"), 11, 3, 7);
+    expectTotals(masked(" *.md , *.js "), 6, 2, 4);
+    expectTotals(masked("!*.php"), 9, 3, 6);
+    expectTotals(masked("*.php,!list.php"), 8, 2, 5);
+    expectTotals(masked("*.css"), 0, 0, 0);
+    expectTotals(masked(" , ! "), 20, 6, 13);
+    expectTotals(masked("car?.php"), 3, 1, 2);
+    expectTotals(masked("[c]ard.php"), 0, 0, 0);
+}
+
+TEST(FilePreviewTest, LoadsAndHighlightsWithoutOpening)
+{
+    Folder folder;
+    folder.add("a.php", "<?php\n/* uno\ndos */\n$x = 1;\n");
+    const auto preview = editor::FilePreview::load(folder.path / "a.php", 2);
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(preview->line(3), "$x = 1;");
+    ASSERT_FALSE(preview->spans(2).empty());
+    EXPECT_EQ(preview->spans(2)[0].style, static_cast<std::uint32_t>(editor::SyntaxStyle::Comment));
+    EXPECT_FALSE(editor::FilePreview::load(folder.path / "falta", 0));
+}
+

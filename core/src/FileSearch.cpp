@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <fstream>
 
+#include <fnmatch.h>
 #include <sys/stat.h>
 
 namespace editor {
@@ -30,6 +31,15 @@ bool keyOf(const fs::path &path, std::pair<std::uint64_t, std::uint64_t> &key)
 bool excluded(const fs::path &name)
 {
     return name == ".git" || name == "node_modules";
+}
+
+/// La máscara solo admite «*» y «?»: un «[» es parte del nombre, no una clase de fnmatch.
+std::string literalBrackets(std::string_view pattern)
+{
+    std::string escaped;
+    for (const char c : pattern)
+        escaped += c == '[' ? std::string("[[]") : std::string(1, c);
+    return escaped;
 }
 
 bool continuation(char byte)
@@ -84,6 +94,19 @@ FileSearch::FileSearch(Request request, std::shared_ptr<const std::atomic_bool> 
     : m_roots(std::move(request.roots)), m_cancelled(std::move(cancelled)), m_maxRows(request.maxRows),
       m_unsaved(std::move(request.unsaved))
 {
+    for (std::size_t start = 0; start <= request.mask.size();) {
+        const std::size_t comma = std::min(request.mask.find(',', start), request.mask.size());
+        std::string_view item = std::string_view(request.mask).substr(start, comma - start);
+        start = comma + 1;
+        const auto first = item.find_first_not_of(" \t");
+        if (first == std::string_view::npos)
+            continue;
+        item = item.substr(first, item.find_last_not_of(" \t") - first + 1);
+        if (item.front() != '!')
+            m_included.push_back(literalBrackets(item));
+        else if (item.size() > 1)
+            m_excluded.push_back(literalBrackets(item.substr(1)));
+    }
     m_searcher = std::make_unique<Searcher>(request.pattern, request.options,
                                             [flag = m_cancelled] { return flag && flag->load(); });
     if (!m_searcher->valid()) {
@@ -122,6 +145,15 @@ std::vector<ContentFile> FileSearch::take()
     return std::exchange(m_found, {});
 }
 
+bool FileSearch::wanted(const fs::path &name) const
+{
+    const auto matches = [&name](const std::string &pattern) {
+        return ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE) == 0;
+    };
+    return (m_included.empty() || std::any_of(m_included.begin(), m_included.end(), matches))
+        && std::none_of(m_excluded.begin(), m_excluded.end(), matches);
+}
+
 bool FileSearch::insideRoots(const fs::path &path) const
 {
     return std::any_of(m_roots.begin(), m_roots.end(),
@@ -148,6 +180,8 @@ void FileSearch::readFolder(const Pending &folder)
                 m_folders.push_back({entry.path, folder.root});
             continue;
         }
+        if (!wanted(entry.path.filename()))
+            continue;
         std::error_code ec;
         // Un enlace que sale de las carpetas pedidas queda fuera del alcance.
         if (fs::is_symlink(entry.path, ec) && !insideRoots(FileIO::key(entry.path, ec)))
@@ -223,7 +257,7 @@ void FileSearch::queueUnvisited()
     const std::vector<UnsavedText> pending = std::exchange(m_unsaved, {});
     for (const UnsavedText &item : pending) {
         std::error_code ec;
-        if (fs::exists(item.path, ec))
+        if (fs::exists(item.path, ec) || !wanted(item.path.filename()))
             continue;
         for (std::size_t root = 0; root < m_roots.size(); ++root) {
             if (!isWithin(item.path, m_roots[root]))
