@@ -5,6 +5,7 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/FileIndex.hpp"
+#include "editor/FilePreview.hpp"
 #include "editor/FileSearch.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TextCodec.hpp"
@@ -1566,7 +1567,8 @@ CEPosition ce_skip_fold(const CEEngine *engine, CEDocument id, CEPosition positi
     return {found.line, found.column};
 }
 
-CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags)
+CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags,
+                           CEBytes directory, CEBytes mask)
 {
     constexpr uint32_t known = CE_FIND_CASE_SENSITIVE | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX;
     if (!workspace || !engine || !pattern.data || !pattern.size || (flags & ~known))
@@ -1574,7 +1576,20 @@ CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine,
     try {
         auto created = std::make_unique<CESearch>();
         editor::FileSearch::Request request;
-        request.roots = workspace->workspace.roots();
+        if (directory.size) {
+            std::string path;
+            std::error_code ec;
+            if (!readPath(directory, path))
+                return nullptr;
+            const std::filesystem::path root = std::filesystem::canonical(path, ec);
+            if (ec || !std::filesystem::is_directory(root, ec))
+                return nullptr;
+            request.roots = {root};
+        } else {
+            request.roots = workspace->workspace.roots();
+        }
+        if (mask.size)
+            request.mask.assign(reinterpret_cast<const char *>(mask.data), mask.size);
         request.pattern.assign(reinterpret_cast<const char *>(pattern.data), pattern.size);
         request.options.caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0;
         request.options.wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0;
@@ -1657,3 +1672,55 @@ void ce_search_destroy(CESearch *search)
 {
     delete search;
 }
+
+struct CEPreview {
+    std::unique_ptr<editor::FilePreview> preview;
+};
+
+CEPreview *ce_preview_load(CEBytes path, int line)
+{
+    try {
+        std::string file;
+        if (!readPath(path, file))
+            return nullptr;
+        auto preview = editor::FilePreview::load(file, line);
+        return preview ? new CEPreview{std::move(preview)} : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+int ce_preview_line_count(const CEPreview *preview)
+{
+    return preview ? preview->preview->lineCount() : 0;
+}
+
+int ce_preview_line(const CEPreview *preview, int line, CEBytes *out)
+{
+    if (!preview || !out || line < 0 || line >= preview->preview->lineCount())
+        return CE_INVALID_ARGUMENT;
+    const std::string &text = preview->preview->line(line);
+    *out = {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+    return CE_OK;
+}
+
+int ce_preview_spans(CEPreview *preview, int line, CESpan *out, size_t capacity, size_t *count)
+{
+    if (!preview || !count || (!out && capacity) || line < 0 || line >= preview->preview->lineCount())
+        return CE_INVALID_ARGUMENT;
+    try {
+        const auto spans = preview->preview->spans(line);
+        *count = spans.size();
+        for (std::size_t i = 0; i < std::min(capacity, spans.size()); ++i)
+            out[i] = {spans[i].start, spans[i].length, spans[i].style};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_preview_destroy(CEPreview *preview)
+{
+    delete preview;
+}
+

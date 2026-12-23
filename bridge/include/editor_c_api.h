@@ -301,8 +301,10 @@ int ce_index_top(CEIndex *index, CEBytes query, CEHit *out, size_t capacity, siz
 void ce_index_destroy(CEIndex *index);
 const char *ce_version(void);
 
-/* NULL si el patrón está vacío o no vale. flags: los CE_FIND_* de opciones. */
-CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags);
+/* NULL si el patrón está vacío o no vale, o si la carpeta no existe. flags: los CE_FIND_* de opciones.
+   Con «directory» se busca solo en ella en vez de en las raíces; «mask» filtra por nombre. Ambos pueden ir vacíos. */
+CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags,
+                           CEBytes directory, CEBytes mask);
 /* Procesa hasta «budget» carpetas o archivos. CE_CANCELLED si se canceló. */
 int ce_search_advance(CESearch *search, size_t budget, int *complete);
 void ce_search_cancel(CESearch *search);
@@ -311,6 +313,14 @@ int ce_search_take(CESearch *search, size_t *count);
 int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);
 int ce_search_totals(const CESearch *search, CESearchTotals *out);
 void ce_search_destroy(CESearch *search);
+/* Un archivo del disco para enseñarlo sin abrirlo. Cargar vale en cualquier hilo; después, en uno cada vez.
+   NULL si no se puede leer. Deja resaltado hasta «line». */
+typedef struct CEPreview CEPreview;
+CEPreview *ce_preview_load(CEBytes path, int line);
+int ce_preview_line_count(const CEPreview *preview);
+int ce_preview_line(const CEPreview *preview, int line, CEBytes *out);
+int ce_preview_spans(CEPreview *preview, int line, CESpan *out, size_t capacity, size_t *count);
+void ce_preview_destroy(CEPreview *preview);
 
 #ifdef __cplusplus
 }
