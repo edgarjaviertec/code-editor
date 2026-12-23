@@ -289,6 +289,17 @@ bool EditorEngine::accepts(const CountResult &result) const
         && target->revision() == result.revision;
 }
 
+std::vector<UnsavedText> EditorEngine::unsavedTexts() const
+{
+    std::vector<UnsavedText> result;
+    for (const auto &[id, document] : m_documents) {
+        if (document->modified() && !document->file().path.empty())
+            result.push_back({document->file().path, document->revision(),
+                              std::make_shared<const TextBuffer>(document->buffer())});
+    }
+    return result;
+}
+
 bool EditorEngine::contains(DocumentId id, int line) const
 {
     const Document *found = document(id);

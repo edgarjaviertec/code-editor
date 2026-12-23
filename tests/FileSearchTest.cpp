@@ -1,3 +1,5 @@
+#include "editor/Document.hpp"
+#include "editor/EditorEngine.hpp"
 #include "editor/FileSearch.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +12,7 @@
 
 namespace fs = std::filesystem;
 using editor::ContentFile;
+using editor::EditorEngine;
 using editor::FileSearch;
 using editor::Searcher;
 
@@ -216,6 +219,42 @@ TEST(FileSearchTest, LimitsRowsButCountsEverything)
     const Outcome outcome = run(folder.path, "user");
     expectTotals(outcome, 500, 1, 250);
     EXPECT_EQ(outcome.totals.rows, 200u);
+}
+
+TEST(FileSearchTest, PrefersUnsavedTextAndSurvivesClosingTheTab)
+{
+    Folder folder;
+    addSample(folder);
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(folder.path / "app/profile.php", ec);
+    ASSERT_NE(id, 0u) << ec.message();
+    EXPECT_TRUE(engine.unsavedTexts().empty());
+    auto *document = engine.document(id);
+    document->setSelections({{{{3, 10}, {3, 6}}}, 0});
+    ASSERT_TRUE(document->insertText("perfil"));
+
+    FileSearch search({{folder.path}, "user", {}, engine.unsavedTexts(), 200},
+                      std::make_shared<std::atomic_bool>(false));
+    search.advance(1);
+    ASSERT_TRUE(engine.close(id, true));
+    while (!search.advance(4)) {
+    }
+    EXPECT_EQ(search.totals().matches, 19u);
+    EXPECT_EQ(search.totals().files, 6u);
+    EXPECT_EQ(search.totals().lines, 12u);
+}
+
+TEST(FileSearchTest, SearchesAnUnsavedDocumentWhoseFileWasDeleted)
+{
+    Folder folder;
+    folder.add("a.txt", "nada\n");
+    EditorEngine engine;
+    std::error_code ec;
+    const auto id = engine.openFile(folder.path / "a.txt", ec);
+    ASSERT_TRUE(engine.document(id)->insertText("user "));
+    fs::remove(folder.path / "a.txt");
+    expectTotals(run({{folder.path}, "user", {}, engine.unsavedTexts(), 200}), 1, 1, 1);
 }
 
 TEST(FileSearchTest, StopsWhenCancelled)

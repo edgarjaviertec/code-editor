@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/FileIO.hpp"
+#include "editor/FileSearch.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TabModel.hpp"
 
@@ -102,6 +103,8 @@ public:
     static CountResult perform(const CountRequest &request);
     /// false si el resultado ya no sirve: hay otra petición, el texto cambió o el documento se cerró.
     bool accepts(const CountResult &result) const;
+    /// Copias de los documentos con ruta y cambios sin guardar, para buscar en ellas desde otro hilo.
+    std::vector<UnsavedText> unsavedTexts() const;
     /// Devuelve false si no existe, o si tiene cambios y no se pide descartarlos.
     bool close(DocumentId id, bool discard);
     bool contains(DocumentId id, int line) const;
