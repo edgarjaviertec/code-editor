@@ -991,10 +991,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // Ámbito a la izquierda y máscara a la derecha.
         top -= FilePalette.marginY + FilePalette.scopeHeight
         let narrow = width < 500
-        let labelSize = controls.scopeLabel.intrinsicContentSize
-        controls.scopeLabel.frame = NSRect(x: 2 * margin - 2, y: top + (FilePalette.scopeHeight - labelSize.height) / 2,
-                                           width: ceil(labelSize.width), height: labelSize.height)
-        var left = narrow ? margin : controls.scopeLabel.frame.maxX + 6
+        var left = margin
         for button in [controls.projectButton, controls.directoryButton] {
             let size = button.intrinsicContentSize
             button.frame = NSRect(x: left, y: top + ((FilePalette.scopeHeight - size.height) / 2).rounded(),
@@ -1022,7 +1019,6 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
                                         controls.maskField] {
             view.isHidden = false
         }
-        controls.scopeLabel.isHidden = narrow
         top -= FilePalette.marginY
 
         let shape = self.shape(available: availableHeight?() ?? superview.map { $0.safeAreaRect.maxY - 16 } ?? bounds.height)
@@ -1056,7 +1052,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 
 /// El campo de la paleta: el texto no pasa por debajo de los botones que lleva dentro.
 /// La paleta flota en una ventana propia para no encogerse con la del editor. Va centrada
-/// arriba de esa ventana, puede salirse de ella y se cierra con un clic en la aplicación.
+/// arriba de esa ventana, puede salirse de ella y se cierra con un clic fuera o al cambiar de aplicación.
 final class PaletteWindow: NSPanel {
     private let palette: FilePalette
     private weak var anchor: NSView?
@@ -1064,6 +1060,8 @@ final class PaletteWindow: NSPanel {
     private var observers: [NSObjectProtocol] = []
     private static let width: CGFloat = 600
     private static let margin: CGFloat = 8
+    /// Lo que sobra de ventana, entre los dos lados, cuando la paleta se estrecha.
+    private static let windowInset: CGFloat = 120
 
     init(palette: FilePalette, anchor: NSView) {
         self.palette = palette
@@ -1107,7 +1105,9 @@ final class PaletteWindow: NSPanel {
         }
         let margin = PaletteWindow.margin
         let top = host.convertToScreen(anchor.convert(anchor.safeAreaRect, to: nil)).maxY - margin
-        let width = min(PaletteWindow.width, screen.width - 2 * margin)
+        // En ventanas estrechas cede ancho para no quedar a ras de sus bordes.
+        let width = min(PaletteWindow.width, host.frame.width - PaletteWindow.windowInset,
+                        screen.width - 2 * margin)
         let height = palette.preferredHeight(available: screen.height - 2 * margin)
         let x = min(max(host.frame.midX - width / 2, screen.minX + margin), screen.maxX - margin - width)
         // Si no cabe hacia abajo, sube.
@@ -1136,12 +1136,18 @@ final class PaletteWindow: NSPanel {
                 guard let self = self, let key = note.object as? NSWindow,
                       key !== self, key.sheetParent !== self else { return }
                 // Los clics en la ventana del documento ya la cerraron: si esta recibe el teclado con la
-                // paleta abierta (al volver de otra aplicación), hay que devolvérselo.
+                // paleta abierta (tras la hoja de carpeta o una pestaña nueva), hay que devolvérselo.
                 if key === self.parent {
                     DispatchQueue.main.async { if self.parent != nil { self.makeKey() } }
                 } else {
                     self.palette.close(restoreFocus: false)
                 }
+            },
+            // Como en Cutefish. Con la hoja de carpeta abierta se queda, para no perder la elección.
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: nil) {
+                [weak self] _ in
+                guard let self = self, self.attachedSheet == nil else { return }
+                self.palette.close(restoreFocus: true)
             },
             center.addObserver(forName: NSWindow.didResizeNotification, object: host, queue: nil) { [weak self] _ in
                 self?.place()

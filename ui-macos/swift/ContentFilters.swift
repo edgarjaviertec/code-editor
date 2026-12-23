@@ -41,7 +41,6 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
     let caseButton = ContentControls.pill("Cc", help: localized("Match Case"))
     let wordsButton = ContentControls.pill("W", help: localized("Whole Words"))
     let regexButton = ContentControls.pill(".*", help: localized("Regular Expression"))
-    let scopeLabel = NSTextField(labelWithString: localized("Search in:"))
     let projectButton = ContentControls.pill(localized("Open Folders"), help: localized("Open Folders"))
     let directoryButton = ContentControls.pill(localized("Folder"), help: localized("Folder"))
     let maskCheck = NSButton(checkboxWithTitle: localized("Mask"), target: nil, action: nil)
@@ -59,7 +58,7 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
 
     var toggles: [NSButton] { [caseButton, wordsButton, regexButton] }
     var views: [NSView] {
-        toggles + [scopeLabel, projectButton, directoryButton, maskCheck, maskField, directoryField, chooseButton, clearButton]
+        toggles + [projectButton, directoryButton, maskCheck, maskField, directoryField, chooseButton, clearButton]
     }
 
     override init() {
@@ -76,8 +75,6 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
         }
         maskCheck.controlSize = .small
         chooseButton.setAccessibilityLabel(localized("Choose Folder"))
-        scopeLabel.textColor = .secondaryLabelColor
-        scopeLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         for field in [maskField, directoryField] {
             field.delegate = self
             field.usesSingleLineMode = true
