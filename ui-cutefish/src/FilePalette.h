@@ -50,7 +50,6 @@ public:
     void updateQuery(const std::string &query);
 
     bool isOpen() const { return isVisible(); }
-    /// Un clic en el fondo del panel no llega al editor de debajo, que lo cerraría.
     bool acceptsPointer() const override { return true; }
     /// Lo que muestra la lista, de mejor a peor.
     const std::vector<editor::FileHit> &hits() const { return m_hits; }
@@ -80,6 +79,8 @@ public:
     /// Pide una carpeta al usuario y la entrega a «done».
     std::function<void(std::function<void(const std::string &)> done)> onChooseDirectory;
     std::function<void()> onRestoreFocus;
+    /// Se abrió, se cerró o cambió de alto: quien la coloca ajusta su ventana.
+    std::function<void()> onRelayout;
     /// «línea:columna» del cursor, con lo que se abre «Ir a línea».
     std::function<std::string()> onCurrentLine;
     /// Lo que pide «:línea:columna» en el documento a la vista.
@@ -118,6 +119,8 @@ private:
     /// Vuelve a la lista de archivos de una paleta recién abierta o que deja de pedir una línea.
     void startSearch(const std::string &query);
     void relayout();
+    /// Primero se coloca: sin estar en una ventana, el campo no puede tomar el foco.
+    void focusField();
     /// Deja la paleta lista para otro modo: detiene la búsqueda y quita sus filas y su cabecera.
     void leaveContentMode();
     void scheduleContentSearch(const std::string &query);

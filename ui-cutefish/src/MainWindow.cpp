@@ -50,6 +50,16 @@ constexpr const char *tabMimeType = "application/x-code-editor-tab";
 
 }
 
+/// El contenido de la ventana emergente de la paleta.
+class MainWindow::PaletteHost : public ui::View {
+protected:
+    void layout() override
+    {
+        for (const auto &child : children())
+            child->setGeometry(localRect());
+    }
+};
+
 /// La barra lateral a toda la altura; la cabecera va encima y el editor, a su lado.
 class MainWindow::Frame : public ui::View {
 public:
@@ -62,7 +72,6 @@ public:
     ui::WindowHeader *header = nullptr;
     ui::View *headerContent = nullptr;
     ui::SidebarDivider *divider = nullptr;
-    FilePalette *palette = nullptr;
     double sidebarWidth = 220;
     /// El ancho con que se dibuja: cero si la barra está oculta.
     double side = 0;
@@ -82,15 +91,6 @@ protected:
         divider->setVisible(sidebar->isVisible());
         divider->setSidebarWidth(side);
         divider->setGeometry({side - ui::SidebarDivider::kWidth / 2, 0, ui::SidebarDivider::kWidth, height});
-        // Flota sobre el editor, centrada y bajo la cabecera.
-        if (palette) {
-            const double editorWidth = std::max(0.0, width - side);
-            const double paletteWidth = std::min(600.0, std::max(0.0, editorWidth - 40));
-            // 8 de aire arriba y abajo: se acorta antes de salirse de la ventana.
-            const double available = std::max(0.0, height - kHeader - 16);
-            palette->setGeometry({side + (editorWidth - paletteWidth) / 2, kHeader + 8, paletteWidth,
-                                  palette->preferredHeight(available)});
-        }
         if (onSideChanged)
             onSideChanged();
         requestPaint();
@@ -326,9 +326,11 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_status->onLineEndingClicked = [this](ui::PointF position) { popUpLineEndingMenu(position); };
     m_status->onEncodingClicked = [this](ui::PointF position) { popUpEncodingMenu(position); };
 
-    // Último hijo del marco: queda por encima de lo demás.
-    m_palette = m_frame->addChild<FilePalette>(m_workspace);
-    m_frame->palette = m_palette;
+    // Vive fuera del árbol hasta que se abre, y entonces en su ventana emergente.
+    m_paletteHome = std::make_unique<FilePalette>(m_workspace);
+    m_palette = m_paletteHome.get();
+    m_palette->setVisible(false);
+    m_palette->onRelayout = [this] { placePalette(); };
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
     m_palette->onSelectedText = [this] { return selectedLineText(); };
     m_palette->onZoom = [this] { return m_canvas->zoom(); };
@@ -351,9 +353,14 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         post([this, done] {
             m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
             m_chooser.onAccepted = [this, done](const std::vector<std::string> &paths, const std::string &) {
-                post([done, paths] {
-                    if (!paths.empty())
+                post([this, done, paths] {
+                    if (paths.empty())
+                        return;
+                    // El selector se lleva el foco y puede cerrar la paleta: se reabre en esa carpeta.
+                    if (m_palette->isOpen())
                         done(paths.front());
+                    else
+                        openContentSearch(paths.front());
                 });
             };
             m_chooser.onRejected = {};
@@ -432,10 +439,22 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     };
 
     m_window.onCloseRequested = [this] { m_files.closeWindow(m_id); };
+    // Con la ventana emergente abierta, un clic en esta la cierra.
+    m_window.onPointerPressed = [this](ui::PointF, ui::MouseButton) {
+        if (m_palette->isOpen())
+            m_palette->close(false);
+    };
 
-    const auto shortcut = [this](uint32_t modifiers, uint32_t key, std::function<void()> action) {
+    addShortcuts(m_window);
+    buildMenu();
+}
+
+/// Los atajos son de cada ventana: la de la paleta recibe el teclado mientras está abierta.
+void MainWindow::addShortcuts(ui::Window &window)
+{
+    const auto shortcut = [this, &window](uint32_t modifiers, uint32_t key, std::function<void()> action) {
         // Más tarde: la acción puede destruir esta ventana.
-        m_window.addShortcut(modifiers, key, [this, action = std::move(action)] {
+        window.addShortcut(modifiers, key, [this, action = std::move(action)] {
             // La orden actúa sobre el documento ya cerrada la etiqueta que se escribía.
             m_canvas->finishTagWrap();
             post(action);
@@ -456,9 +475,65 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
     shortcut(ui::ControlModifier, 's', [this] { saveFocused(false); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 's', [this] { saveFocused(true); });
-    shortcut(ui::ControlModifier, 'w', [this] { requestClose(m_current); });
+    // Desde la paleta, Ctrl+W la cierra a ella y no al documento de detrás.
+    shortcut(ui::ControlModifier, 'w', [this, palette = &window != &m_window] {
+        if (!palette)
+            requestClose(m_current);
+        else
+            m_palette->close();
+    });
     shortcut(ui::ControlModifier, 'q', [this] { m_files.quit(); });
-    buildMenu();
+}
+
+void MainWindow::placePalette()
+{
+    if (!m_palette->isOpen()) {
+        // Más tarde: se puede estar cerrando desde una tecla de la propia ventana emergente.
+        if (m_popup)
+            post([this] {
+                if (!m_palette->isOpen())
+                    dropPalettePopup();
+            });
+        return;
+    }
+    constexpr double kMargin = 8;
+    const ui::SizeF screen = m_window.availableSize();
+    const double width = std::min(600.0, screen.width - 2 * kMargin);
+    ui::PopupPlacement placement;
+    // Centrada en la ventana y bajo la cabecera; si no cabe en la pantalla, el compositor la desliza.
+    placement.anchorRect = {m_window.size().width / 2 - 0.5, Frame::kHeader + kMargin, 1, 1};
+    placement.anchor = ui::PopupAnchor::Top;
+    placement.gravity = ui::PopupAnchor::Bottom;
+    placement.flipX = false;
+    placement.flipY = false;
+    const bool opening = !m_popup;
+    if (opening) {
+        m_popup = ui::Window::createPopup(&m_window, placement, true);
+        m_popup->setBackgroundColor(ui::Color{0, 0, 0, 0});
+        auto host = std::make_unique<PaletteHost>();
+        m_popupHost = host.get();
+        m_popupHost->addChild(std::move(m_paletteHome));
+        m_popup->setContentView(std::move(host));
+        m_popup->onCloseRequested = [this] { m_palette->close(false); };
+        addShortcuts(*m_popup);
+    }
+    const ui::SizeF size{width, m_palette->preferredHeight(screen.height - 2 * kMargin)};
+    m_popup->resize(size);
+    if (opening)
+        m_popup->show();
+    else
+        m_popup->setPopupPlacement(placement);
+    m_popupHost->requestLayout();
+}
+
+void MainWindow::dropPalettePopup()
+{
+    if (!m_popup)
+        return;
+    std::unique_ptr<ui::View> palette = m_popupHost->takeChild(m_palette);
+    m_paletteHome.reset(static_cast<FilePalette *>(palette.release()));
+    m_popupHost = nullptr;
+    m_popup.reset();
 }
 
 MainWindow::~MainWindow()

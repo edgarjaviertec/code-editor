@@ -50,7 +50,9 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     var currentDocument: UInt64? {
         // Con una hoja abierta, la ventana clave es la hoja.
         let front = NSApp.keyWindow ?? NSApp.mainWindow
-        if let id = front.flatMap({ document(of: $0.sheetParent ?? $0) }) { return id }
+        // La paleta es otra ventana, hija de la del documento.
+        let owner = front.map { $0.sheetParent ?? $0 }
+        if let id = owner.flatMap({ document(of: $0.parent ?? $0) }) { return id }
         return lastActive.flatMap { windows[$0] == nil ? nil : $0 }
     }
 
@@ -286,6 +288,8 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             return
         }
         guard let host = currentDocument.flatMap({ windows[$0] }) else { return }
+        // El teclado vuelve a la paleta sin esperar: lo tecleado entretanto iría al otro documento.
+        let typing = NSApp.keyWindow
         let window = makeWindow(for: id)
         windows[id] = window
         refresh(id)
@@ -293,6 +297,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         host.makeKeyAndOrderFront(nil)
         window.tabbingMode = .preferred
         syncTabs()
+        typing?.makeKey()
     }
 
     /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
@@ -583,6 +588,7 @@ private final class EditorSplit: NSSplitViewController {
 private final class EditorPage: NSView {
     let find: FindBar
     let palette: FilePalette
+    private var paletteWindow: PaletteWindow?
 
     init(scroll: NSScrollView, find: FindBar, palette: FilePalette, status: StatusBar) {
         self.find = find
@@ -604,20 +610,10 @@ private final class EditorPage: NSView {
             body.leadingAnchor.constraint(equalTo: leadingAnchor),
             body.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
-        addSubview(palette)
+        paletteWindow = PaletteWindow(palette: palette, anchor: self)
     }
 
     required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
-
-    // Flota sobre el editor, centrada y bajo la barra de título.
-    override func layout() {
-        super.layout()
-        let width = min(600, max(0, bounds.width - 40))
-        // 8 pt de aire arriba y abajo: la paleta se acorta antes de salirse de la ventana.
-        let height = palette.preferredHeight(available: safeAreaRect.maxY - 16)
-        palette.frame = NSRect(x: (bounds.width - width) / 2,
-                               y: safeAreaRect.maxY - 8 - height, width: width, height: height)
-    }
 }
 
 private final class EditorBody: NSView {

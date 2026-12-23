@@ -450,7 +450,7 @@ void FilePalette::open()
     m_field->setText("");
     cancelTimer();
     startSearch("");
-    m_field->setFocus();
+    focusField();
 }
 
 void FilePalette::startSearch(const std::string &query)
@@ -485,7 +485,7 @@ void FilePalette::openLine()
     m_currentLine = onCurrentLine ? onCurrentLine() : "";
     m_field->setText(m_currentLine);
     updateQuery(m_currentLine);
-    m_field->setFocus();
+    focusField();
     // Todo seleccionado: lo que se escriba sustituye la posición actual.
     m_field->select(0, m_currentLine.size());
 }
@@ -526,6 +526,15 @@ void FilePalette::relayout()
     requestLayout();
     if (ui::View *container = parent())
         container->requestLayout();
+    if (onRelayout)
+        onRelayout();
+}
+
+void FilePalette::focusField()
+{
+    if (onRelayout)
+        onRelayout();
+    m_field->setFocus();
 }
 
 void FilePalette::close(bool restoreFocus)
@@ -537,8 +546,7 @@ void FilePalette::close(bool restoreFocus)
     if (m_cancel)
         m_cancel->store(true);
     setVisible(false);
-    if (ui::View *container = parent())
-        container->requestLayout();
+    relayout();
     if (restoreFocus && onRestoreFocus)
         onRestoreFocus();
 }
@@ -705,8 +713,7 @@ void FilePalette::showHits(std::vector<editor::FileHit> hits)
     m_statusLabel->setText(m_status);
     m_list->setRowCount(m_hits.size());
     select(0);
-    if (ui::View *container = parent())
-        container->requestLayout();
+    relayout();
 }
 
 std::string FilePalette::query() const
@@ -735,8 +742,11 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
     m_contentMode = true;
     m_field->setHint(tr("Find in Files"));
-    m_list->setRowHeight(contentRowHeight());
     setVisible(true);
+    if (onRelayout)
+        onRelayout();
+    // Ya colocada: el alto de fila depende de la escala de su ventana.
+    m_list->setRowHeight(contentRowHeight());
     const std::string text = selection.empty() ? m_lastQuery : selection;
     m_field->setText(text);
     cancelTimer();
@@ -747,7 +757,7 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_statusLabel->setVisible(true);
     m_list->setRowCount(rowCount());
     select(0);
-    m_field->setFocus();
+    focusField();
     m_field->select(0, text.size());
     startContentSearch();
     relayout();

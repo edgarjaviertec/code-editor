@@ -63,6 +63,9 @@ public:
     void openContentSearch(const std::string &directory = {});
     /// Antes de destruir la ventana: la paleta devuelve el documento de su vista previa.
     void closePalette();
+    FilePalette &palette() { return *m_palette; }
+    /// La ventana emergente de la paleta; null si está cerrada.
+    ui::Window *paletteWindow() { return m_popup.get(); }
     /// El documento cambió desde una vista previa.
     void previewChanged(editor::DocumentId id);
     /// Deja el cursor delante de la coincidencia; si la línea cambió, busca otra vez.
@@ -95,6 +98,10 @@ private:
     void detachTab(int index, ui::PointF position);
     void answerDialog(int choice);
     void post(std::function<void()> task);
+    void addShortcuts(ui::Window &window);
+    /// Abre, ajusta o quita la ventana emergente según el estado de la paleta.
+    void placePalette();
+    void dropPalettePopup();
 
     FileActions &m_files;
     editor::WindowId m_id;
@@ -118,11 +125,16 @@ private:
     std::unique_ptr<ui::Menu> m_indentationMenu;
     FindBar *m_findBar = nullptr;
     FilePalette *m_palette = nullptr;
+    /// La paleta mientras está cerrada; abierta, es hija de m_popupHost.
+    std::unique_ptr<FilePalette> m_paletteHome;
+    class PaletteHost;
+    PaletteHost *m_popupHost = nullptr;
     Frame *m_frame = nullptr;
     Header *m_header = nullptr;
     ProjectSidebar *m_sidebar = nullptr;
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
+    std::unique_ptr<ui::Window> m_popup;
     std::unique_ptr<ui::DialogWindow> m_dialog;
     std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;

@@ -193,6 +193,10 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private static let previewDelay: TimeInterval = 0.08
     private let clear = ClearButton(frame: .zero)
     private weak var canvas: CodeCanvasView?
+    /// Quien coloca la paleta: se le avisa al abrirse, cerrarse o cambiar de alto.
+    var onRelayout: (() -> Void)?
+    /// El alto que puede pedir en la ventana que la coloca.
+    var availableHeight: (() -> CGFloat?)?
     private let field = PaletteSearchField()
     private let status = NSTextField(labelWithString: "")
     private let scroll = NSScrollView()
@@ -326,6 +330,17 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     required init?(coder: NSCoder) { fatalError("La paleta se crea solo desde código") }
 
     var isOpen: Bool { !isHidden }
+    /// La ventana que la coloca tiene que estar a la vista antes de dar el foco al campo.
+    private func focusField() {
+        relayoutWindow()
+        window?.makeKey()
+        window?.makeFirstResponder(field)
+    }
+
+    private func relayoutWindow() {
+        superview?.needsLayout = true
+        onRelayout?()
+    }
     var selectedRow: Int { table.selectedRow }
 
     /// Alto que pide el contenido, sin pasar de `available`: si no caben 5 filas se muestran
@@ -380,7 +395,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         isHidden = false
         attachIndexer(query: "")
         reloadList()
-        window?.makeFirstResponder(field)
+        focusField()
     }
 
     /// «Ir a línea»: no necesita carpetas ni índice.
@@ -398,7 +413,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         field.stringValue = currentLine
         updateQuery(currentLine)
         reloadList()
-        window?.makeFirstResponder(field)
+        focusField()
         // Todo seleccionado: lo que se escriba sustituye la posición actual.
         field.currentEditor()?.selectedRange = NSRange(location: 0, length: currentLine.utf16.count)
     }
@@ -447,7 +462,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         // Con «25:» se sigue viendo la 25; sin número o con un error, la vista vuelve.
         if !lineError.isEmpty || query.isEmpty || query == ":" || query == currentLine { canvas?.preview(nil) }
         status.stringValue = lineError
-        superview?.needsLayout = true
+        relayoutWindow()
         needsLayout = true
     }
 
@@ -459,8 +474,8 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         indexer?.onResults = nil
         indexer = nil
         isHidden = true
-        superview?.needsLayout = true
-        if restoreFocus, let canvas = canvas { window?.makeFirstResponder(canvas) }
+        relayoutWindow()
+        if restoreFocus, let canvas = canvas { canvas.window?.makeFirstResponder(canvas) }
     }
 
     func updateQuery(_ query: String) {
@@ -562,14 +577,14 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         table.reloadData()
         if rowCount > 0 { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
         if offersFolder { status.stringValue = localized("No folders open") }
-        superview?.needsLayout = true
+        relayoutWindow()
         needsLayout = true
     }
 
     @objc private func rowClicked() {
         // Con contenido, un clic solo elige y enseña; el doble clic abre.
         if isContentMode && !offersFolder {
-            window?.makeFirstResponder(field)
+            focusField()
             return
         }
         if table.clickedRow >= 0 {
@@ -679,7 +694,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         if let last = last, last.query == field.stringValue, let url = last.url { wanted = (url, last.line) }
         reloadList()
         status.stringValue = offersFolder ? localized("No folders open") : ""
-        window?.makeFirstResponder(field)
+        focusField()
         field.currentEditor()?.selectAll(nil)
         self.notice = notice
         startContentSearch()
@@ -735,14 +750,14 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         project.searchOptions = controls.options
         offersFolder = !project.hasRoots && !controls.options.inDirectory
         table.reloadData()
-        superview?.needsLayout = true
+        relayoutWindow()
         needsLayout = true
         scheduleContentSearch()
     }
 
     @objc private func clearQuery() {
         field.stringValue = ""
-        window?.makeFirstResponder(field)
+        focusField()
         updateQuery("")
     }
 
@@ -811,7 +826,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         table.scrollRowToVisible(0)
         restoreWanted(from: 0)
         schedulePreview()
-        superview?.needsLayout = true
+        relayoutWindow()
         needsLayout = true
     }
 
@@ -822,7 +837,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             contentMatches += found
             table.insertRows(at: IndexSet(integersIn: start..<contentMatches.count), withAnimation: [])
             restoreWanted(from: start)
-            superview?.needsLayout = true
+            relayoutWindow()
         }
         needsLayout = true
     }
@@ -1010,7 +1025,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         controls.scopeLabel.isHidden = narrow
         top -= FilePalette.marginY
 
-        let shape = self.shape(available: superview.map { $0.safeAreaRect.maxY - 16 } ?? bounds.height)
+        let shape = self.shape(available: availableHeight?() ?? superview.map { $0.safeAreaRect.maxY - 16 } ?? bounds.height)
         let rows = min(rowCount, shape.rows)
         let listHeight = CGFloat(rows) * contentRowHeight
         scroll.isHidden = rows == 0
@@ -1040,6 +1055,124 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 }
 
 /// El campo de la paleta: el texto no pasa por debajo de los botones que lleva dentro.
+/// La paleta flota en una ventana propia para no encogerse con la del editor. Va centrada
+/// arriba de esa ventana, puede salirse de ella y se cierra con un clic en la aplicación.
+final class PaletteWindow: NSPanel {
+    private let palette: FilePalette
+    private weak var anchor: NSView?
+    private var clickMonitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private static let width: CGFloat = 600
+    private static let margin: CGFloat = 8
+
+    init(palette: FilePalette, anchor: NSView) {
+        self.palette = palette
+        self.anchor = anchor
+        super.init(contentRect: NSRect(x: 0, y: 0, width: PaletteWindow.width, height: 100),
+                   styleMask: [.borderless], backing: .buffered, defer: true)
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        animationBehavior = .none
+        palette.blendingMode = .behindWindow
+        // Con el fondo detrás de la ventana, las esquinas de la capa no recortan el desenfoque.
+        palette.maskImage = PaletteWindow.mask(radius: 10)
+        contentView?.addSubview(palette)
+        palette.onRelayout = { [weak self] in self?.place() }
+        palette.availableHeight = { [weak self] in self?.screenArea.map { $0.height - 2 * PaletteWindow.margin } }
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    /// ⌘W cierra la paleta, no el documento de detrás. Se atiende aquí porque AppKit deja
+    /// «Cerrar pestaña» desactivado en una ventana sin botón de cerrar.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "w" {
+            palette.close(restoreFocus: true)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private var screenArea: NSRect? {
+        (anchor?.window?.screen ?? NSScreen.main)?.visibleFrame
+    }
+
+    func place() {
+        guard palette.isOpen, let anchor = anchor, let host = anchor.window, let screen = screenArea else {
+            return dismiss()
+        }
+        let margin = PaletteWindow.margin
+        let top = host.convertToScreen(anchor.convert(anchor.safeAreaRect, to: nil)).maxY - margin
+        let width = min(PaletteWindow.width, screen.width - 2 * margin)
+        let height = palette.preferredHeight(available: screen.height - 2 * margin)
+        let x = min(max(host.frame.midX - width / 2, screen.minX + margin), screen.maxX - margin - width)
+        // Si no cabe hacia abajo, sube.
+        let y = max(top - height, screen.minY + margin)
+        setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height), display: false)
+        palette.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        palette.needsLayout = true
+        invalidateShadow()
+        if parent == nil {
+            host.addChildWindow(self, ordered: .above)
+            makeKey()
+            watch(host)
+        }
+    }
+
+    private func watch(_ host: NSWindow) {
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+            [weak self, weak host] event in
+            if let host = host, event.window === host { self?.palette.close(restoreFocus: false) }
+            return event
+        }
+        let center = NotificationCenter.default
+        observers = [
+            // Otra ventana o pestaña con el teclado la cierra; la hoja para elegir carpeta es suya.
+            center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: nil) { [weak self] note in
+                guard let self = self, let key = note.object as? NSWindow,
+                      key !== self, key.sheetParent !== self else { return }
+                // Los clics en la ventana del documento ya la cerraron: si esta recibe el teclado con la
+                // paleta abierta (al volver de otra aplicación), hay que devolvérselo.
+                if key === self.parent {
+                    DispatchQueue.main.async { if self.parent != nil { self.makeKey() } }
+                } else {
+                    self.palette.close(restoreFocus: false)
+                }
+            },
+            center.addObserver(forName: NSWindow.didResizeNotification, object: host, queue: nil) { [weak self] _ in
+                self?.place()
+            }
+        ]
+    }
+
+    private func dismiss() {
+        guard let host = parent else { return }
+        if let monitor = clickMonitor { NSEvent.removeMonitor(monitor) }
+        clickMonitor = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        let wasKey = isKeyWindow
+        host.removeChildWindow(self)
+        orderOut(nil)
+        if wasKey { host.makeKey() }
+    }
+
+    private static func mask(radius: CGFloat) -> NSImage {
+        let side = 2 * radius + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}
+
 private final class PaletteSearchField: NSSearchField {
     override class var cellClass: AnyClass? {
         get { PaletteSearchCell.self }

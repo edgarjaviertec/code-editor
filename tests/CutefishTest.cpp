@@ -24,6 +24,7 @@
 #include "ui/test_input.h"
 #include "ui/theme.h"
 
+#include <cmath>
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -1009,13 +1010,33 @@ TEST(Cutefish, OwnFileErrorsAreWordedByTheInterface)
     EXPECT_EQ(errorText(missing), missing.message());
 }
 
+TEST_F(CutefishTest, PaletteWindowGrowsWithItsResults)
+{
+    std::string pattern = (fs::temp_directory_path() / "cutefish-popup-XXXXXX").string();
+    ASSERT_NE(mkdtemp(pattern.data()), nullptr);
+    const fs::path folder(pattern);
+    for (const char *name : {"uno.txt", "dos.txt", "tres.txt"})
+        std::ofstream(folder / name) << "x\n";
+    MainWindow &window = files.newWindow();
+    window.show();
+    window.addFolder(folder.string());
+    auto driver = drive(window.window());
+    driver->typeKey('p', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return window.palette().hits().size() == 3; }));
+    ASSERT_NE(window.paletteWindow(), nullptr);
+    EXPECT_EQ(window.paletteWindow()->size().height, std::round(window.palette().preferredHeight(1000)));
+    driver->typeKey(ui::key::Escape);
+    EXPECT_TRUE(Driver::waitFor([&] { return window.paletteWindow() == nullptr; }));
+    fs::remove_all(folder);
+}
+
 TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
 {
     MainWindow &window = files.newWindow();
     window.show();
     auto driver = drive(window.window());
     auto *canvas = driver->find<CodeCanvas>("editor:canvas");
-    auto *palette = driver->find<FilePalette>("editor:palette");
+    auto *palette = &window.palette();
     ASSERT_NE(canvas, nullptr);
     ASSERT_NE(palette, nullptr);
     const auto first = window.currentDocument();
@@ -1046,7 +1067,8 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     settle();
     ASSERT_TRUE(palette->isOpen());
     EXPECT_TRUE(palette->isLineMode());
-    auto *field = driver->find<ui::TextField>("editor:paletteQuery");
+    ASSERT_NE(window.paletteWindow(), nullptr) << "la paleta flota en su propia ventana";
+    auto *field = drive(*window.paletteWindow())->find<ui::TextField>("editor:paletteQuery");
     ASSERT_NE(field, nullptr);
     EXPECT_EQ(field->text(), "2:1");
     EXPECT_EQ(field->selectedText(), "2:1");
