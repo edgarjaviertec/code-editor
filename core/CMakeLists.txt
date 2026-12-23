@@ -5,6 +5,7 @@ add_library(editor_core STATIC
     src/EditorEngine.cpp
     src/FileIndex.cpp
     src/FileIO.cpp
+    src/FileSearch.cpp
     src/MatchingPair.cpp
     src/RegExp.cpp
     src/RowMap.cpp
