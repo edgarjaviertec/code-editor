@@ -155,6 +155,24 @@ struct MacTextTests {
         check(first !== project.fileIndexer(), "otra raíz invalida el índice")
     }
 
+    /// Hace de ventana principal: carga sin pestaña y anota lo que se le pide.
+    final class Host: PreviewHost {
+        let engine: Engine
+        private(set) var edited: [UInt64] = []
+        private(set) var released: [UInt64] = []
+
+        init(_ engine: Engine) { self.engine = engine }
+
+        func loadPreview(_ url: URL, while current: @escaping () -> Bool, done: @escaping (UInt64?) -> Void) {
+            DispatchQueue.main.async { if current() { done(try? self.engine.open(url)) } }
+        }
+        func releasePreview(_ document: UInt64) {
+            released.append(document)
+            if !edited.contains(document) { try? engine.close(document, discard: false) }
+        }
+        func previewEdited(_ document: UInt64) { edited.append(document) }
+    }
+
     static func contentSearch() throws {
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent("mac-content-\(UUID().uuidString)")
@@ -167,11 +185,17 @@ struct MacTextTests {
         let canvas = CodeCanvasView(engine: engine, document: try engine.newDocument(""))
         let palette = FilePalette(canvas: canvas)
         let project = ProjectWorkspace()
+        // Con más archivos de los que caben, quedan filas sin crear que la tabla pide al cambiar de margen.
+        for number in 1...30 {
+            try Data().write(to: folder.appendingPathComponent("relleno\(number).txt"))
+        }
         project.attach(engine)
         try project.addRoot(folder)
         var opened: [(ContentMatch, String)] = []
         var selected: String? = "user"
-        palette.openMatch = { opened.append(($0, $1)) }
+        let host = Host(engine)
+        palette.previewHost = host
+        palette.openMatch = { match, query, _ in opened.append((match, query)) }
         palette.selectedText = { selected }
         palette.project = project
 
@@ -243,7 +267,20 @@ struct MacTextTests {
               "la vista previa acompaña a la fila")
         palette.moveSelection(1)
         check(wait { palette.preview.shownTitle == palette.contentMatches[1].relative }, "y cambia con ella")
-        // En poco alto se recorta antes la vista previa que la lista.
+        // La vista previa es el editor: mirar no toca nada y escribir es cambiar ese archivo.
+        check(palette.preview.canvas?.isPreview == true && host.edited.isEmpty, "mirar no abre el archivo")
+        let previewed = palette.preview.canvas!.document
+        check(documentToSave(focused: palette.preview.canvas, tab: 1) == previewed
+                && documentToSave(focused: canvas, tab: 1) == 1, "Guardar es del archivo con el cursor")
+        let target = palette.preview.url!
+        palette.preview.canvas!.insertText("zz", replacementRange: NSRange(location: NSNotFound, length: 0))
+        check(host.edited.first == previewed && palette.preview.editedURLs == [target], "escribir lo avisa")
+        check(try engine.isModified(previewed), "queda modificado")
+        try engine.save(previewed)
+        check(try String(contentsOf: target, encoding: .utf8).contains("zz"), "Guardar escribe ese archivo")
+        _ = try engine.undo(in: previewed)
+        try engine.save(previewed)
+        // En poco alto se recorta antes la lista que la vista previa.
         let tall = palette.preferredHeight(available: 1000)
         let short = palette.preferredHeight(available: 244)
         check(short < tall && short <= 244, "cabe en la ventana mínima: \(short)")
@@ -252,6 +289,33 @@ struct MacTextTests {
         // Cambiar de modo detiene la búsqueda y quita sus filas.
         palette.open()
         check(!palette.isContentMode && palette.contentMatches.isEmpty, "el modo de archivos queda limpio")
+        palette.close(restoreFocus: false)
+
+        // Con filas de archivos en la tabla, pasar a contenido no debe pedirlas como coincidencias.
+        // La tabla solo pide filas si tiene ventana y tamaño.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(palette)
+        palette.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        window.orderFront(nil)
+        palette.open()
+        check(wait { palette.matches.count > 20 }, "hay archivos en la lista")
+        palette.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        palette.close(restoreFocus: false)
+        palette.openContent()
+        check(palette.isContentMode, "se puede buscar después de ir a un archivo")
+        // El editor del campo pone el puntero de texto allí donde llega: no debe quedar bajo Cc, W y .*.
+        check(wait { !palette.query.isEmpty }, "hay consulta")
+        palette.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let editor = window.firstResponder as! NSTextView
+        // El recorte que lo contiene es lo que se ve del editor.
+        let typing = palette.convert(editor.visibleRect, from: editor)
+        for button in palette.controls.toggles {
+            check(!typing.intersects(button.frame), "el texto llega bajo \(button.title): \(typing) \(button.frame)")
+        }
         palette.close(restoreFocus: false)
     }
 

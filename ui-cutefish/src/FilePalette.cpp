@@ -57,13 +57,13 @@ constexpr std::size_t kDirectoriesPerStep = 32;
 constexpr std::chrono::milliseconds kDebounce{40};
 // Buscar en el contenido cuesta más que filtrar nombres.
 constexpr std::chrono::milliseconds kContentDebounce{150};
-constexpr double kContentRow = 24;
-// Franja del título y el recuento, sobre el campo.
-constexpr double kHeaderStrip = 28;
-constexpr std::size_t kContentMinimumRows = 2;
-constexpr double kFilterStrip = 30;
-constexpr int kPreviewLines = 7;
-constexpr int kShortPreviewLines = 3;
+// Aire entre las partes de «Buscar en archivos».
+constexpr double kGap = 8;
+constexpr double kScopeRow = 22;
+constexpr double kDirectoryRow = 26;
+constexpr double kFooter = 32;
+// Sin contador debajo: el aire que separa la lista de la vista previa y el final del panel.
+constexpr double kTightGap = 4;
 constexpr std::chrono::milliseconds kPreviewDelay{80};
 
 }
@@ -222,22 +222,34 @@ private:
                && (row.snippet[skip] == ' ' || row.snippet[skip] == '\t'))
             ++skip;
         const std::string prefix = row.snippetStart > 0 ? "…" : "";
-        const ui::Color text = selected ? ui::Theme::current().highlightedText : EditorTheme::current().text;
-        CodeLayout code(prefix + row.snippet.substr(skip), mode, 1, {}, text);
+        const EditorTheme theme = EditorTheme::current();
+        const ui::Color text = selected ? ui::Theme::current().highlightedText : theme.text;
+        const int shown = static_cast<int>(row.snippet.size()) - skip;
+        std::vector<editor::SyntaxSpan> spans;
+        // Sobre el color de acento todo el texto va en blanco.
+        for (editor::SyntaxSpan span : row.spans) {
+            const int from = std::max(span.start - row.snippetStart - skip, 0);
+            const int to = std::min(span.start + span.length - row.snippetStart - skip, shown);
+            if (!selected && from < to)
+                spans.push_back({static_cast<int>(prefix.size()) + from, to - from, span.style});
+        }
+        const double zoom = m_palette.zoom();
+        CodeLayout code(prefix + row.snippet.substr(skip), mode, zoom, spans, text);
         const double x = m_palette.edge() + kTextPadding;
-        const double top = (geometry().height - CodeLayout::lineHeight(mode)) / 2;
+        const double line = CodeLayout::lineHeight(mode, zoom);
+        const double top = (geometry().height - line) / 2;
         painter.save();
         painter.clip({x, 0, std::max(0.0, m_folder->geometry().x - 10 - x), geometry().height});
-        const ui::Color mark = selected ? ui::Theme::current().highlightedText.withAlpha(0.3)
-                                        : ui::Color::rgb(0xffd866).withAlpha(0.6);
+        // Sobre la selección la marca es opaca, para que siga siendo amarilla.
+        const ui::Color mark = selected ? ui::Color::rgb(0x99741C) : theme.matchMark;
         for (const auto &[start, end] : row.ranges) {
             const int from = std::max(start - row.snippetStart - skip, 0);
-            const int to = std::min(end - row.snippetStart, static_cast<int>(row.snippet.size())) - skip;
+            const int to = std::min(end - row.snippetStart - skip, shown);
             if (from >= to)
                 continue;
             const double left = code.cursorToX(prefix.size() + from);
             const double right = code.cursorToX(prefix.size() + to);
-            painter.fillRect({x + left, top + 2, right - left, CodeLayout::lineHeight(mode) - 4}, mark);
+            painter.fillRect({x + left, top + 2, right - left, line - 4}, mark);
         }
         code.draw(painter, {x, top});
         painter.restore();
@@ -302,13 +314,14 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     m_statusLabel = addChild<ui::Label>("");
     m_statusLabel->setName("editor:paletteStatus");
     m_statusLabel->setElide(ui::Label::Elide::Right);
-    m_title = addChild<ui::Label>(tr("Find in Files"));
-    m_title->setName("editor:paletteTitle");
-    m_title->setVisible(false);
     m_controls = std::make_unique<ContentControls>(*this);
     m_controls->onChange = [this] { optionsChanged(); };
     m_controls->onKey = [this](const ui::KeyEvent &event) { return handleKey(event); };
     m_controls->onDefaultDirectory = [this] {
+        // La del archivo activo o, si no tiene, la primera abierta.
+        const std::string current = onCurrentPath ? onCurrentPath() : std::string();
+        if (!current.empty())
+            return std::filesystem::path(current).parent_path().string();
         return m_workspace.roots().empty() ? std::string() : m_workspace.roots().front().string();
     };
     m_controls->onChooseDirectory = [this] {
@@ -326,12 +339,15 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     };
     m_preview = addChild<ContentPreview>();
     m_preview->setVisible(false);
+    m_preview->onEscape = [this] { close(); };
     setVisible(false);
 }
 
 FilePalette::~FilePalette()
 {
     cancelTimer();
+    // La ventana cierra la paleta antes de destruirse; aquí ya no se avisa a nadie.
+    m_preview->onRelease = {};
     dropPreview();
     if (m_cancel)
         m_cancel->store(true);
@@ -366,15 +382,19 @@ double FilePalette::preferredHeight(double available) const
     const double fixed = edge() + field + kListGap + strip;
     const double scale = window() ? window()->scale() : 1.0;
     if (m_contentMode) {
-        const auto [rows, lines] = shape(available);
-        const std::size_t shown = std::min(rowCount(), rows);
+        const Shape fit = shape(available);
+        const std::size_t shown = std::min(rowCount(), fit.rows);
+        const bool footer = !m_status.empty();
         double total = fixedContentHeight();
-        if (shown > 0) {
-            total += kListGap + static_cast<double>(shown) * kContentRow;
-            if (lines > 0 && !m_offersFolder) {
-                const ui::TextLayoutMode mode = window() ? window()->textLayoutMode() : ui::TextLayoutMode{};
-                total += ContentPreview::kHeader + lines * CodeLayout::lineHeight(mode);
-            }
+        if (shown == 0) {
+            // El aire de abajo ya lo pone la última fila de controles.
+            total += footer ? kFooter : 0;
+        } else {
+            total += static_cast<double>(shown) * contentRowHeight();
+            if (!m_offersFolder)
+                total += (footer && fit.footer ? kGap : kTightGap) + ContentPreview::kHeader
+                    + fit.lines * contentRowHeight();
+            total += footer && fit.footer ? kFooter : kTightGap;
         }
         const_cast<FilePalette *>(this)->m_available = available;
         return std::round(total * scale) / scale;
@@ -714,9 +734,8 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_controls->setVisible(true);
     m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
     m_contentMode = true;
-    m_field->setHint(tr("Text to find"));
-    m_list->setRowHeight(kContentRow);
-    m_title->setVisible(true);
+    m_field->setHint(tr("Find in Files"));
+    m_list->setRowHeight(contentRowHeight());
     setVisible(true);
     const std::string text = selection.empty() ? m_lastQuery : selection;
     m_field->setText(text);
@@ -750,7 +769,6 @@ void FilePalette::leaveContentMode()
     m_controls->setVisible(false);
     dropPreview();
     m_preview->setVisible(false);
-    m_previewFile.reset();
     m_matches.clear();
     m_selected = -1;
     m_stale = false;
@@ -759,7 +777,6 @@ void FilePalette::leaveContentMode()
     m_contentMode = false;
     m_field->setHint(tr("Go to File"));
     m_list->setRowHeight(kRow);
-    m_title->setVisible(false);
     m_list->setRowCount(0);
 }
 
@@ -787,7 +804,6 @@ void FilePalette::scheduleContentSearch(const std::string &query)
 void FilePalette::startContentSearch()
 {
     m_content.reset();
-    m_previewFile.reset();
     m_controls->clearButton->setVisible(false);
     if (m_offersFolder)
         return;
@@ -915,9 +931,10 @@ void FilePalette::acceptContent()
         return;
     const ContentMatch match = m_matches[m_selected];
     const std::string text = m_field->text();
+    const bool edited = m_preview->edited(match.path);
     close();
     if (onOpenMatch)
-        onOpenMatch(match, text);
+        onOpenMatch(match, text, edited);
 }
 
 bool FilePalette::handleKey(const ui::KeyEvent &event)
@@ -958,107 +975,127 @@ std::string FilePalette::placeOf(const ContentMatch &match) const
     return root.filename().string() + "/" + match.relative;
 }
 
-double FilePalette::fixedContentHeight() const
-{
-    return kHeaderStrip + m_field->sizeHint().height + kFilterStrip
-        + (m_controls->options().inDirectory ? kFilterStrip : 0) + edge();
-}
-
-std::pair<std::size_t, int> FilePalette::shape(double available) const
+double FilePalette::contentRowHeight() const
 {
     const ui::TextLayoutMode mode = window() ? window()->textLayoutMode() : ui::TextLayoutMode{};
-    const double line = CodeLayout::lineHeight(mode);
-    const double room = available - fixedContentHeight() - kListGap;
-    const auto previewHeight = [line](int lines) { return lines == 0 ? 0 : ContentPreview::kHeader + lines * line; };
-    if (room >= kVisibleRows * kContentRow + previewHeight(kPreviewLines))
-        return {kVisibleRows, kPreviewLines};
-    for (const int lines : {kShortPreviewLines, 1, 0}) {
-        const auto rows = static_cast<std::size_t>(std::max(0.0, room - previewHeight(lines)) / kContentRow);
-        if (rows > kContentMinimumRows || lines == 0)
-            return {std::clamp(rows, kContentMinimumRows, kVisibleRows), lines};
+    return CodeLayout::lineHeight(mode, zoom());
+}
+
+std::optional<editor::DocumentId> FilePalette::focusedPreview() const
+{
+    if (m_contentMode && m_preview->document() != 0 && m_preview->canvas()->hasFocus())
+        return m_preview->document();
+    return std::nullopt;
+}
+
+double FilePalette::fixedContentHeight() const
+{
+    return edge() + m_field->sizeHint().height + kGap + kScopeRow + kGap
+        + (m_controls->options().inDirectory ? kDirectoryRow + kGap : 0);
+}
+
+FilePalette::Shape FilePalette::shape(double available) const
+{
+    const double row = contentRowHeight();
+    const double room = available - fixedContentHeight();
+    const double withFooter = kGap + ContentPreview::kHeader + kFooter;
+    if (room >= 17 * row + withFooter)
+        return {6, 11, true};
+    if (room >= 4 * row + withFooter) {
+        const int fit = static_cast<int>((room - withFooter) / row);
+        const int rows = std::min(5, fit - 3);
+        return {static_cast<std::size_t>(rows), std::min(8, fit - rows), true};
     }
-    return {kContentMinimumRows, 0};
+    const int lines = static_cast<int>((room - 2 * kTightGap - ContentPreview::kHeader) / row) - 1;
+    return {1, std::clamp(lines, 2, 3), false};
 }
 
 void FilePalette::layoutContent()
 {
     const double width = geometry().width;
     const double field = m_field->sizeHint().height;
-    const double x = edge() + kTextPadding;
     ContentControls &c = *m_controls;
-    // En una paleta estrecha el título cede su sitio al recuento.
-    const bool narrow = width < 450;
-    const ui::SizeF title = m_title->sizeHint();
-    m_title->setVisible(!narrow);
-    m_title->setGeometry({x, (kHeaderStrip - title.height) / 2, narrow ? 0 : title.width, title.height});
-
-    const double maskWidth = narrow ? 92 : 130;
-    c.maskField->setGeometry({width - edge() - maskWidth, 2, maskWidth, kHeaderStrip - 4});
-    const ui::SizeF check = c.maskCheck->sizeHint();
-    const double checkX = width - edge() - maskWidth - 6 - check.width;
-    c.maskCheck->setGeometry({checkX, (kHeaderStrip - check.height) / 2, check.width, check.height});
-    const double after = x + (narrow ? 0 : title.width + 10);
-    const double label = m_statusLabel->sizeHint().height;
-    m_statusLabel->setGeometry({after, (kHeaderStrip - label) / 2, std::max(0.0, checkX - after - 6), label});
-    m_statusLabel->setColor(ui::Theme::current().disabledText);
 
     // Cc, W y .* a la derecha del campo: dentro taparían su botón de borrar.
     double right = width - edge();
     for (Pill *pill : {c.regexButton, c.wordsButton, c.caseButton}) {
         right -= 28;
-        pill->setGeometry({right, kHeaderStrip + (field - 22) / 2, 28, 22});
+        pill->setGeometry({right, edge() + (field - 22) / 2, 28, 22});
     }
-    m_field->setGeometry({edge(), kHeaderStrip, std::max(0.0, right - 6 - edge()), field});
+    m_field->setGeometry({edge(), edge(), std::max(0.0, right - 6 - edge()), field});
 
-    double top = kHeaderStrip + field;
-    double left = edge();
+    // Ámbito a la izquierda y máscara a la derecha.
+    double top = edge() + field + kGap;
+    const bool narrow = width < 500;
+    const ui::SizeF label = c.scopeLabel->sizeHint();
+    c.scopeLabel->setVisible(!narrow);
+    c.scopeLabel->setColor(ui::Theme::current().disabledText);
+    c.scopeLabel->setGeometry({edge() + kTextPadding, top + (kScopeRow - label.height) / 2, label.width, label.height});
+    double left = narrow ? edge() : edge() + kTextPadding + label.width + 8;
     for (Pill *pill : {c.projectButton, c.directoryButton}) {
         const double wide = pill->sizeHint().width;
-        pill->setGeometry({left, top + 4, wide, 22});
-        left += wide + 6;
+        pill->setGeometry({left, top, wide, kScopeRow});
+        left += wide + 4;
     }
-    const double clearWidth = c.clearButton->sizeHint().width;
-    c.clearButton->setGeometry({width - edge() - clearWidth, top + 4, clearWidth, 22});
-    top += kFilterStrip;
+    const double maskWidth = narrow ? 80 : 140;
+    c.maskField->setGeometry({width - edge() - maskWidth, top, maskWidth, kScopeRow});
+    const ui::SizeF check = c.maskCheck->sizeHint();
+    c.maskCheck->setGeometry({width - edge() - maskWidth - 8 - check.width, top + (kScopeRow - check.height) / 2,
+                              check.width, check.height});
+    top += kScopeRow + kGap;
 
     const bool inDirectory = c.options().inDirectory;
     c.directoryField->setVisible(inDirectory);
     c.chooseButton->setVisible(inDirectory);
     if (inDirectory) {
-        c.chooseButton->setGeometry({width - edge() - 30, top + 4, 30, 22});
-        c.directoryField->setGeometry({edge(), top + 2, std::max(0.0, width - edge() * 2 - 36), 26});
-        top += kFilterStrip;
+        c.chooseButton->setGeometry({width - edge() - 30, top + 2, 30, 22});
+        c.directoryField->setGeometry({edge(), top, std::max(0.0, width - edge() * 2 - 36), kDirectoryRow});
+        top += kDirectoryRow + kGap;
     }
 
-    const auto [rows, lines] = shape(m_available);
-    const double height = static_cast<double>(std::min(rowCount(), rows)) * kContentRow;
+    const Shape fit = shape(m_available);
+    const double height = static_cast<double>(std::min(rowCount(), fit.rows)) * contentRowHeight();
     m_list->setVisible(height > 0);
-    m_list->setGeometry({0, top + kListGap, width, height});
+    m_list->setGeometry({0, top, width, height});
     // Con menos alto, la fila elegida puede haber quedado fuera.
     if (m_selected >= 0 && height > 0)
         m_list->scrollToRow(static_cast<std::size_t>(m_selected));
-    const double previewTop = top + kListGap + height;
-    m_preview->setVisible(height > 0 && lines > 0 && !m_offersFolder);
+
+    const bool footer = !m_status.empty() && (fit.footer || height == 0);
+    const double wide = c.clearButton->sizeHint().width;
+    c.clearButton->setGeometry({width - edge() - wide, geometry().height - 27, wide, 22});
+    const double countRight = c.clearButton->isVisible() ? width - edge() - wide - 8 : width - edge() - kTextPadding;
+    const double text = m_statusLabel->sizeHint().height;
+    m_statusLabel->setVisible(footer);
+    m_statusLabel->setGeometry({edge() + kTextPadding, geometry().height - 16 - text / 2,
+                                std::max(0.0, countRight - edge() - kTextPadding), text});
+    m_statusLabel->setColor(ui::Theme::current().disabledText);
+
+    const double bottom = footer ? kFooter : kTightGap;
+    const double previewTop = top + height + (footer ? kGap : kTightGap);
+    m_preview->setVisible(height > 0 && !m_offersFolder);
     m_preview->setGeometry({1, previewTop, std::max(0.0, width - 2),
-                            std::max(0.0, geometry().height - previewTop - edge())});
+                            std::max(0.0, geometry().height - previewTop - bottom)});
 }
 
 void FilePalette::dropPreview()
 {
     if (m_previewTimer >= 0)
         cutefish::base::EventLoop::current()->stopTimer(std::exchange(m_previewTimer, -1));
-    m_previewJob.cancel();
+    ++m_previewToken;
     if (m_preview)
-        m_preview->clear();
+        m_preview->reset();
 }
 
 void FilePalette::schedulePreview()
 {
     if (m_previewTimer >= 0)
         cutefish::base::EventLoop::current()->stopTimer(std::exchange(m_previewTimer, -1));
-    m_previewJob.cancel();
+    ++m_previewToken;
     if (!m_contentMode || m_offersFolder || m_selected < 0 || m_selected >= static_cast<int>(m_matches.size())) {
-        m_preview->clear();
+        // Mientras se vuelve a buscar no se toca lo que se ve.
+        if (!m_stale)
+            m_preview->clear();
         return;
     }
     m_previewTimer = cutefish::base::EventLoop::current()->startTimer(kPreviewDelay, false, [this] {
@@ -1072,42 +1109,24 @@ void FilePalette::loadPreview()
     if (m_selected < 0 || m_selected >= static_cast<int>(m_matches.size()))
         return;
     const ContentMatch match = m_matches[m_selected];
-    if (onOpenSource)
-        if (auto open = onOpenSource(match.path)) {
-            showPreview(std::move(*open), match);
-            return;
-        }
-    const auto from = [](std::shared_ptr<editor::FilePreview> file) {
-        return PreviewSource{file->lineCount(), [file](int line) { return file->line(line); },
-                             [file](int line) { return file->spans(line); }};
+    if (m_preview->document() != 0 && m_preview->path() == match.path) {
+        showPreview(m_preview->document(), match);
+        return;
+    }
+    if (!onLoadPreview)
+        return;
+    const auto current = [this, alive = std::weak_ptr<bool>(m_alive), token = m_previewToken] {
+        return !alive.expired() && token == m_previewToken && m_contentMode;
     };
-    if (m_previewFile && m_previewPath == match.path) {
-        showPreview(from(m_previewFile), match);
-        return;
-    }
-    m_previewJob = cutefish::base::runInThread(
-        [path = match.path, line = match.row.line] {
-            return std::shared_ptr<editor::FilePreview>(editor::FilePreview::load(path, line));
-        },
-        [this, match, from](std::shared_ptr<editor::FilePreview> file) {
-            if (!file || !m_contentMode)
-                return;
-            m_previewFile = file;
-            m_previewPath = match.path;
-            showPreview(from(std::move(file)), match);
-        });
+    onLoadPreview(match.path, current, [this, match](editor::DocumentId document) {
+        if (document == 0)
+            m_preview->clear();
+        else
+            showPreview(document, match);
+    });
 }
 
-void FilePalette::showPreview(PreviewSource source, const ContentMatch &match)
+void FilePalette::showPreview(editor::DocumentId document, const ContentMatch &match)
 {
-    if (match.row.line >= source.lineCount) {
-        m_preview->clear();
-        return;
-    }
-    ContentPreview::Marks marks;
-    for (const ContentMatch &other : m_matches)
-        if (other.path == match.path)
-            marks[other.row.line] = other.row.ranges;
-    m_preview->show(std::move(source), match, placeOf(match), std::move(marks));
+    m_preview->show(document, match, placeOf(match), m_matches, zoom());
 }
-

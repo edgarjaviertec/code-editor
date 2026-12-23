@@ -141,7 +141,6 @@
 "Unfold" = "Desplegar";
 "Find in Files…" = "Buscar en archivos…";
 "Find in Files" = "Buscar en archivos";
-"Text to find" = "Texto a buscar";
 "Matches" = "Coincidencias";
 "Searching…" = "Buscando…";
 "in 1 file" = "en 1 archivo";
@@ -150,8 +149,8 @@
 "partial" = "resultado parcial";
 "Clear" = "Borrar";
 "The file changed" = "El archivo cambió";
-"Project" = "Proyecto";
-"Directory" = "Directorio";
+"Open Folders" = "Carpetas abiertas";
+"Search in:" = "Buscar en:";
 "Mask" = "Máscara";
 "Clear Filters" = "Limpiar filtros";
 "Choose Folder" = "Elegir carpeta";

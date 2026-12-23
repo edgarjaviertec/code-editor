@@ -76,7 +76,7 @@ ContentRow rowFor(const std::string &text, int line, const std::vector<TextRange
         while (end < text.size() && end > start && continuation(text[end]))
             --end;
     }
-    ContentRow row{line, text.substr(start, end - start), static_cast<int>(start), {}};
+    ContentRow row{line, text.substr(start, end - start), static_cast<int>(start), {}, {}};
     for (const TextRange &match : matches) {
         const auto from = static_cast<std::size_t>(match.start.column);
         if (from >= end)
@@ -244,11 +244,31 @@ void FileSearch::searchText(const Pending &file, const TextBuffer &text)
     }
     if (!result.matches)
         return;
+    highlight(file.path, text, result.rows);
     m_totals.matches += result.matches;
     m_totals.lines += result.lines;
     m_totals.rows += result.rows.size();
     ++m_totals.files;
     m_found.push_back(std::move(result));
+}
+
+/// El resaltado necesita las líneas anteriores (comentarios, cadenas, bloques PHP): solo se hace aquí, con el
+/// texto entero a mano, y solo en archivos con coincidencias.
+void FileSearch::highlight(const fs::path &path, const TextBuffer &text, std::vector<ContentRow> &rows)
+{
+    Syntax syntax;
+    syntax.setLanguage(Syntax::languageForExtension(path.extension().string()));
+    for (ContentRow &row : rows) {
+        const int end = row.snippetStart + static_cast<int>(row.snippet.size());
+        for (SyntaxSpan span : syntax.spans(text, row.line)) {
+            const int from = std::max(span.start, row.snippetStart);
+            const int to = std::min(span.start + span.length, end);
+            if (from < to)
+                row.spans.push_back({from, to - from, span.style});
+        }
+        if (m_cancelled->load())
+            return;
+    }
 }
 
 /// Un documento modificado cuyo archivo ya no está en el disco sigue siendo parte de la carpeta.

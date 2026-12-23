@@ -663,6 +663,12 @@ final class Engine {
         try check(ce_set_selections(handle, document, &value, 1, 0))
     }
 
+    /// Devuelve las selecciones que dio «selections(of:)».
+    func restore(_ items: [TextSelection], primary: Int, in document: UInt64) throws {
+        var values = items.map { CESelection(cursor: $0.cursor.c, anchor: $0.anchor.c) }
+        try check(ce_set_selections(handle, document, &values, values.count, primary))
+    }
+
     func position(utf16 offset: Int, in document: UInt64) throws -> TextPosition {
         var position = CEPosition(line: 0, column: 0)
         try check(ce_position_from_utf16(handle, document, offset, &position))

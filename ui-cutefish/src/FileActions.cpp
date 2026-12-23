@@ -89,8 +89,10 @@ std::vector<MainWindow *> FileActions::windows() const
 
 void FileActions::removeWindow(editor::WindowId id)
 {
-    if (MainWindow *gone = window(id))
+    if (MainWindow *gone = window(id)) {
+        gone->closePalette();
         gone->window().hide();
+    }
     cutefish::base::EventLoop::current()->post([this, id] {
         m_windows.erase(id);
         if (m_windows.empty())
@@ -175,6 +177,37 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
                 then(id);
         });
     }
+}
+
+void FileActions::loadPreview(const std::filesystem::path &path, std::function<bool()> current,
+                              std::function<void(editor::DocumentId)> done)
+{
+    // El motor devuelve el documento que ya tenga con ese archivo, con sus cambios.
+    run(m_engine.prepareOpen(path), [this, current = std::move(current), done = std::move(done)](editor::FileResult result) {
+        if (!current())
+            return;
+        std::error_code ec;
+        const editor::DocumentId id = m_engine.finish(std::move(result), ec);
+        done(ec ? 0 : id);
+    });
+}
+
+void FileActions::releasePreview(editor::DocumentId id)
+{
+    if (m_engine.tabs().owner(id))
+        return;
+    if (m_engine.close(id, false))
+        m_wrapStates.erase(id);
+}
+
+void FileActions::previewEdited(editor::DocumentId id, MainWindow &host)
+{
+    if (MainWindow *owner = windowOf(id)) {
+        owner->previewChanged(id);
+        return;
+    }
+    m_engine.tabs().attach(host.id(), id);
+    host.sync();
 }
 
 void FileActions::save(editor::DocumentId id, Done done)

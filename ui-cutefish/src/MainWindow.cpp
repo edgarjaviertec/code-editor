@@ -331,33 +331,22 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_frame->palette = m_palette;
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
     m_palette->onSelectedText = [this] { return selectedLineText(); };
-    m_palette->onOpenSource = [this](const std::filesystem::path &path) -> std::optional<PreviewSource> {
-        std::error_code ignored;
-        const std::filesystem::path wanted = std::filesystem::weakly_canonical(path, ignored);
-        for (MainWindow *window : m_files.windows()) {
-            for (const editor::DocumentId id : window->m_tabs) {
-                const editor::Document *document = m_files.engine().document(id);
-                if (!document || document->file().path != wanted)
-                    continue;
-                // Se vuelve a pedir en cada dibujo: el documento puede haberse cerrado.
-                editor::EditorEngine *engine = &m_files.engine();
-                return PreviewSource{
-                    document->buffer().lineCount(),
-                    [engine, id](int line) {
-                        const editor::Document *now = engine->document(id);
-                        return now && line < now->buffer().lineCount() ? now->buffer().line(line) : std::string();
-                    },
-                    [engine, id](int line) {
-                        const editor::Document *now = engine->document(id);
-                        if (!now || line >= now->buffer().lineCount())
-                            return std::vector<editor::SyntaxSpan>();
-                        const auto spans = now->syntaxSpans(line);
-                        return std::vector<editor::SyntaxSpan>(spans.begin(), spans.end());
-                    }};
-            }
-        }
-        return std::nullopt;
+    m_palette->onZoom = [this] { return m_canvas->zoom(); };
+    m_palette->onCurrentPath = [this] {
+        const editor::Document *document = m_files.engine().document(m_current);
+        return document ? document->file().path.string() : std::string();
     };
+    m_palette->onLoadPreview = [this](const std::filesystem::path &path, std::function<bool()> current,
+                                      std::function<void(editor::DocumentId)> done) {
+        m_files.loadPreview(path, std::move(current), std::move(done));
+    };
+    ContentPreview &preview = m_palette->preview();
+    preview.attach(m_files.engine(), m_files.wrapStates());
+    preview.onRelease = [files = &m_files](editor::DocumentId id) { files->releasePreview(id); };
+    preview.onEdited = [this](editor::DocumentId id) { m_files.previewEdited(id, *this); };
+    preview.canvas()->onUserInput = [this] { m_pointedFolder.clear(); };
+    m_canvas->onUserInput = [this] { m_pointedFolder.clear(); };
+    m_sidebar->onPointFolder = [this](const std::string &path) { m_pointedFolder = path; };
     m_palette->onChooseDirectory = [this](std::function<void(const std::string &)> done) {
         post([this, done] {
             m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
@@ -373,9 +362,9 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     };
     m_sidebar->onSearchFolder = [this](const std::string &path) { openContentSearch(path); };
     m_palette->onUnsavedTexts = [this] { return m_files.engine().unsavedTexts(); };
-    m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query) {
+    m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query, bool edited) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
-        post([this, match, query] {
+        post([this, match, query, edited] {
             // Ya abierto, aunque se haya borrado del disco: se va a su pestaña.
             std::error_code ignored;
             const std::filesystem::path wanted = std::filesystem::weakly_canonical(match.path, ignored);
@@ -386,13 +375,13 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
                         continue;
                     window->selectDocument(id);
                     window->window().activate();
-                    window->showMatch(id, match, query);
+                    window->showMatch(id, match, query, edited);
                     return;
                 }
             }
-            m_files.open({match.path.string()}, *this, [files = &m_files, match, query](editor::DocumentId id) {
+            m_files.open({match.path.string()}, *this, [files = &m_files, match, query, edited](editor::DocumentId id) {
                 if (MainWindow *owner = files->windowOf(id))
-                    owner->showMatch(id, match, query);
+                    owner->showMatch(id, match, query, edited);
             });
         });
     };
@@ -465,8 +454,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier, 't', [this] { m_files.newTab(*this); });
     shortcut(ui::ControlModifier, 'n', [this] { m_files.newWindow().show(); });
     shortcut(ui::ControlModifier, 'o', [this] { chooseFiles(); });
-    shortcut(ui::ControlModifier, 's', [this] { m_files.save(m_current); });
-    shortcut(ui::ControlModifier | ui::ShiftModifier, 's', [this] { m_files.saveAs(m_current); });
+    shortcut(ui::ControlModifier, 's', [this] { saveFocused(false); });
+    shortcut(ui::ControlModifier | ui::ShiftModifier, 's', [this] { saveFocused(true); });
     shortcut(ui::ControlModifier, 'w', [this] { requestClose(m_current); });
     shortcut(ui::ControlModifier, 'q', [this] { m_files.quit(); });
     buildMenu();
@@ -522,8 +511,8 @@ void MainWindow::buildMenu()
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
     file->addSeparator();
-    add(file, tr("Save"), [this] { m_files.save(m_current); }, "s", control);
-    add(file, tr("Save As…"), [this] { m_files.saveAs(m_current); }, "s", shift);
+    add(file, tr("Save"), [this] { saveFocused(false); }, "s", control);
+    add(file, tr("Save As…"), [this] { saveFocused(true); }, "s", shift);
     file->addSeparator();
     add(file, tr("Close Tab"), [this] { requestClose(m_current); }, "w", control);
 
@@ -636,15 +625,49 @@ std::string MainWindow::selectedLineText() const
 void MainWindow::openContentSearch(const std::string &directory)
 {
     m_findBar->close();
-    m_palette->openContent({}, {}, directory);
+    // Como en PhpStorm: si lo último fue la barra lateral, se busca en la carpeta que se señaló en ella.
+    const std::string pointed = directory.empty() ? m_pointedFolder : directory;
+    m_pointedFolder.clear();
+    m_palette->openContent({}, {}, pointed);
 }
 
-void MainWindow::showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query)
+void MainWindow::closePalette()
+{
+    m_palette->close(false);
+}
+
+void MainWindow::previewChanged(editor::DocumentId id)
+{
+    if (id == m_current)
+        m_canvas->textEdited();
+    else
+        sync();
+}
+
+void MainWindow::saveFocused(bool as)
+{
+    const editor::DocumentId id = m_palette->focusedPreview().value_or(m_current);
+    // En la vista previa sin cambios no hay nada que escribir.
+    if (!m_files.engine().tabs().owner(id))
+        return;
+    if (as)
+        m_files.saveAs(id);
+    else
+        m_files.save(id);
+}
+
+void MainWindow::showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query, bool edited)
 {
     const editor::Document *document = m_files.engine().document(id);
     if (!document || id != m_current)
         return;
     const int line = match.row.line;
+    // Lo cambió el usuario en la vista previa: se va ahí aunque la coincidencia ya no esté.
+    if (edited) {
+        m_canvas->setFocus();
+        m_canvas->jumpTo(m_canvas->clamped({line, match.column()}));
+        return;
+    }
     // Cambió entre la búsqueda y la apertura: se busca otra vez para elegir.
     if (line >= document->buffer().lineCount() || !match.stillMatches(document->buffer().line(line))) {
         m_palette->openContent(query, tr("The file changed"));

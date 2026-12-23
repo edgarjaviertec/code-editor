@@ -1328,7 +1328,21 @@ TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
     std::vector<ContentMatch> opened;
     std::string selected = "user";
     palette->onSelectedText = [&] { return selected; };
-    palette->onOpenMatch = [&](const ContentMatch &match, const std::string &) { opened.push_back(match); };
+    palette->onOpenMatch = [&](const ContentMatch &match, const std::string &, bool) { opened.push_back(match); };
+    // Hace de ventana principal: carga sin pestaña y cierra lo que no se editó.
+    editor::EditorEngine engine;
+    WrapStates wraps;
+    std::vector<editor::DocumentId> edited;
+    palette->preview().attach(engine, wraps);
+    palette->preview().onEdited = [&](editor::DocumentId id) { edited.push_back(id); };
+    palette->preview().onRelease = [&](editor::DocumentId id) { engine.close(id, false); };
+    palette->onLoadPreview = [&](const fs::path &path, std::function<bool()> current,
+                                 std::function<void(editor::DocumentId)> done) {
+        std::error_code failed;
+        const editor::DocumentId id = engine.openFile(path, failed);
+        if (current())
+            done(failed ? 0 : id);
+    };
     window.show();
     auto driver = drive(window);
 
@@ -1398,6 +1412,21 @@ TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
     }));
     palette->moveSelection(1);
     ASSERT_TRUE(Driver::waitFor([&] { return palette->preview().shownTitle() == palette->contentMatches()[1].relative; }));
+
+    // La vista previa es el editor: mirar no toca nada y escribir es cambiar ese archivo.
+    EXPECT_TRUE(edited.empty());
+    const editor::DocumentId previewed = palette->preview().document();
+    const fs::path target = palette->preview().path();
+    ASSERT_NE(previewed, 0u);
+    palette->preview().canvas()->setFocus();
+    EXPECT_EQ(palette->focusedPreview(), previewed);
+    ui::TextInputEvent typed;
+    typed.commit = "zz";
+    palette->preview().canvas()->textInput(typed);
+    ASSERT_FALSE(edited.empty());
+    EXPECT_EQ(edited.front(), previewed);
+    EXPECT_TRUE(palette->preview().edited(target));
+    EXPECT_TRUE(engine.document(previewed)->modified());
     EXPECT_LT(palette->preferredHeight(244), palette->preferredHeight(1000));
     EXPECT_LE(palette->preferredHeight(244), 244);
 

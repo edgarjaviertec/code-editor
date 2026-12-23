@@ -64,12 +64,20 @@ void Pill::pointerRelease(const ui::PointerEvent &event)
         onClicked();
 }
 
-/// Campo de filtro: las flechas, Enter y Escape siguen siendo de la lista.
+/// Campo de filtro, con la forma del campo de búsqueda. Las flechas, Enter y Escape siguen siendo de la lista.
 class ContentControls::Field final : public ui::TextField {
 public:
     explicit Field(ContentControls &controls) : m_controls(controls) {}
 
 protected:
+    void paint(ui::Painter &painter) override
+    {
+        const ui::RectF bounds = localRect();
+        painter.drawRoundedRect(bounds, {bounds.height / 2, 0, ui::Corners::Circular},
+                                ui::Theme::current().text.withAlpha(0.06));
+        ui::TextField::paint(painter);
+    }
+
     bool keyPress(const ui::KeyEvent &event) override
     {
         if (preedit().empty() && m_controls.onKey && m_controls.onKey(event))
@@ -94,8 +102,9 @@ ContentControls::ContentControls(ui::View &palette)
     wordsButton->setToolTip(tr("Whole Words"));
     regexButton = pill(".*", "editor:findRegex");
     regexButton->setToolTip(tr("Regular Expression"));
-    projectButton = pill(tr("Project"), "editor:findProject");
-    directoryButton = pill(tr("Directory"), "editor:findDirectory");
+    scopeLabel = palette.addChild<ui::Label>(tr("Search in:"));
+    projectButton = pill(tr("Open Folders"), "editor:findProject");
+    directoryButton = pill(tr("Folder"), "editor:findDirectory");
     chooseButton = pill("…", "editor:findChoose");
     chooseButton->setToolTip(tr("Choose Folder"));
     clearButton = pill(tr("Clear Filters"), "editor:findClear");
@@ -185,7 +194,7 @@ void ContentControls::apply(const ContentOptions &options)
 
 void ContentControls::setVisible(bool visible)
 {
-    for (ui::View *view : std::initializer_list<ui::View *>{caseButton, wordsButton, regexButton, projectButton,
+    for (ui::View *view : std::initializer_list<ui::View *>{scopeLabel, caseButton, wordsButton, regexButton, projectButton,
              directoryButton, chooseButton, clearButton, maskCheck, maskField, directoryField})
         view->setVisible(visible);
 }

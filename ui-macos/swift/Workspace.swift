@@ -44,6 +44,8 @@ final class ProjectWorkspace {
     var isSidebarVisible = false
     var scrollOffset: CGFloat = 0
     var sidebarWidth: CGFloat = 220
+    /// La carpeta señalada en la barra lateral, si fue lo último que se usó: ahí empieza «Buscar en archivos».
+    var sidebarFolder: String?
     var onChange: (() -> Void)?
 
     init() {

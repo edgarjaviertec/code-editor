@@ -37,15 +37,16 @@ struct ContentOptions: Equatable {
 }
 
 /// Los controles de «Buscar en archivos». La paleta los coloca; aquí vive lo que significan.
-final class ContentControls: NSObject, NSTextFieldDelegate {
+final class ContentControls: NSObject, NSSearchFieldDelegate {
     let caseButton = ContentControls.pill("Cc", help: localized("Match Case"))
     let wordsButton = ContentControls.pill("W", help: localized("Whole Words"))
     let regexButton = ContentControls.pill(".*", help: localized("Regular Expression"))
-    let projectButton = ContentControls.pill(localized("Project"), help: localized("Project"))
-    let directoryButton = ContentControls.pill(localized("Directory"), help: localized("Directory"))
+    let scopeLabel = NSTextField(labelWithString: localized("Search in:"))
+    let projectButton = ContentControls.pill(localized("Open Folders"), help: localized("Open Folders"))
+    let directoryButton = ContentControls.pill(localized("Folder"), help: localized("Folder"))
     let maskCheck = NSButton(checkboxWithTitle: localized("Mask"), target: nil, action: nil)
-    let maskField = NSTextField()
-    let directoryField = NSTextField()
+    let maskField = ContentControls.field()
+    let directoryField = ContentControls.field()
     let chooseButton = NSButton(title: "…", target: nil, action: nil)
     let clearButton = NSButton(title: localized("Clear Filters"), target: nil, action: nil)
 
@@ -58,7 +59,7 @@ final class ContentControls: NSObject, NSTextFieldDelegate {
 
     var toggles: [NSButton] { [caseButton, wordsButton, regexButton] }
     var views: [NSView] {
-        toggles + [projectButton, directoryButton, maskCheck, maskField, directoryField, chooseButton, clearButton]
+        toggles + [scopeLabel, projectButton, directoryButton, maskCheck, maskField, directoryField, chooseButton, clearButton]
     }
 
     override init() {
@@ -75,20 +76,34 @@ final class ContentControls: NSObject, NSTextFieldDelegate {
         }
         maskCheck.controlSize = .small
         chooseButton.setAccessibilityLabel(localized("Choose Folder"))
+        scopeLabel.textColor = .secondaryLabelColor
+        scopeLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         for field in [maskField, directoryField] {
-            field.controlSize = .small
-            field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             field.delegate = self
             field.usesSingleLineMode = true
-            field.lineBreakMode = .byTruncatingHead
         }
+        // De una ruta importa el final; de la máscara, el principio.
+        directoryField.lineBreakMode = .byTruncatingHead
+        maskField.lineBreakMode = .byTruncatingTail
         maskField.placeholderString = "*.php,!*.min.js"
         maskField.setAccessibilityLabel(localized("Mask"))
-        directoryField.setAccessibilityLabel(localized("Directory"))
+        directoryField.setAccessibilityLabel(localized("Folder"))
+    }
+
+    /// Un campo de búsqueda sin lupa ni ×: así su borde es idéntico al del campo principal.
+    private static func field() -> NSSearchField {
+        let field = NSSearchField()
+        let cell = field.cell as? NSSearchFieldCell
+        cell?.searchButtonCell = nil
+        cell?.cancelButtonCell = nil
+        cell?.sendsWholeSearchString = true
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        return field
     }
 
     private static func pill(_ title: String, help: String) -> NSButton {
-        let button = NSButton(title: title, target: nil, action: nil)
+        let button = ArrowButton(title: title, target: nil, action: nil)
         button.bezelStyle = .recessed
         button.setButtonType(.pushOnPushOff)
         button.showsBorderOnlyWhileMouseInside = true

@@ -14,6 +14,8 @@ struct EditorTheme {
     let gutterText: NSColor
     /// La franja de la fila donde está el cursor principal.
     let currentLine: NSColor
+    /// El fondo de las coincidencias de «Buscar en archivos».
+    let matchMark: NSColor
     /// Un color por estilo semántico del motor; el cero es el texto.
     let styles: [NSColor]
 
@@ -28,6 +30,8 @@ struct EditorTheme {
         self.currentLine = EditorTheme.color(currentLine)
         self.background = EditorTheme.color(background)
         self.text = EditorTheme.color(text)
+        matchMark = background < 0x808080 ? EditorTheme.color(0xB58A29).withAlphaComponent(0.55)
+                                          : NSColor(srgbRed: 1, green: 0.85, blue: 0.4, alpha: 0.75)
         gutterText = self.text.withAlphaComponent(gutterAlpha)
         // Un color por `editor::SyntaxStyle`, en su orden. Escape usa el tipo, Number la constante, la
         // etiqueta y la variable el rojo, el atributo la constante y la clave la función, como en

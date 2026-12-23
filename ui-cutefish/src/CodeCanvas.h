@@ -52,6 +52,22 @@ public:
     ~CodeCanvas() override;
 
     void setDocument(editor::DocumentId id);
+    editor::DocumentId documentId() const { return m_id; }
+    /// La vista previa de «Buscar en archivos»: sin flechas de plegado y con desplazamiento más allá del final.
+    void setSearchPreview() { m_searchPreview = true; }
+    /// Una coincidencia se marca mientras la línea conserve esos bytes.
+    struct Mark {
+        int from, to;
+        std::string bytes;
+    };
+    void setMatchMarks(std::map<int, std::vector<Mark>> marks);
+    /// Si está puesto, Escape es suyo y el editor no hace nada con él.
+    std::function<void()> onEscape;
+    /// El usuario pulsó o tecleó en el editor.
+    std::function<void()> onUserInput;
+    /// La posición más cercana que existe: el texto pudo cambiar desde que se buscó.
+    editor::TextPosition clamped(editor::TextPosition position) const;
+    void setZoom(double zoom);
     bool wraps() const
     {
         const auto found = m_wraps.find(m_id);
@@ -192,7 +208,6 @@ private:
     bool copy();
     void paste();
     void restartBlink();
-    void setZoom(double zoom);
     void changed();
     void reveal();
     void center(editor::TextPosition position);
@@ -205,6 +220,8 @@ private:
     int m_laidRows = 0;
     WrapStates &m_wraps;
     editor::DocumentId m_id = 0;
+    bool m_searchPreview = false;
+    std::map<int, std::vector<Mark>> m_marks;
     /// El nombre y atributos que se están escribiendo para envolver con una etiqueta.
     std::optional<std::string> m_tagName;
     /// Pertenece a la capa superior de la ventana; se crea la primera vez.

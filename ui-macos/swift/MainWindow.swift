@@ -2,8 +2,8 @@ import AppKit
 
 /// Una NSWindow por documento, agrupadas con las pestañas nativas. Cada grupo de
 /// pestañas es una ventana lógica para el motor.
-final class MainWindow: NSObject, NSWindowDelegate {
-    private let engine: Engine
+final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
+    let engine: Engine
     private let appName: String
     private var windows: [UInt64: NSWindow] = [:]
     private var nextLogicalWindow: UInt64 = 1
@@ -239,7 +239,10 @@ final class MainWindow: NSObject, NSWindowDelegate {
         guard let id = currentDocument, let split = split(of: id), let project = split.sidebar.project else { return }
         split.page.find.close(restoreFocus: false)
         split.page.palette.project = project
-        split.page.palette.openContent(directory: directory)
+        // Como en PhpStorm: si lo último fue la barra lateral, se busca en la carpeta que se señaló en ella.
+        let pointed = directory ?? project.sidebarFolder
+        project.sidebarFolder = nil
+        split.page.palette.openContent(directory: pointed)
     }
 
     /// El texto seleccionado, si es de una sola línea: con él empieza la búsqueda en archivos.
@@ -257,16 +260,52 @@ final class MainWindow: NSObject, NSWindowDelegate {
         return windows.keys.first { (try? engine.path(of: $0)) == path }
     }
 
-    /// Lo que se ve es lo que se buscó: un documento abierto, con sus cambios.
-    private func previewSource(_ url: URL) -> PreviewSource? {
-        openDocument(url).map { DocumentPreviewSource(engine: engine, document: $0) }
+    // MARK: - Vista previa de «Buscar en archivos»
+
+    func loadPreview(_ url: URL, while current: @escaping () -> Bool, done: @escaping (UInt64?) -> Void) {
+        // El motor devuelve el documento que ya tenga con ese archivo, con sus cambios.
+        guard let job = try? engine.prepareOpen(url) else { return done(nil) }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            job.perform()
+            DispatchQueue.main.async {
+                guard let self = self, current() else { return }
+                done(try? self.engine.finish(job))
+            }
+        }
+    }
+
+    func releasePreview(_ id: UInt64) {
+        if windows[id] == nil { try? engine.close(id, discard: false) }
+    }
+
+    /// El primer cambio le da pestaña sin salir de la búsqueda.
+    func previewEdited(_ id: UInt64) {
+        if windows[id] != nil {
+            (windows[id]?.initialFirstResponder as? CodeCanvasView)?.reload()
+            refresh(id)
+            return
+        }
+        guard let host = currentDocument.flatMap({ windows[$0] }) else { return }
+        let window = makeWindow(for: id)
+        windows[id] = window
+        refresh(id)
+        host.addTabbedWindow(window, ordered: .above)
+        host.makeKeyAndOrderFront(nil)
+        window.tabbingMode = .preferred
+        syncTabs()
     }
 
     /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
-    private func reveal(_ match: ContentMatch, query: String) {
+    private func reveal(_ match: ContentMatch, query: String, edited: Bool) {
         let go: (UInt64) -> Void = { [weak self] id in
             guard let self = self, let split = self.split(of: id),
                   let canvas = self.windows[id]?.initialFirstResponder as? CodeCanvasView else { return }
+            // Lo cambió el usuario en la vista previa: se va ahí aunque la coincidencia ya no esté.
+            if edited {
+                self.windows[id]?.makeFirstResponder(canvas)
+                canvas.jump(to: canvas.clamped(TextPosition(line: match.line, column: match.column)))
+                return
+            }
             // Cambió entre la búsqueda y la apertura: se busca otra vez para elegir.
             guard let line = try? self.engine.line(match.line, in: id), match.stillMatches(line) else {
                 NSSound.beep()
@@ -317,8 +356,11 @@ final class MainWindow: NSObject, NSWindowDelegate {
         palette.openFile = { [weak self] url in self?.files.open([url]) }
         palette.addFolder = { [weak self] in self?.addFolder() }
         palette.selectedText = { [weak self] in self?.selectedLineText(id) }
-        palette.openMatch = { [weak self] match, query in self?.reveal(match, query: query) }
-        palette.openSource = { [weak self] url in self?.previewSource(url) }
+        palette.openMatch = { [weak self] match, query, edited in
+            self?.reveal(match, query: query, edited: edited)
+        }
+        palette.previewHost = self
+        canvas.onUserInput = { [weak self] in self?.split(of: id)?.sidebar.project?.sidebarFolder = nil }
         canvas.dismissPalette = { [weak palette] in
             guard let palette = palette, !palette.isHidden else { return false }
             palette.close(restoreFocus: false)
@@ -482,6 +524,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let id = document(of: window) else { return }
+        // La vista previa devuelve su documento antes de que la ventana desaparezca.
+        split(of: id)?.page.palette.close(restoreFocus: false)
         windows[id] = nil
         closing.remove(id)
         try? engine.close(id, discard: true)
@@ -597,13 +641,4 @@ private final class EditorBody: NSView {
         find.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
         scroll.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height))
     }
-}
-
-private struct DocumentPreviewSource: PreviewSource {
-    let engine: Engine
-    let document: UInt64
-
-    var lineCount: Int { (try? engine.lineCount(of: document)) ?? 0 }
-    func line(_ index: Int) -> [UInt8] { Array(((try? engine.line(index, in: document)) ?? "").utf8) }
-    func spans(_ index: Int) -> [CESpan] { (try? engine.syntaxSpans(on: index, in: document)) ?? [] }
 }

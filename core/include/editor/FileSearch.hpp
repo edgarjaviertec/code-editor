@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/Searcher.hpp"
+#include "editor/Syntax.hpp"
 #include "editor/TextBuffer.hpp"
 
 #include <atomic>
@@ -34,6 +35,8 @@ struct ContentRow {
     int snippetStart;
     /// Las coincidencias que caben en el tramo; la primera siempre está.
     std::vector<std::pair<int, int>> ranges;
+    /// Resaltado del tramo, en bytes de la línea real y calculado con lo que el archivo trae antes.
+    std::vector<SyntaxSpan> spans;
 };
 
 struct ContentFile {
@@ -98,6 +101,7 @@ private:
     void readFolder(const Pending &folder);
     void searchFile(const Pending &file);
     void searchText(const Pending &file, const TextBuffer &text);
+    void highlight(const fs::path &path, const TextBuffer &text, std::vector<ContentRow> &rows);
     /// Si el nombre pasa la máscara.
     bool wanted(const fs::path &name) const;
     bool insideRoots(const fs::path &path) const;

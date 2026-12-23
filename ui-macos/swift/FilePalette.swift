@@ -169,7 +169,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     var addFolder: (() -> Void)?
     /// El texto elegido en el documento, si es de una sola línea.
     var selectedText: (() -> String?)?
-    var openMatch: ((ContentMatch, String) -> Void)?
+    var openMatch: ((ContentMatch, String, Bool) -> Void)?
     /// Se busca dentro de los archivos en vez de por su nombre.
     private(set) var isContentMode = false
     private(set) var contentMatches: [ContentMatch] = []
@@ -183,20 +183,17 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private var wanted: (url: URL, line: Int)?
     let controls = ContentControls()
     let preview = ContentPreviewView(frame: .zero)
-    /// El documento abierto con ese archivo, si lo hay.
-    var openSource: ((URL) -> PreviewSource?)?
-    /// El último archivo leído para la vista previa: moverse dentro de él no vuelve a leer.
-    private var previewCache: (url: URL, source: PreviewSource)?
+    /// Quien abre los documentos de la vista previa.
+    var previewHost: PreviewHost? {
+        get { preview.host }
+        set { preview.host = newValue }
+    }
     private var pendingPreview: DispatchWorkItem?
     private var previewToken = 0
     private static let previewDelay: TimeInterval = 0.08
-    private static let filterHeight: CGFloat = 28
-    private static let previewLines = 7
-    private static let shortPreviewLines = 3
-    private let title = NSTextField(labelWithString: localized("Find in Files"))
     private let clear = ClearButton(frame: .zero)
     private weak var canvas: CodeCanvasView?
-    private let field = NSSearchField()
+    private let field = PaletteSearchField()
     private let status = NSTextField(labelWithString: "")
     private let scroll = NSScrollView()
     private let table = NSTableView()
@@ -240,8 +237,11 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private static let debounce: TimeInterval = 0.04
     /// Buscar en el contenido cuesta más que filtrar nombres.
     private static let contentDebounce: TimeInterval = 0.15
-    private static let headerHeight: CGFloat = 28
-    private static let contentRowHeight: CGFloat = 22
+    private static let scopeHeight: CGFloat = 22
+    private static let directoryHeight: CGFloat = 26
+    private static let footerHeight: CGFloat = 32
+    /// Sin contador debajo: el aire que separa la lista de la vista previa y el final del panel.
+    private static let tightGap: CGFloat = 4
 
     /// Dentro del fondo translúcido el campo hereda una apariencia «vibrante» y se dibujaba gris oscuro. Se le fija
     /// la apariencia normal de la ventana, clara u oscura, para que se vea como los campos de la barra de búsqueda.
@@ -307,9 +307,6 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         scroll.hasVerticalScroller = false
         scroll.drawsBackground = false
         addSubview(scroll)
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
-        title.isHidden = true
-        addSubview(title)
         clear.target = self
         clear.action = #selector(clearQuery)
         clear.isHidden = true
@@ -319,7 +316,8 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             addSubview(view)
         }
         controls.onChange = { [weak self] in self?.optionsChanged() }
-        controls.defaultDirectory = { [weak self] in self?.project?.firstRootPath ?? "" }
+        controls.defaultDirectory = { [weak self] in self?.proposedDirectory ?? "" }
+        preview.onEscape = { [weak self] in self?.close(restoreFocus: true) }
         controls.onCommand = { [weak self] selector in self?.command(selector) ?? false }
         table.doubleAction = #selector(rowDoubleClicked)
         isHidden = true
@@ -351,7 +349,6 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
 
     override func layout() {
         super.layout()
-        title.isHidden = !isContentMode
         clear.isHidden = !isContentMode || field.stringValue.isEmpty
         if isContentMode { return layoutContent() }
         field.frame = NSRect(x: FilePalette.marginX, y: bounds.height - FilePalette.marginY - FilePalette.fieldHeight,
@@ -691,9 +688,13 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     /// La × nativa se sustituye por la propia, que va a la izquierda del borde.
     private func setContentField() {
         (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
-        field.placeholderString = localized("Text to find")
+        field.placeholderString = localized("Find in Files")
+        // Cc, W, .* y la × van dentro del campo, a la derecha.
+        field.trailingReserve = 118
         field.setAccessibilityLabel(localized("Find in Files"))
-        table.rowHeight = FilePalette.contentRowHeight
+        // Antes de tocar márgenes o alto: al recolocarse, la tabla pide las filas que cree tener.
+        table.reloadData()
+        table.rowHeight = contentRowHeight
         table.setAccessibilityLabel(localized("Matches"))
         scroll.contentInsets.top = 0
         needsLayout = true
@@ -706,20 +707,20 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         contentSearch = nil
         pendingQuery?.cancel()
         dropPreview()
-        previewCache = nil
         contentMatches = []
         wanted = nil
         isStale = false
         isContentMode = false
         status.stringValue = ""
+        table.reloadData()
         table.rowHeight = FilePalette.rowHeight
         table.setAccessibilityLabel(localized("Files"))
         scroll.contentInsets.top = FilePalette.listTopPadding
         setPlainField(false)
-        title.isHidden = true
+        field.trailingReserve = 0
+        status.lineBreakMode = .byWordWrapping
         clear.isHidden = true
         for view in controls.views + [preview] { view.isHidden = true }
-        table.reloadData()
     }
 
     private func rememberPosition() {
@@ -762,7 +763,6 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private func startContentSearch() {
         contentSearch?.cancel()
         contentSearch = nil
-        previewCache = nil
         controls.clearButton.isHidden = true
         guard let project = project, !offersFolder else { return }
         let query = field.stringValue
@@ -846,8 +846,9 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         guard !isStale, contentMatches.indices.contains(row) else { return }
         let match = contentMatches[row]
         let query = field.stringValue
+        let edited = preview.editedURLs.contains(match.url)
         close(restoreFocus: true)
-        openMatch?(match, query)
+        openMatch?(match, query, edited)
     }
 
     /// La ruta relativa; con varias carpetas, con el nombre de la suya delante.
@@ -866,7 +867,8 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             return created
         }()
         let match = contentMatches[row]
-        cell.show(match, label: place(of: match), selected: selected)
+        cell.show(match, label: place(of: match), fontSize: canvas?.fontSize ?? TextLayout.standard.font.pointSize,
+                  selected: selected)
         return cell
     }
 
@@ -875,14 +877,18 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     private func dropPreview() {
         pendingPreview?.cancel()
         previewToken += 1
-        preview.show(nil, match: nil, title: "", marks: [:])
+        preview.clear()
     }
 
     private func schedulePreview() {
         pendingPreview?.cancel()
         previewToken += 1
         let row = table.selectedRow
-        guard isContentMode, contentMatches.indices.contains(row) else { return dropPreview() }
+        guard isContentMode, contentMatches.indices.contains(row) else {
+            // Mientras se vuelve a buscar no se toca lo que se ve.
+            if !isStale { dropPreview() }
+            return
+        }
         let work = DispatchWorkItem { [weak self] in self?.loadPreview() }
         pendingPreview = work
         DispatchQueue.main.asyncAfter(deadline: .now() + FilePalette.previewDelay, execute: work)
@@ -892,83 +898,72 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
         let row = table.selectedRow
         guard isContentMode, contentMatches.indices.contains(row) else { return }
         let match = contentMatches[row]
-        if let open = openSource?(match.url) { return showPreview(open, match: match) }
-        if let cached = previewCache, cached.url == match.url { return showPreview(cached.source, match: match) }
+        if preview.url == match.url, let shown = preview.canvas { return showPreview(shown.document, match: match) }
         let token = previewToken
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let source = FilePreviewSource(url: match.url, line: match.line)
-            DispatchQueue.main.async {
-                guard let self = self, self.previewToken == token, self.isContentMode, let source = source else { return }
-                self.previewCache = (match.url, source)
-                self.showPreview(source, match: match)
-            }
-        }
+        previewHost?.loadPreview(match.url, while: { [weak self] in
+            self?.previewToken == token && self?.isContentMode == true
+        }, done: { [weak self] document in
+            guard let self = self else { return }
+            guard let document = document else { return self.preview.clear() }
+            self.showPreview(document, match: match)
+        })
     }
 
-    private func showPreview(_ source: PreviewSource, match: ContentMatch) {
-        guard match.line < source.lineCount else { return dropPreview() }
-        var marks: [Int: [Range<Int>]] = [:]
-        for other in contentMatches where other.url == match.url { marks[other.line] = other.ranges }
-        preview.show(source, match: match, title: place(of: match), marks: marks)
+    private func showPreview(_ document: UInt64, match: ContentMatch) {
+        preview.show(document, url: match.url, match: match, title: place(of: match), matches: contentMatches,
+                     like: canvas)
     }
 
-    /// Cuántas filas y líneas de vista previa caben: en poco alto se recorta antes la vista previa que la lista.
-    private func shape(available: CGFloat) -> (rows: Int, lines: Int) {
-        let room = available - fixedContentHeight - FilePalette.listTopPadding
-        let row = FilePalette.contentRowHeight
-        func previewHeight(_ lines: Int) -> CGFloat {
-            lines == 0 ? 0 : ContentPreviewView.headerHeight + CGFloat(lines) * ContentPreviewView.lineHeight
-        }
-        if room >= CGFloat(FilePalette.visibleRows) * row + previewHeight(FilePalette.previewLines) {
-            return (FilePalette.visibleRows, FilePalette.previewLines)
-        }
-        for lines in [FilePalette.shortPreviewLines, 1, 0] {
-            let rows = Int((room - previewHeight(lines)) / row)
-            if rows >= FilePalette.minimumRows + 1 || lines == 0 {
-                return (min(max(rows, FilePalette.minimumRows), FilePalette.visibleRows), lines)
-            }
-        }
-        return (FilePalette.minimumRows, 0)
+    /// Al elegir «Carpeta» sin haber escrito ninguna: la del archivo activo o, si no tiene, la primera abierta.
+    private var proposedDirectory: String {
+        let path = canvas?.path ?? ""
+        return path.isEmpty ? project?.firstRootPath ?? "" : (path as NSString).deletingLastPathComponent
     }
 
+    private var contentRowHeight: CGFloat { canvas?.lineHeight ?? TextLayout.lineHeight }
+
+    /// Del borde superior a donde empieza la lista.
     private var fixedContentHeight: CGFloat {
-        FilePalette.headerHeight + FilePalette.fieldHeight + FilePalette.filterHeight
-            + (controls.options.inDirectory ? FilePalette.filterHeight : 0) + FilePalette.marginY
+        FilePalette.marginY + FilePalette.fieldHeight + FilePalette.marginY + FilePalette.scopeHeight
+            + FilePalette.marginY
+            + (controls.options.inDirectory ? FilePalette.directoryHeight + FilePalette.marginY : 0)
     }
+
+    /// Cuántas filas y líneas de vista previa caben. Con poco alto se muestran menos filas, con la lista
+    /// desplazable, para que la vista previa conserve 3 líneas; después se quita el contador.
+    private func shape(available: CGFloat) -> (rows: Int, lines: Int, footer: Bool) {
+        let row = contentRowHeight
+        let room = available - fixedContentHeight
+        let header = ContentPreviewView.headerHeight
+        let withFooter = FilePalette.marginY + header + FilePalette.footerHeight
+        if room >= 17 * row + withFooter { return (6, 11, true) }
+        if room >= 4 * row + withFooter {
+            let rows = min(5, Int((room - withFooter) / row) - 3)
+            return (rows, min(8, Int((room - withFooter) / row) - rows), true)
+        }
+        let lines = Int((room - 2 * FilePalette.tightGap - header) / row) - 1
+        return (1, min(3, max(2, lines)), false)
+    }
+
+    private var showsFooter: Bool { !status.stringValue.isEmpty }
 
     private func contentHeight(available: CGFloat) -> CGFloat {
         let shape = self.shape(available: available)
         let rows = min(rowCount, shape.rows)
-        guard rows > 0 else { return fixedContentHeight }
-        let previewHeight = shape.lines == 0 || offersFolder ? 0
-            : ContentPreviewView.headerHeight + CGFloat(shape.lines) * ContentPreviewView.lineHeight
-        return fixedContentHeight + FilePalette.listTopPadding + CGFloat(rows) * FilePalette.contentRowHeight
-            + previewHeight
+        let footer = showsFooter && shape.footer ? FilePalette.footerHeight : nil
+        // Sin filas, el aire de abajo ya lo pone la última fila de controles.
+        guard rows > 0 else { return fixedContentHeight + (showsFooter ? FilePalette.footerHeight : 0) }
+        var height = fixedContentHeight + CGFloat(rows) * contentRowHeight
+        if !offersFolder {
+            height += (footer == nil ? FilePalette.tightGap : FilePalette.marginY)
+                + ContentPreviewView.headerHeight + CGFloat(shape.lines) * contentRowHeight
+        }
+        return height + (footer ?? FilePalette.tightGap)
     }
 
     private func layoutContent() {
         let width = bounds.width, margin = FilePalette.marginX
-        // En una paleta estrecha el título cede su sitio al recuento.
-        let narrow = width < 450
-        let titleSize = title.intrinsicContentSize
-        title.isHidden = narrow
-        title.frame = NSRect(x: PaletteCellView.inset - 4, y: bounds.height - 6 - titleSize.height,
-                             width: narrow ? 0 : ceil(titleSize.width), height: titleSize.height)
-
-        // Cabecera: la máscara, corta, a la derecha; el recuento ocupa lo que queda.
-        let headerMid = bounds.height - FilePalette.headerHeight / 2
-        let maskWidth: CGFloat = narrow ? 92 : 130
-        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: headerMid - 10, width: maskWidth, height: 20)
-        let check = controls.maskCheck.intrinsicContentSize
-        controls.maskCheck.frame = NSRect(x: controls.maskField.frame.minX - check.width - 6,
-                                          y: headerMid - check.height / 2, width: check.width, height: check.height)
-        status.isHidden = false
-        status.frame = NSRect(x: title.frame.maxX + (narrow ? 0 : 8), y: title.frame.minY,
-                              width: max(0, controls.maskCheck.frame.minX - title.frame.maxX - 14), height: 14)
-        status.lineBreakMode = .byTruncatingTail
-        status.toolTip = status.stringValue
-
-        var top = bounds.height - FilePalette.headerHeight - FilePalette.fieldHeight
+        var top = bounds.height - FilePalette.marginY - FilePalette.fieldHeight
         field.frame = NSRect(x: margin, y: top, width: width - 2 * margin, height: FilePalette.fieldHeight)
         // Cc, W y .* dentro del campo, a la derecha; la × antes.
         var x = field.frame.maxX - 6
@@ -977,44 +972,115 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
             button.frame = NSRect(x: x, y: field.frame.midY - 9, width: 30, height: 18)
         }
         clear.frame = NSRect(x: x - 22, y: field.frame.midY - 9, width: 18, height: 18)
-        // El texto no debe pasar por debajo de los botones.
-        (field.cell as? NSSearchFieldCell)?.lineBreakMode = .byTruncatingTail
 
-        top -= FilePalette.filterHeight
-        var left = margin
+        // Ámbito a la izquierda y máscara a la derecha.
+        top -= FilePalette.marginY + FilePalette.scopeHeight
+        let narrow = width < 500
+        let labelSize = controls.scopeLabel.intrinsicContentSize
+        controls.scopeLabel.frame = NSRect(x: 2 * margin - 2, y: top + (FilePalette.scopeHeight - labelSize.height) / 2,
+                                           width: ceil(labelSize.width), height: labelSize.height)
+        var left = narrow ? margin : controls.scopeLabel.frame.maxX + 6
         for button in [controls.projectButton, controls.directoryButton] {
             let size = button.intrinsicContentSize
-            button.frame = NSRect(x: left, y: top + 2, width: size.width, height: size.height)
-            left += size.width + 6
+            button.frame = NSRect(x: left, y: top + ((FilePalette.scopeHeight - size.height) / 2).rounded(),
+                                  width: size.width, height: size.height)
+            left += size.width + 4
         }
-        let clearSize = controls.clearButton.intrinsicContentSize
-        controls.clearButton.frame = NSRect(x: width - margin - clearSize.width, y: top, width: clearSize.width, height: 22)
+        let maskWidth: CGFloat = narrow ? 80 : 140
+        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: top, width: maskWidth,
+                                          height: FilePalette.scopeHeight)
+        let check = controls.maskCheck.intrinsicContentSize
+        controls.maskCheck.frame = NSRect(x: controls.maskField.frame.minX - check.width - 8,
+                                          y: top + ((FilePalette.scopeHeight - check.height) / 2).rounded(),
+                                          width: check.width, height: check.height)
 
         let inDirectory = controls.options.inDirectory
         controls.directoryField.isHidden = !inDirectory
         controls.chooseButton.isHidden = !inDirectory
         if inDirectory {
-            top -= FilePalette.filterHeight
+            top -= FilePalette.marginY + FilePalette.directoryHeight
             controls.chooseButton.frame = NSRect(x: width - margin - 32, y: top + 2, width: 32, height: 22)
-            controls.directoryField.frame = NSRect(x: margin + 2, y: top + 4,
-                                                   width: width - 2 * margin - 40, height: 20)
+            controls.directoryField.frame = NSRect(x: margin, y: top, width: width - 2 * margin - 36,
+                                                   height: FilePalette.directoryHeight)
         }
         for view in controls.toggles + [controls.projectButton, controls.directoryButton, controls.maskCheck,
                                         controls.maskField] {
             view.isHidden = false
         }
+        controls.scopeLabel.isHidden = narrow
+        top -= FilePalette.marginY
 
         let shape = self.shape(available: superview.map { $0.safeAreaRect.maxY - 16 } ?? bounds.height)
         let rows = min(rowCount, shape.rows)
-        let listHeight = CGFloat(rows) * FilePalette.contentRowHeight
+        let listHeight = CGFloat(rows) * contentRowHeight
         scroll.isHidden = rows == 0
-        scroll.frame = NSRect(x: 0, y: max(FilePalette.marginY, top - FilePalette.listTopPadding - listHeight),
-                              width: width, height: listHeight)
+        scroll.frame = NSRect(x: 0, y: top - listHeight, width: width, height: listHeight)
         table.tableColumns[0].width = scroll.contentSize.width
         // Con menos alto, la fila elegida puede haber quedado fuera.
         if table.selectedRow >= 0 && rows > 0 { table.scrollRowToVisible(table.selectedRow) }
-        preview.isHidden = rows == 0 || shape.lines == 0 || offersFolder
-        preview.frame = NSRect(x: 1, y: FilePalette.marginY, width: width - 2,
-                               height: max(0, scroll.frame.minY - FilePalette.marginY))
+
+        let footer = showsFooter && (shape.footer || rows == 0)
+        status.isHidden = !footer
+        status.lineBreakMode = .byTruncatingTail
+        status.toolTip = status.stringValue
+        // Con bordes, el marco es mayor que el tamaño intrínseco.
+        controls.clearButton.sizeToFit()
+        let clearSize = controls.clearButton.frame.size
+        controls.clearButton.frame = NSRect(x: width - margin - clearSize.width, y: (16 - clearSize.height / 2).rounded(),
+                                            width: clearSize.width, height: clearSize.height)
+        let right = controls.clearButton.isHidden ? width - 2 * margin : controls.clearButton.frame.minX - margin
+        status.frame = NSRect(x: 2 * margin - 2, y: 9, width: max(0, right - 2 * margin), height: 14)
+
+        preview.isHidden = rows == 0 || offersFolder
+        let bottom = footer ? FilePalette.footerHeight : FilePalette.tightGap
+        let gap = footer ? FilePalette.marginY : FilePalette.tightGap
+        preview.frame = NSRect(x: 1, y: bottom, width: width - 2,
+                               height: max(0, scroll.frame.minY - gap - bottom))
+    }
+}
+
+/// El campo de la paleta: el texto no pasa por debajo de los botones que lleva dentro.
+private final class PaletteSearchField: NSSearchField {
+    override class var cellClass: AnyClass? {
+        get { PaletteSearchCell.self }
+        set {}
+    }
+    var trailingReserve: CGFloat {
+        get { (cell as? PaletteSearchCell)?.trailingReserve ?? 0 }
+        set {
+            (cell as? PaletteSearchCell)?.trailingReserve = newValue
+            needsDisplay = true
+        }
+    }
+}
+
+private final class PaletteSearchCell: NSSearchFieldCell {
+    var trailingReserve: CGFloat = 0
+
+    private func trimmed(_ rect: NSRect) -> NSRect {
+        NSRect(x: rect.minX, y: rect.minY, width: max(0, rect.width - trailingReserve), height: rect.height)
+    }
+
+    // El editor de texto pone su puntero allí donde llega, aunque haya un botón encima: se le recorta a él.
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+                         start selStart: Int, length selLength: Int) {
+        super.select(withFrame: trimmed(rect), in: controlView, editor: textObj, delegate: delegate,
+                     start: selStart, length: selLength)
+    }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+                       event: NSEvent?) {
+        super.edit(withFrame: trimmed(rect), in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+
+    override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+        var text = super.searchTextRect(forBounds: rect)
+        text.size.width = max(0, min(text.width, rect.maxX - trailingReserve - text.minX))
+        return text
+    }
+
+    // Sin editor, el campo pondría el puntero de texto en todo su ancho.
+    override func resetCursorRect(_ cellFrame: NSRect, in controlView: NSView) {
+        super.resetCursorRect(trimmed(cellFrame), in: controlView)
     }
 }

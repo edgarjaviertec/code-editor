@@ -227,6 +227,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         case .document(let document):
             selectDocument?(document.id)
         case .node(let row):
+            project?.sidebarFolder = (row.directory ? row.url : row.url.deletingLastPathComponent()).path
             activate(row.id)
             selectActive()
         default:

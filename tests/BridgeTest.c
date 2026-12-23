@@ -531,18 +531,6 @@ int main(void)
             CHECK(ce_search_advance(search, 1, &complete) == CE_CANCELLED);
             ce_search_destroy(search);
             ce_search_destroy(NULL);
-            {
-                CEPreview *preview = ce_preview_load(bytes(file, sizeof file - 1), 1);
-                CEBytes text;
-                size_t spans = 0;
-                CHECK(preview != NULL && ce_preview_line_count(preview) == 3);
-                CHECK(ce_preview_line(preview, 1, &text) == CE_OK && text.size == 11);
-                CHECK(ce_preview_line(preview, 3, &text) == CE_INVALID_ARGUMENT);
-                CHECK(ce_preview_spans(preview, 0, NULL, 0, &spans) == CE_OK && spans == 0);
-                ce_preview_destroy(preview);
-                ce_preview_destroy(NULL);
-                CHECK(ce_preview_load(bytes("/no-existe", 10), 0) == NULL);
-            }
         }
         CHECK(remove(file) == 0 && remove(folder) == 0);
         CHECK(ce_refresh(workspace, root) == CE_OK);

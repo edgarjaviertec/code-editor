@@ -3,7 +3,6 @@
 #include "ContentFilters.h"
 #include "ContentPreview.h"
 #include "ContentSearch.h"
-#include "editor/FilePreview.hpp"
 #include "base/thread_pool.h"
 #include "editor/Document.hpp"
 #include "editor/FileIndex.hpp"
@@ -36,7 +35,9 @@ public:
     /// «Buscar en archivos». Sin `query`, el texto seleccionado o la consulta anterior.
     void openContent(std::optional<std::string> query = {}, std::string notice = {}, std::string directory = {});
     ContentControls &controls() { return *m_controls; }
-    const ContentPreview &preview() const { return *m_preview; }
+    ContentPreview &preview() const { return *m_preview; }
+    /// El documento de la vista previa, si el cursor está en ella.
+    std::optional<editor::DocumentId> focusedPreview() const;
     bool isContentMode() const { return m_contentMode; }
     const std::vector<ContentMatch> &contentMatches() const { return m_matches; }
     std::string query() const;
@@ -49,6 +50,8 @@ public:
     void updateQuery(const std::string &query);
 
     bool isOpen() const { return isVisible(); }
+    /// Un clic en el fondo del panel no llega al editor de debajo, que lo cerraría.
+    bool acceptsPointer() const override { return true; }
     /// Lo que muestra la lista, de mejor a peor.
     const std::vector<editor::FileHit> &hits() const { return m_hits; }
     int selected() const { return m_selected; }
@@ -64,9 +67,16 @@ public:
     std::function<std::string()> onSelectedText;
     /// Los documentos modificados, para buscar en ellos en vez de en el disco.
     std::function<std::vector<editor::UnsavedText>()> onUnsavedTexts;
-    std::function<void(const ContentMatch &match, const std::string &query)> onOpenMatch;
-    /// El documento abierto con ese archivo, si lo hay.
-    std::function<std::optional<PreviewSource>(const std::filesystem::path &path)> onOpenSource;
+    /// «edited»: se escribió en ese archivo desde la vista previa.
+    std::function<void(const ContentMatch &match, const std::string &query, bool edited)> onOpenMatch;
+    /// Carga el archivo en el motor sin darle pestaña y lo entrega a «done»; 0 si no pudo. Si al terminar
+    /// «current» es false, no carga nada.
+    std::function<void(const std::filesystem::path &path, std::function<bool()> current,
+                       std::function<void(editor::DocumentId)> done)> onLoadPreview;
+    /// El zoom del editor, para que las filas y la vista previa usen su letra.
+    std::function<double()> onZoom;
+    /// La ruta del documento activo; vacía si no tiene.
+    std::function<std::string()> onCurrentPath;
     /// Pide una carpeta al usuario y la entrega a «done».
     std::function<void(std::function<void(const std::string &)> done)> onChooseDirectory;
     std::function<void()> onRestoreFocus;
@@ -81,6 +91,7 @@ public:
 protected:
     void layout() override;
     void paint(cutefish::ui::Painter &painter) override;
+    void pointerPress(const cutefish::ui::PointerEvent &) override {}
 
 private:
     class Field;
@@ -117,11 +128,19 @@ private:
     void layoutContent();
     void schedulePreview();
     void loadPreview();
-    void showPreview(PreviewSource source, const ContentMatch &match);
+    void showPreview(editor::DocumentId document, const ContentMatch &match);
     void dropPreview();
     std::string placeOf(const ContentMatch &match) const;
-    /// Cuántas filas y líneas de vista previa caben: en poco alto se recorta antes la vista previa que la lista.
-    std::pair<std::size_t, int> shape(double available) const;
+    struct Shape {
+        std::size_t rows;
+        int lines;
+        bool footer;
+    };
+    /// Cuántas filas y líneas de vista previa caben. Con poco alto se muestran menos filas, con la lista
+    /// desplazable, para que la vista previa conserve 3 líneas; después se quita el contador.
+    Shape shape(double available) const;
+    double zoom() const { return onZoom ? onZoom() : 1; }
+    double contentRowHeight() const;
     double fixedContentHeight() const;
     /// Las teclas de la lista, desde cualquiera de los campos.
     bool handleKey(const cutefish::ui::KeyEvent &event);
@@ -132,10 +151,9 @@ private:
     ContentOptions m_options;
     double m_available = 1000;
     int m_previewTimer = -1;
-    cutefish::base::Job m_previewJob;
-    /// El último archivo leído para la vista previa: moverse dentro de él no vuelve a leer.
-    std::filesystem::path m_previewPath;
-    std::shared_ptr<editor::FilePreview> m_previewFile;
+    /// Anula una carga en vuelo.
+    std::uint64_t m_previewToken = 0;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 
     bool m_contentMode = false;
     std::unique_ptr<ContentSearch> m_content;
@@ -150,7 +168,6 @@ private:
     int m_lastLine = 0;
     /// Volver a esa fila si la búsqueda la encuentra y el usuario no se ha movido.
     bool m_restore = false;
-    cutefish::ui::Label *m_title = nullptr;
 
     editor::Workspace &m_workspace;
     std::shared_ptr<editor::FileIndex> m_index;

@@ -408,9 +408,6 @@ msgstr "Buscar en archivos…"
 msgid "Find in Files"
 msgstr "Buscar en archivos"
 
-msgid "Text to find"
-msgstr "Texto a buscar"
-
 msgid "Searching…"
 msgstr "Buscando…"
 
@@ -427,12 +424,6 @@ msgid "in 1 file"
 msgid_plural "in {n} files"
 msgstr[0] "en 1 archivo"
 msgstr[1] "en {n} archivos"
-
-msgid "Project"
-msgstr "Proyecto"
-
-msgid "Directory"
-msgstr "Directorio"
 
 msgid "Mask"
 msgstr "Máscara"
@@ -457,3 +448,12 @@ msgstr "Expresión regular no válida"
 
 msgid "Find in This Folder…"
 msgstr "Buscar en esta carpeta…"
+
+msgid "Open Folders"
+msgstr "Carpetas abiertas"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Search in:"
+msgstr "Buscar en:"

@@ -1,158 +1,138 @@
 import AppKit
 
-/// Las líneas de un archivo, vengan de un documento abierto o del disco.
-protocol PreviewSource {
-    var lineCount: Int { get }
-    func line(_ index: Int) -> [UInt8]
-    func spans(_ index: Int) -> [CESpan]
+/// Lo que la vista previa necesita de quien abre los documentos.
+protocol PreviewHost: AnyObject {
+    var engine: Engine { get }
+    /// Carga el archivo en el motor sin darle pestaña. Si al terminar «current» es false, no carga nada.
+    func loadPreview(_ url: URL, while current: @escaping () -> Bool, done: @escaping (UInt64?) -> Void)
+    /// La vista previa lo deja: se cierra si no llegó a tener pestaña.
+    func releasePreview(_ document: UInt64)
+    /// Se escribió en la vista previa: el documento tiene que estar entre los abiertos.
+    func previewEdited(_ document: UInt64)
 }
 
-/// Un archivo sin abrir, leído del disco por el motor.
-final class FilePreviewSource: PreviewSource {
-    private let handle: OpaquePointer
-    let lineCount: Int
-
-    /// Lee el archivo: fuera del hilo principal.
-    init?(url: URL, line: Int) {
-        let loaded = url.withUnsafeFileSystemRepresentation { path -> OpaquePointer? in
-            guard let path = path else { return nil }
-            return path.withMemoryRebound(to: UInt8.self, capacity: strlen(path)) {
-                ce_preview_load(CEBytes(data: $0, size: strlen(path)), Int32(line))
-            }
-        }
-        guard let handle = loaded else { return nil }
-        self.handle = handle
-        lineCount = Int(ce_preview_line_count(handle))
-    }
-
-    deinit { ce_preview_destroy(handle) }
-
-    func line(_ index: Int) -> [UInt8] {
-        var bytes = CEBytes(data: nil, size: 0)
-        guard ce_preview_line(handle, Int32(index), &bytes) == Int32(CE_OK) else { return [] }
-        return Array(UnsafeBufferPointer(start: bytes.data, count: bytes.size))
-    }
-
-    func spans(_ index: Int) -> [CESpan] {
-        var count = 0
-        guard ce_preview_spans(handle, Int32(index), nil, 0, &count) == Int32(CE_OK), count > 0 else { return [] }
-        var spans = [CESpan](repeating: CESpan(), count: count)
-        guard ce_preview_spans(handle, Int32(index), &spans, count, &count) == Int32(CE_OK) else { return [] }
-        return spans
-    }
+/// Con el cursor en la vista previa, «Guardar» es de su archivo y no de la pestaña.
+func documentToSave(focused responder: NSResponder?, tab: UInt64?) -> UInt64? {
+    if let canvas = responder as? CodeCanvasView, canvas.isPreview { return canvas.document }
+    return tab
 }
 
-/// Vista de solo lectura alrededor de la coincidencia elegida.
+/// El archivo de la coincidencia elegida, en el mismo editor que las pestañas: se puede escribir en él.
 final class ContentPreviewView: NSView {
-    static let headerHeight: CGFloat = 20
-    static let lineHeight: CGFloat = 15
-    private static let maximumBytes = 600
+    static let headerHeight: CGFloat = 30
 
-    private var source: PreviewSource?
-    private var active: ContentMatch?
-    /// Coincidencias conocidas de ese archivo, por línea.
-    private var marks: [Int: [Range<Int>]] = [:]
-    private var title = ""
-    /// Líneas desplazadas con la rueda respecto a la activa.
-    private var offset = 0
+    weak var host: PreviewHost?
+    var onEscape: (() -> Void)?
+    private let title = NSTextField(labelWithString: "")
+    private let separator = NSBox()
+    private let scroll = NSScrollView()
+    private(set) var canvas: CodeCanvasView?
+    private(set) var url: URL?
+    /// Los archivos en los que se escribió desde que se abrió la búsqueda.
+    private(set) var editedURLs: Set<URL> = []
+    /// Las selecciones que tenía el documento: son las de su pestaña, que no deben moverse solo por mirar.
+    private var saved: (items: [TextSelection], primary: Int, revision: UInt64)?
+    /// Dónde dejar el cursor en cuanto la vista tenga tamaño.
+    private var target: TextPosition?
+    private var shown: (url: URL, line: Int, column: Int)?
 
-    override var isFlipped: Bool { true }
+    var shownTitle: String { canvas == nil ? "" : title.stringValue }
 
-    func show(_ source: PreviewSource?, match: ContentMatch?, title: String, marks: [Int: [Range<Int>]]) {
-        self.source = source
-        active = match
-        self.title = title
-        self.marks = marks
-        offset = 0
-        setAccessibilityLabel(title)
-        needsDisplay = true
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        separator.boxType = .separator
+        title.font = .systemFont(ofSize: 11, weight: .semibold)
+        title.lineBreakMode = .byTruncatingHead
+        // Sin barra horizontal: ocuparía una línea; la rueda y el cursor desplazan igual.
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        // Visible sin tener que desplazar: avisa de que hay más líneas.
+        scroll.scrollerStyle = .legacy
+        for view in [separator, title, scroll] { addSubview(view) }
     }
 
-    var shownTitle: String { source == nil ? "" : title }
+    required init?(coder: NSCoder) { fatalError("La vista previa se crea solo desde código") }
 
-    /// La línea activa, en el centro.
-    private var firstLine: Int {
-        guard let source = source, let active = active else { return 0 }
-        let visible = max(1, Int((bounds.height - ContentPreviewView.headerHeight) / ContentPreviewView.lineHeight))
-        return min(max(0, active.line - visible / 2 + offset), max(0, source.lineCount - visible))
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        guard let source = source, let active = active, event.scrollingDeltaY != 0 else { return }
-        let step = event.scrollingDeltaY > 0 ? -1 : 1
-        offset = min(max(offset + step, -active.line), source.lineCount - active.line)
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let source = source, let active = active else { return }
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let theme = EditorTheme.current(dark: dark)
-        theme.background.setFill()
-        bounds.fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill(using: .sourceOver)
-        (title as NSString).draw(in: NSRect(x: 12, y: 4, width: bounds.width - 24, height: 14), withAttributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: theme.text])
-
-        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        let digit = ("0" as NSString).size(withAttributes: [.font: font]).width
-        let gutter = digit * CGFloat(max(3, String(source.lineCount).count)) + 12
-        let mark = dark ? NSColor(srgbRed: 0.71, green: 0.54, blue: 0.16, alpha: 0.55)
-            : NSColor(srgbRed: 1, green: 0.85, blue: 0.4, alpha: 0.75)
-        var y = ContentPreviewView.headerHeight
-        var index = firstLine
-        NSBezierPath.clip(NSRect(x: 0, y: y, width: bounds.width, height: bounds.height - y))
-        // Si la coincidencia activa queda muy a la derecha, todo el fragmento se corre hasta verla.
-        let activeBytes = source.line(active.line)
-        let lead = String(decoding: activeBytes.prefix(active.column), as: UTF8.self)
-        let shift = max(0, (lead as NSString).size(withAttributes: [.font: font]).width - (bounds.width - gutter) * 0.6)
-        while index < source.lineCount && y < bounds.height {
-            if index == active.line {
-                theme.currentLine.setFill()
-                NSRect(x: 0, y: y, width: bounds.width, height: ContentPreviewView.lineHeight).fill()
+    func show(_ document: UInt64, url: URL, match: ContentMatch, title text: String, matches: [ContentMatch],
+              like editor: CodeCanvasView?) {
+        guard let engine = host?.engine else { return }
+        if canvas?.document != document {
+            drop()
+            saved = (try? engine.selections(of: document)).map {
+                ($0.items, $0.primary, (try? engine.revision(of: document)) ?? 0)
             }
-            let number = String(index + 1) as NSString
-            let numberWidth = number.size(withAttributes: [.font: font]).width
-            number.draw(at: NSPoint(x: gutter - 8 - numberWidth, y: y), withAttributes: [
-                .font: font, .foregroundColor: index == active.line ? theme.text : theme.gutterText])
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath.clip(NSRect(x: gutter, y: y, width: bounds.width - gutter - 4,
-                                     height: ContentPreviewView.lineHeight))
-            attributed(source.line(index), spans: source.spans(index), marks: marks[index] ?? [],
-                       theme: theme, mark: mark, font: font)
-                .draw(at: NSPoint(x: gutter - shift, y: y))
-            NSGraphicsContext.restoreGraphicsState()
-            y += ContentPreviewView.lineHeight
-            index += 1
+            let next = CodeCanvasView(engine: engine, document: document)
+            next.isPreview = true
+            next.onEscape = { [weak self] in self?.onEscape?() }
+            next.onChange = { [weak self] in
+                guard let self = self else { return }
+                self.editedURLs.insert(url)
+                self.host?.previewEdited(document)
+            }
+            if let editor = editor {
+                next.changeTextSize(editor.fontSize)
+                next.wraps = editor.wraps
+            }
+            scroll.documentView = next
+            canvas = next
+            shown = nil
         }
+        self.url = url
+        title.stringValue = text
+        setAccessibilityLabel(text)
+        var marks: [Int: [(range: Range<Int>, bytes: [UInt8])]] = [:]
+        for other in matches where other.url == url {
+            marks[other.line] = other.ranges.compactMap { range in
+                let inSnippet = (range.lowerBound - other.snippetStart)..<(range.upperBound - other.snippetStart)
+                guard inSnippet.lowerBound >= 0, inSnippet.upperBound <= other.snippet.count else { return nil }
+                return (range, Array(other.snippet[inSnippet]))
+            }
+        }
+        canvas?.matchMarks = marks
+        // La misma fila otra vez, al repetirse la búsqueda, no deshace lo que se haya movido.
+        if let shown = shown, shown == (url, match.line, match.column) { return }
+        shown = (url, match.line, match.column)
+        target = TextPosition(line: match.line, column: match.column)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
-    private func attributed(_ bytes: [UInt8], spans: [CESpan], marks: [Range<Int>], theme: EditorTheme,
-                            mark: NSColor, font: NSFont) -> NSAttributedString {
-        // Una línea minificada no se dibuja entera: basta con pasar de la coincidencia activa.
-        var end = min(bytes.count, max(ContentPreviewView.maximumBytes,
-                                       (active?.column ?? 0) + ContentPreviewView.maximumBytes))
-        while end < bytes.count && end > 0 && bytes[end] & 0xC0 == 0x80 { end -= 1 }
-        var cuts: Set<Int> = [0, end]
-        for span in spans {
-            cuts.insert(min(end, Int(span.start)))
-            cuts.insert(min(end, Int(span.start + span.length)))
+    func clear() {
+        drop()
+        editedURLs = []
+    }
+
+    private func drop() {
+        guard let old = canvas else { return }
+        let document = old.document
+        if let engine = host?.engine, let saved = saved, (try? engine.revision(of: document)) == saved.revision {
+            try? engine.restore(saved.items, primary: saved.primary, in: document)
         }
-        for range in marks {
-            cuts.insert(min(end, range.lowerBound))
-            cuts.insert(min(end, range.upperBound))
+        old.onChange = {}
+        scroll.documentView = nil
+        canvas = nil
+        url = nil
+        saved = nil
+        target = nil
+        shown = nil
+        host?.releasePreview(document)
+    }
+
+    override func layout() {
+        super.layout()
+        separator.frame = NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
+        // 8 arriba y 8 abajo del nombre.
+        title.frame = NSRect(x: 14, y: bounds.height - 22, width: max(0, bounds.width - 28), height: 14)
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width,
+                              height: max(0, bounds.height - ContentPreviewView.headerHeight))
+        guard let canvas = canvas, scroll.frame.height > 0 else { return }
+        // Con «más allá del final» siempre habría barra: solo se pone si el archivo no cabe.
+        let lines = (try? host?.engine.lineCount(of: canvas.document)) ?? 1
+        scroll.hasVerticalScroller = CGFloat(lines) * canvas.lineHeight > scroll.frame.height
+        scroll.tile()
+        if let target = target {
+            self.target = nil
+            canvas.jump(to: canvas.clamped(target))
         }
-        let ordered = cuts.sorted()
-        let result = NSMutableAttributedString()
-        for (from, to) in zip(ordered, ordered.dropFirst()) {
-            let style = spans.first { Int($0.start) <= from && from < Int($0.start + $0.length) }?.style ?? 0
-            var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: theme.styles[min(Int(style), theme.styles.count - 1)]]
-            if marks.contains(where: { $0.contains(from) }) { attributes[.backgroundColor] = mark }
-            let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
-            result.append(NSAttributedString(string: piece, attributes: attributes))
-        }
-        return result
     }
 }

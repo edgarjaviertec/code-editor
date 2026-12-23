@@ -372,8 +372,10 @@ ui::SizeF CodeCanvas::sizeHint() const
 {
     measureAll();
     // Con ajuste no hay desplazamiento horizontal.
-    return {wraps() ? 0 : m_widest + textLeft() + insetX,
-            insetY + rowCount() * CodeLayout::lineHeight(modeOf(*this), m_zoom) + bottomInset};
+    const double line = CodeLayout::lineHeight(modeOf(*this), m_zoom);
+    // En la vista previa la última línea puede subir hasta arriba.
+    const double end = m_searchPreview ? std::max(bottomInset, m_scroll.geometry().height - line - insetY) : bottomInset;
+    return {wraps() ? 0 : m_widest + textLeft() + insetX, insetY + rowCount() * line + end};
 }
 
 void CodeCanvas::post(std::function<void()> task)
@@ -442,6 +444,25 @@ void CodeCanvas::endPreview(bool restoreScroll)
     requestPaint();
 }
 
+void CodeCanvas::setMatchMarks(std::map<int, std::vector<Mark>> marks)
+{
+    m_marks = std::move(marks);
+    requestPaint();
+}
+
+editor::TextPosition CodeCanvas::clamped(editor::TextPosition position) const
+{
+    position.line = std::clamp(position.line, 0, lineCount() - 1);
+    const std::string content = line(position.line);
+    const ui::EditableText text = segments(content);
+    const auto column = std::min(static_cast<std::size_t>(std::max(0, position.column)), content.size());
+    std::size_t start = 0;
+    while (start < column && text.nextGrapheme(start) <= column)
+        start = text.nextGrapheme(start);
+    position.column = static_cast<int>(start);
+    return position;
+}
+
 void CodeCanvas::jumpTo(editor::TextPosition position)
 {
     endPreview(false);
@@ -492,8 +513,8 @@ void CodeCanvas::setDocument(editor::DocumentId id)
     m_preedit.clear();
     m_desiredX = -1;
     m_widest = 0;
-    // Se recupera cuando el tamaño del nuevo texto ya esté calculado.
-    m_restore = true;
+    // Se recupera cuando el tamaño del nuevo texto ya esté calculado. La vista previa salta a la coincidencia.
+    m_restore = !m_searchPreview;
     requestLayout();
     requestPaint();
     updateTextInput();
@@ -628,6 +649,12 @@ void CodeCanvas::paint(ui::Painter &painter)
             if (!m_preview && inView(caret()) && view.column(caret()) >= start && view.column(caret()) < end) {
                 currentRowTop = y;
                 painter.fillRect({0, y, geometry().width, height}, theme.currentLine);
+            }
+            if (const auto found = m_marks.find(i); found != m_marks.end() && view.markers.empty()) {
+                for (const Mark &mark : found->second) {
+                    if (mark.to <= length && text.compare(mark.from, mark.to - mark.from, mark.bytes) == 0)
+                        box(mark.from, mark.to, y + 2, height - 4, theme.matchMark);
+                }
             }
             for (auto index = current; index < after; ++index) {
                 const auto item = displayed(index);
@@ -1051,6 +1078,12 @@ void CodeCanvas::paste()
 
 bool CodeCanvas::keyPress(const ui::KeyEvent &event)
 {
+    // Los atajos de la ventana y las teclas de Ctrl o Mayús solas pasan antes por aquí y no son usar el editor:
+    // Ctrl+Mayús+F necesita la carpeta señalada en la barra.
+    const bool editorKey = (!event.text.empty() && static_cast<unsigned char>(event.text[0]) >= 0x20)
+        || (event.key >= ui::key::BackSpace && event.key <= ui::key::PageDown + 1) || event.key == ui::key::Delete;
+    if (onUserInput && editorKey && !(event.modifiers & (ui::ControlModifier | ui::AltModifier | ui::SuperModifier)))
+        onUserInput();
     if (m_tagName && tagWrapKey(event))
         return true;
     editor::Document *current = m_engine.document(m_id);
@@ -1165,6 +1198,10 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             changed();
         return true;
     case ui::key::Escape:
+        if (onEscape && m_preedit.empty()) {
+            onEscape();
+            return true;
+        }
         // Escape con la paleta abierta solo la cierra: no toca el cursor ni la selección.
         if (dismissPalette && dismissPalette())
             return true;
@@ -1255,6 +1292,8 @@ void CodeCanvas::textInput(const ui::TextInputEvent &event)
 
 void CodeCanvas::drawFoldArrow(ui::Painter &painter, int line, double top, double height) const
 {
+    if (m_searchPreview)
+        return;
     const auto *current = document();
     // Componiendo, las columnas del motor solo valen antes de la línea que se escribe.
     if (!current || (!m_preedit.empty() && line >= startOf(selection()).line))
@@ -1291,6 +1330,8 @@ void CodeCanvas::foldsChanged()
 
 void CodeCanvas::foldBlock()
 {
+    if (m_searchPreview)
+        return;
     auto *current = m_engine.document(m_id);
     if (current && m_preedit.empty() && current->foldAtCursor()) {
         foldsChanged();
@@ -1373,6 +1414,8 @@ void CodeCanvas::updatePointer(ui::PointF point)
 
 bool CodeCanvas::onFoldArrow(ui::PointF point) const
 {
+    if (m_searchPreview)
+        return false;
     const auto *current = document();
     const double height = CodeLayout::lineHeight(modeOf(*this), m_zoom);
     const int row = static_cast<int>(std::floor((point.y - insetY) / height));
@@ -1411,6 +1454,8 @@ void CodeCanvas::hoverChanged()
 
 void CodeCanvas::pointerPress(const ui::PointerEvent &event)
 {
+    if (onUserInput)
+        onUserInput();
     finishTagWrap();
     // El clic cae donde se ve: la vista previa se descarta sin devolver el desplazamiento.
     endPreview(false);

@@ -8,6 +8,8 @@ struct ContentMatch {
     let snippet: [UInt8]
     let snippetStart: Int
     let ranges: [Range<Int>]
+    /// Resaltado de sintaxis del tramo, en bytes de la línea real.
+    var spans: [(range: Range<Int>, style: Int)] = []
 
     var column: Int { ranges.first?.lowerBound ?? 0 }
 
@@ -103,7 +105,10 @@ final class ContentSearch {
                                 line: Int(row.line),
                                 snippet: Array(UnsafeBufferPointer(start: row.snippet.data, count: row.snippet.size)),
                                 snippetStart: Int(row.snippet_start),
-                                ranges: ranges.map { Int($0.start)..<Int($0.end) })
+                                ranges: ranges.map { Int($0.start)..<Int($0.end) },
+                                spans: UnsafeBufferPointer(start: row.spans, count: row.span_count).map {
+                                    (Int($0.start)..<Int($0.start + $0.length), Int($0.style))
+                                })
         }
     }
 }
@@ -112,7 +117,7 @@ final class ContentSearch {
 final class ContentRowView: NSView {
     private let code = NSTextField(labelWithString: "")
     private let place = NSTextField(labelWithString: "")
-    private static let inset: CGFloat = 19
+    private static let inset: CGFloat = 16
     private static let gap: CGFloat = 12
 
     override init(frame: NSRect) {
@@ -127,40 +132,46 @@ final class ContentRowView: NSView {
 
     required init?(coder: NSCoder) { fatalError("La celda se crea solo desde código") }
 
-    func show(_ match: ContentMatch, label: String, selected: Bool) {
+    func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let mark = selected ? NSColor.white.withAlphaComponent(0.3)
-            : dark ? NSColor(srgbRed: 0.71, green: 0.54, blue: 0.16, alpha: 0.55)
-            : NSColor(srgbRed: 1, green: 0.85, blue: 0.4, alpha: 0.75)
+        let theme = EditorTheme.current(dark: dark)
+        // Sobre el color de acento el texto va en blanco y la marca, opaca, para que siga siendo amarilla.
+        let mark = selected ? NSColor(srgbRed: 0.6, green: 0.455, blue: 0.11, alpha: 1) : theme.matchMark
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let plain: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: selected ? NSColor.white : NSColor.labelColor, .paragraphStyle: paragraph]
-        var marked = plain
-        marked[.backgroundColor] = mark
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         let bytes = match.snippet
-        func piece(_ range: Range<Int>) -> String {
-            String(decoding: bytes[range], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
+        let base = match.snippetStart
+        func local(_ range: Range<Int>) -> Range<Int> {
+            let low = min(max(range.lowerBound - base, 0), bytes.count)
+            return low..<max(low, min(range.upperBound - base, bytes.count))
         }
+        let marks = match.ranges.map(local)
+        let spans = match.spans.map { (range: local($0.range), style: $0.style) }
         // La sangría no aporta en una lista y empujaría el texto fuera de la fila.
-        let first = match.ranges.first.map { $0.lowerBound - match.snippetStart } ?? 0
         var at = 0
-        while at < min(first, bytes.count) && (bytes[at] == 32 || bytes[at] == 9) { at += 1 }
-        let text = NSMutableAttributedString(string: match.snippetStart > 0 ? "…" : "", attributes: plain)
-        for range in match.ranges {
-            let start = max(at, range.lowerBound - match.snippetStart)
-            let end = min(bytes.count, range.upperBound - match.snippetStart)
-            guard start < end else { continue }
-            text.append(NSAttributedString(string: piece(at..<start), attributes: plain))
-            text.append(NSAttributedString(string: piece(start..<end), attributes: marked))
-            at = end
+        while at < min(marks.first?.lowerBound ?? 0, bytes.count) && (bytes[at] == 32 || bytes[at] == 9) { at += 1 }
+        var cuts: Set<Int> = [at, bytes.count]
+        for range in marks + spans.map({ $0.range }) {
+            cuts.insert(max(at, range.lowerBound))
+            cuts.insert(max(at, range.upperBound))
         }
-        text.append(NSAttributedString(string: piece(at..<bytes.count), attributes: plain))
+        let text = NSMutableAttributedString(string: base > 0 ? "…" : "", attributes: [
+            .font: font, .foregroundColor: selected ? NSColor.white : theme.gutterText, .paragraphStyle: paragraph])
+        let ordered = cuts.sorted()
+        for (from, to) in zip(ordered, ordered.dropFirst()) {
+            let style = spans.first { $0.range.contains(from) }?.style ?? 0
+            let color = style > 0 && style < theme.styles.count ? theme.styles[style] : NSColor.labelColor
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font, .foregroundColor: selected ? NSColor.white : color, .paragraphStyle: paragraph]
+            if marks.contains(where: { $0.contains(from) }) { attributes[.backgroundColor] = mark }
+            let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
+            text.append(NSAttributedString(string: piece, attributes: attributes))
+        }
         code.attributedStringValue = text
         place.stringValue = "\(label):\(match.line + 1)"
         place.font = .systemFont(ofSize: 11)
-        place.textColor = selected ? NSColor.white.withAlphaComponent(0.75) : .secondaryLabelColor
+        place.textColor = selected ? NSColor.white.withAlphaComponent(0.8) : .secondaryLabelColor
         setAccessibilityLabel("\(place.stringValue) \(text.string)")
         needsLayout = true
     }
@@ -174,13 +185,33 @@ final class ContentRowView: NSView {
         let codeHeight = code.intrinsicContentSize.height
         place.frame = NSRect(x: bounds.width - ContentRowView.inset - placeWidth,
                              y: ((bounds.height - placeHeight) / 2).rounded(), width: placeWidth, height: placeHeight)
-        code.frame = NSRect(x: ContentRowView.inset, y: ((bounds.height - codeHeight) / 2).rounded(),
+        // La etiqueta deja 2 pt a cada lado de su texto.
+        code.frame = NSRect(x: ContentRowView.inset - 2, y: ((bounds.height - codeHeight) / 2).rounded(),
                             width: max(0, width - placeWidth - ContentRowView.gap), height: codeHeight)
     }
 }
 
+/// Un botón que puede quedar encima de un campo de texto y conserva la flecha.
+class ArrowButton: NSButton {
+    private var pointerArea: NSTrackingArea?
+
+    // Encima del campo de texto los rectángulos de puntero de AppKit no bastan: se pone a cada movimiento.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = pointerArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
+                                                         .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+}
+
 /// La × para vaciar el campo: sin fondo en reposo y dentro de un círculo con el puntero encima.
-final class ClearButton: NSButton {
+final class ClearButton: ArrowButton {
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBordered = false
@@ -190,8 +221,6 @@ final class ClearButton: NSButton {
         setAccessibilityLabel(localized("Clear"))
         toolTip = localized("Clear")
         show(hovered: false)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                       owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { fatalError("El botón se crea solo desde código") }
@@ -201,9 +230,9 @@ final class ClearButton: NSButton {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: hovered ? 13 : 10, weight: .medium))
     }
 
-    override func mouseEntered(with event: NSEvent) { show(hovered: true) }
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        show(hovered: true)
+    }
     override func mouseExited(with event: NSEvent) { show(hovered: false) }
-
-    // El campo de debajo pondría el cursor de texto.
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 }

@@ -5,7 +5,6 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/FileIndex.hpp"
-#include "editor/FilePreview.hpp"
 #include "editor/FileSearch.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TextCodec.hpp"
@@ -60,6 +59,7 @@ struct CESearch {
     // Prestados por ce_search_row hasta el siguiente ce_search_take.
     std::vector<editor::ContentFile> files;
     std::vector<std::pair<std::size_t, std::size_t>> rows;
+    std::vector<std::vector<CESpan>> spans;
     std::vector<std::vector<CEByteRange>> ranges;
 };
 
@@ -1628,12 +1628,16 @@ int ce_search_take(CESearch *search, size_t *count)
         search->files = search->search->take();
         search->rows.clear();
         search->ranges.clear();
+        search->spans.clear();
         for (std::size_t file = 0; file < search->files.size(); ++file) {
             for (std::size_t row = 0; row < search->files[file].rows.size(); ++row) {
                 search->rows.emplace_back(file, row);
                 auto &ranges = search->ranges.emplace_back();
                 for (const auto &[start, end] : search->files[file].rows[row].ranges)
                     ranges.push_back({start, end});
+                auto &spans = search->spans.emplace_back();
+                for (const auto &span : search->files[file].rows[row].spans)
+                    spans.push_back({span.start, span.length, span.style});
             }
         }
         *count = search->rows.size();
@@ -1654,7 +1658,8 @@ int ce_search_row(const CESearch *search, size_t index, CESearchRow *out)
         return CEBytes{reinterpret_cast<const uint8_t *>(text.data()), text.size()};
     };
     *out = {borrow(file.path.native()), borrow(file.relative), row.line, borrow(row.snippet), row.snippetStart,
-            search->ranges[index].data(), search->ranges[index].size()};
+            search->ranges[index].data(), search->ranges[index].size(),
+            search->spans[index].data(), search->spans[index].size()};
     return CE_OK;
 }
 
@@ -1671,56 +1676,5 @@ int ce_search_totals(const CESearch *search, CESearchTotals *out)
 void ce_search_destroy(CESearch *search)
 {
     delete search;
-}
-
-struct CEPreview {
-    std::unique_ptr<editor::FilePreview> preview;
-};
-
-CEPreview *ce_preview_load(CEBytes path, int line)
-{
-    try {
-        std::string file;
-        if (!readPath(path, file))
-            return nullptr;
-        auto preview = editor::FilePreview::load(file, line);
-        return preview ? new CEPreview{std::move(preview)} : nullptr;
-    } catch (...) {
-        return nullptr;
-    }
-}
-
-int ce_preview_line_count(const CEPreview *preview)
-{
-    return preview ? preview->preview->lineCount() : 0;
-}
-
-int ce_preview_line(const CEPreview *preview, int line, CEBytes *out)
-{
-    if (!preview || !out || line < 0 || line >= preview->preview->lineCount())
-        return CE_INVALID_ARGUMENT;
-    const std::string &text = preview->preview->line(line);
-    *out = {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
-    return CE_OK;
-}
-
-int ce_preview_spans(CEPreview *preview, int line, CESpan *out, size_t capacity, size_t *count)
-{
-    if (!preview || !count || (!out && capacity) || line < 0 || line >= preview->preview->lineCount())
-        return CE_INVALID_ARGUMENT;
-    try {
-        const auto spans = preview->preview->spans(line);
-        *count = spans.size();
-        for (std::size_t i = 0; i < std::min(capacity, spans.size()); ++i)
-            out[i] = {spans[i].start, spans[i].length, spans[i].style};
-        return CE_OK;
-    } catch (...) {
-        return CE_FAILURE;
-    }
-}
-
-void ce_preview_destroy(CEPreview *preview)
-{
-    delete preview;
 }
 

@@ -44,6 +44,8 @@ public:
     std::function<void(editor::DocumentId id)> onCloseDocument;
     std::function<void(const std::string &path)> onOpenFile;
     std::function<void(const std::string &path)> onSearchFolder;
+    /// La carpeta pulsada, o la del archivo pulsado.
+    std::function<void(const std::string &path)> onPointFolder;
     std::function<void(const std::string &message)> onError;
 
 protected:

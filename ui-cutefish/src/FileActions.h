@@ -45,6 +45,14 @@ public:
     void open(const std::vector<std::string> &paths, MainWindow &target,
               std::function<void(editor::DocumentId)> then = {});
     /// «done» recibe true solo si el texto quedó en disco.
+    /// Carga para la vista previa de «Buscar en archivos»: sin pestaña. Si al terminar «current» es false,
+    /// no carga nada; 0 si no pudo.
+    void loadPreview(const std::filesystem::path &path, std::function<bool()> current,
+                     std::function<void(editor::DocumentId)> done);
+    /// La vista previa lo deja: se cierra si no llegó a tener pestaña.
+    void releasePreview(editor::DocumentId id);
+    /// Se escribió en la vista previa: el documento pasa a estar entre los abiertos, sin cambiar de pestaña.
+    void previewEdited(editor::DocumentId id, MainWindow &host);
     void save(editor::DocumentId id, Done done = {});
     void saveAs(editor::DocumentId id, Done done = {});
     void closeDocument(editor::DocumentId id);

@@ -140,12 +140,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func saveDocument(_ sender: Any?) {
-        guard let main = mainWindow, let id = main.currentDocument else { return }
+        guard let main = mainWindow,
+              let id = documentToSave(focused: NSApp.keyWindow?.firstResponder, tab: main.currentDocument) else { return }
+        // En la vista previa sin cambios no hay nada que escribir.
+        if main.window(of: id) == nil { return }
         main.files.save(id)
     }
 
     @objc func saveDocumentAs(_ sender: Any?) {
-        guard let main = mainWindow, let id = main.currentDocument else { return }
+        guard let main = mainWindow,
+              let id = documentToSave(focused: NSApp.keyWindow?.firstResponder, tab: main.currentDocument) else { return }
         main.files.saveAs(id)
     }
 

@@ -61,8 +61,12 @@ public:
     void openPalette();
     void openLinePalette();
     void openContentSearch(const std::string &directory = {});
+    /// Antes de destruir la ventana: la paleta devuelve el documento de su vista previa.
+    void closePalette();
+    /// El documento cambió desde una vista previa.
+    void previewChanged(editor::DocumentId id);
     /// Deja el cursor delante de la coincidencia; si la línea cambió, busca otra vez.
-    void showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query);
+    void showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query, bool edited = false);
     /// Agrega la carpeta a la barra y la muestra.
     void addFolder(const std::string &path);
     editor::DocumentId currentDocument() const { return m_current; }
@@ -97,6 +101,10 @@ private:
     editor::DocumentId m_current = 0;
     /// Los documentos en el orden de la barra.
     std::string selectedLineText() const;
+    /// Con el cursor en la vista previa, «Guardar» es de su archivo y no de la pestaña.
+    void saveFocused(bool as);
+    /// La carpeta señalada en la barra lateral, si fue lo último que se usó.
+    std::string m_pointedFolder;
     std::vector<editor::DocumentId> m_tabs;
     // Lo que destruya una tarea pendiente la anula.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

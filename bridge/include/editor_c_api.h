@@ -253,6 +253,8 @@ typedef struct {
     int snippet_start;
     const CEByteRange *ranges;
     size_t range_count;
+    const CESpan *spans;
+    size_t span_count;
 } CESearchRow;
 typedef struct {
     size_t matches, files, lines, rows;
@@ -313,14 +315,6 @@ int ce_search_take(CESearch *search, size_t *count);
 int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);
 int ce_search_totals(const CESearch *search, CESearchTotals *out);
 void ce_search_destroy(CESearch *search);
-/* Un archivo del disco para enseñarlo sin abrirlo. Cargar vale en cualquier hilo; después, en uno cada vez.
-   NULL si no se puede leer. Deja resaltado hasta «line». */
-typedef struct CEPreview CEPreview;
-CEPreview *ce_preview_load(CEBytes path, int line);
-int ce_preview_line_count(const CEPreview *preview);
-int ce_preview_line(const CEPreview *preview, int line, CEBytes *out);
-int ce_preview_spans(CEPreview *preview, int line, CESpan *out, size_t capacity, size_t *count);
-void ce_preview_destroy(CEPreview *preview);
 
 #ifdef __cplusplus
 }

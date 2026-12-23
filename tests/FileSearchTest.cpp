@@ -1,6 +1,5 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
-#include "editor/FilePreview.hpp"
 #include "editor/FileSearch.hpp"
 
 #include <gtest/gtest.h>
@@ -116,6 +115,24 @@ TEST(FileSearchTest, ReportsOneRowPerLineWithEveryRange)
     const auto &row = outcome.files[0].rows[0];
     EXPECT_EQ(row.line, 2);
     EXPECT_EQ(row.ranges, (std::vector<std::pair<int, int>>{{1, 5}, {11, 15}, {17, 21}}));
+}
+
+TEST(FileSearchTest, HighlightsRowsWithWhatComesBefore)
+{
+    Folder folder;
+    folder.add("a.php", "<?php\n/*\nreturn user\n*/\nreturn user;\n");
+    const Outcome outcome = run(folder.path, "user");
+    ASSERT_EQ(outcome.files.size(), 1u);
+    ASSERT_EQ(outcome.files[0].rows.size(), 2u);
+    const auto style = [](const editor::ContentRow &row, int column) {
+        for (const editor::SyntaxSpan &span : row.spans) {
+            if (span.start <= column && column < span.start + span.length)
+                return span.style;
+        }
+        return std::uint32_t{0};
+    };
+    EXPECT_EQ(style(outcome.files[0].rows[0], 0), static_cast<std::uint32_t>(editor::SyntaxStyle::Comment));
+    EXPECT_EQ(style(outcome.files[0].rows[1], 0), static_cast<std::uint32_t>(editor::SyntaxStyle::Keyword));
 }
 
 TEST(FileSearchTest, RejectsAnInvalidPattern)
@@ -288,16 +305,3 @@ TEST(FileSearchTest, FiltersByFileNameMask)
     expectTotals(masked("car?.php"), 3, 1, 2);
     expectTotals(masked("[c]ard.php"), 0, 0, 0);
 }
-
-TEST(FilePreviewTest, LoadsAndHighlightsWithoutOpening)
-{
-    Folder folder;
-    folder.add("a.php", "<?php\n/* uno\ndos */\n$x = 1;\n");
-    const auto preview = editor::FilePreview::load(folder.path / "a.php", 2);
-    ASSERT_TRUE(preview);
-    EXPECT_EQ(preview->line(3), "$x = 1;");
-    ASSERT_FALSE(preview->spans(2).empty());
-    EXPECT_EQ(preview->spans(2)[0].style, static_cast<std::uint32_t>(editor::SyntaxStyle::Comment));
-    EXPECT_FALSE(editor::FilePreview::load(folder.path / "falta", 0));
-}
-

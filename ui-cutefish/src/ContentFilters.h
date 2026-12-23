@@ -56,6 +56,7 @@ public:
     /// Teclas de la lista, también desde los campos de texto.
     std::function<bool(const cutefish::ui::KeyEvent &)> onKey;
 
+    cutefish::ui::Label *scopeLabel;
     Pill *caseButton, *wordsButton, *regexButton, *projectButton, *directoryButton, *chooseButton, *clearButton;
     cutefish::ui::CheckBox *maskCheck;
     cutefish::ui::TextField *maskField, *directoryField;

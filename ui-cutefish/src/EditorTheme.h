@@ -21,6 +21,8 @@ struct EditorTheme {
     ui::Color selection;
     /// La franja de la fila donde está el cursor principal.
     ui::Color currentLine;
+    /// El fondo de las coincidencias de «Buscar en archivos».
+    ui::Color matchMark;
     /// Uno por estilo semántico del motor (`editor::SyntaxStyle`); el cero es el texto.
     ui::Color styles[15];
 

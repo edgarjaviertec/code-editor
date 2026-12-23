@@ -253,6 +253,8 @@ void ProjectSidebar::activate(editor::NodeId id)
     const editor::TreeRow *found = row(id);
     if (!found)
         return;
+    if (onPointFolder)
+        onPointFolder((found->directory ? found->path : found->path.parent_path()).string());
     if (!found->directory) {
         if (onOpenFile)
             onOpenFile(found->path.string());
