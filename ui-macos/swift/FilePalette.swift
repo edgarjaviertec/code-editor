@@ -202,6 +202,7 @@ final class FilePalette: NSVisualEffectView, NSSearchFieldDelegate, NSTableViewD
     /// «línea:columna» del cursor con que se abrió «Ir a línea»; dejarla igual no mueve nada.
     private var currentLine = ""
     var query: String { field.stringValue }
+    var statusText: String { status.stringValue }
     var querySelection: NSRange? { field.currentEditor()?.selectedRange }
     /// Por qué no vale lo escrito; vacío si vale o está a medias.
     private(set) var lineError = ""

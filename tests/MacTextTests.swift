@@ -199,6 +199,17 @@ struct MacTextTests {
         palette.updateQuery("")
         check(wait { palette.contentMatches.isEmpty }, "una consulta vacía limpia la lista")
 
+        // Escribir y borrar deprisa: solo queda lo último.
+        for query in ["u", "us", "user", ""] { palette.updateQuery(query) }
+        _ = wait { false }
+        check(palette.contentMatches.isEmpty, "no llegan filas de consultas anteriores")
+
+        // 250 líneas con dos apariciones: se cuentan todas y se muestran 200.
+        try Data(String(repeating: "zeta zeta\n", count: 250).utf8).write(to: folder.appendingPathComponent("c.txt"))
+        palette.updateQuery("zeta")
+        check(wait { palette.contentMatches.count == 200 }, "200 filas como mucho")
+        check(palette.statusText.contains("500") && palette.statusText.contains("250"), "recuento: \(palette.statusText)")
+
         // Cambiar de modo detiene la búsqueda y quita sus filas.
         palette.open()
         check(!palette.isContentMode && palette.contentMatches.isEmpty, "el modo de archivos queda limpio")
