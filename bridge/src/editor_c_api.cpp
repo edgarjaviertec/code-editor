@@ -5,6 +5,7 @@
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/FileIndex.hpp"
+#include "editor/FileSearch.hpp"
 #include "editor/Searcher.hpp"
 #include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
@@ -50,6 +51,15 @@ struct CEIndex {
     editor::FileIndex index;
     // Resultados prestados por ce_index_top.
     std::vector<editor::FileHit> hits;
+};
+
+struct CESearch {
+    std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
+    std::unique_ptr<editor::FileSearch> search;
+    // Prestados por ce_search_row hasta el siguiente ce_search_take.
+    std::vector<editor::ContentFile> files;
+    std::vector<std::pair<std::size_t, std::size_t>> rows;
+    std::vector<std::vector<CEByteRange>> ranges;
 };
 
 struct CECountJob {
@@ -1554,4 +1564,96 @@ CEPosition ce_skip_fold(const CEEngine *engine, CEDocument id, CEPosition positi
         return position;
     const auto found = document->skipFold({position.line, position.column}, forward != 0);
     return {found.line, found.column};
+}
+
+CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags)
+{
+    constexpr uint32_t known = CE_FIND_CASE_SENSITIVE | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX;
+    if (!workspace || !engine || !pattern.data || !pattern.size || (flags & ~known))
+        return nullptr;
+    try {
+        auto created = std::make_unique<CESearch>();
+        editor::FileSearch::Request request;
+        request.roots = workspace->workspace.roots();
+        request.pattern.assign(reinterpret_cast<const char *>(pattern.data), pattern.size);
+        request.options.caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0;
+        request.options.wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0;
+        request.options.regularExpression = (flags & CE_FIND_REGEX) != 0;
+        request.unsaved = engine->engine.unsavedTexts();
+        created->search = std::make_unique<editor::FileSearch>(std::move(request), created->cancelled);
+        return created->search->valid() ? created.release() : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+int ce_search_advance(CESearch *search, size_t budget, int *complete)
+{
+    if (!search || !complete)
+        return CE_INVALID_ARGUMENT;
+    try {
+        *complete = search->search->advance(budget);
+        return search->cancelled->load() ? CE_CANCELLED : CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+void ce_search_cancel(CESearch *search)
+{
+    if (search)
+        search->cancelled->store(true);
+}
+
+int ce_search_take(CESearch *search, size_t *count)
+{
+    if (!search || !count)
+        return CE_INVALID_ARGUMENT;
+    try {
+        search->files = search->search->take();
+        search->rows.clear();
+        search->ranges.clear();
+        for (std::size_t file = 0; file < search->files.size(); ++file) {
+            for (std::size_t row = 0; row < search->files[file].rows.size(); ++row) {
+                search->rows.emplace_back(file, row);
+                auto &ranges = search->ranges.emplace_back();
+                for (const auto &[start, end] : search->files[file].rows[row].ranges)
+                    ranges.push_back({start, end});
+            }
+        }
+        *count = search->rows.size();
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_search_row(const CESearch *search, size_t index, CESearchRow *out)
+{
+    if (!search || !out || index >= search->rows.size())
+        return CE_INVALID_ARGUMENT;
+    const auto [fileIndex, rowIndex] = search->rows[index];
+    const editor::ContentFile &file = search->files[fileIndex];
+    const editor::ContentRow &row = file.rows[rowIndex];
+    const auto borrow = [](const std::string &text) {
+        return CEBytes{reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+    };
+    *out = {borrow(file.path.native()), borrow(file.relative), row.line, borrow(row.snippet), row.snippetStart,
+            search->ranges[index].data(), search->ranges[index].size()};
+    return CE_OK;
+}
+
+int ce_search_totals(const CESearch *search, CESearchTotals *out)
+{
+    if (!search || !out)
+        return CE_INVALID_ARGUMENT;
+    const editor::ContentTotals &totals = search->search->totals();
+    *out = {totals.matches, totals.files, totals.lines, totals.rows,
+            totals.binary, totals.unreadable, totals.tooExpensive};
+    return CE_OK;
+}
+
+void ce_search_destroy(CESearch *search)
+{
+    delete search;
 }

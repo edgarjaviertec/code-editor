@@ -506,6 +506,30 @@ int main(void)
             ce_index_destroy(index);
             ce_index_destroy(NULL);
         }
+        {
+            FILE *out = fopen(file, "wb");
+            CESearch *search;
+            CESearchRow row;
+            CESearchTotals totals;
+            size_t count = 0;
+            int complete = 0;
+            CHECK(out != NULL && fputs("uno\ndos uno uno\n", out) >= 0 && fclose(out) == 0);
+            CHECK(ce_search_create(workspace, engine, bytes("", 0), 0) == NULL);
+            CHECK(ce_search_create(workspace, engine, bytes("uno", 3), CE_FIND_BACKWARD) == NULL);
+            search = ce_search_create(workspace, engine, bytes("uno", 3), 0);
+            CHECK(search != NULL);
+            CHECK(ce_search_advance(search, 100, &complete) == CE_OK && complete);
+            CHECK(ce_search_take(search, &count) == CE_OK && count == 2);
+            CHECK(ce_search_row(search, 2, &row) == CE_INVALID_ARGUMENT);
+            CHECK(ce_search_row(search, 1, &row) == CE_OK && row.line == 1 && row.range_count == 2);
+            CHECK(row.ranges[0].start == 4 && row.ranges[0].end == 7 && row.relative.size == 4);
+            CHECK(ce_search_totals(search, &totals) == CE_OK && totals.matches == 3 && totals.files == 1);
+            CHECK(ce_search_take(search, &count) == CE_OK && count == 0);
+            ce_search_cancel(search);
+            CHECK(ce_search_advance(search, 1, &complete) == CE_CANCELLED);
+            ce_search_destroy(search);
+            ce_search_destroy(NULL);
+        }
         CHECK(remove(file) == 0 && remove(folder) == 0);
         CHECK(ce_refresh(workspace, root) == CE_OK);
         CHECK(ce_expand(workspace, root, &generation) == CE_OK);

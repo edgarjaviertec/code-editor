@@ -238,6 +238,26 @@ int ce_tab_move(CEEngine *engine, CEDocument id, uint64_t window, size_t index);
 /* Árbol de carpetas de una ventana. */
 typedef struct CEWorkspace CEWorkspace;
 typedef struct CEListing CEListing;
+
+/* Búsqueda de contenido en las carpetas de un árbol. Se crea en el hilo del motor: toma copias de las raíces y
+   de los documentos sin guardar. Después la usa un solo hilo cualquiera; solo ce_search_cancel vale desde otro. */
+typedef struct CESearch CESearch;
+/* Columnas en bytes de la línea real. */
+typedef struct { int start; int end; } CEByteRange;
+typedef struct {
+    CEBytes path;
+    CEBytes relative;
+    int line;
+    /* La línea o, si es muy larga, un tramo que empieza en snippet_start. */
+    CEBytes snippet;
+    int snippet_start;
+    const CEByteRange *ranges;
+    size_t range_count;
+} CESearchRow;
+typedef struct {
+    size_t matches, files, lines, rows;
+    size_t binary, unreadable, too_expensive;
+} CESearchTotals;
 /* path y error son prestadas: vencen al cambiar el árbol o al volver a pedir las filas.
    error está vacío salvo que fallara la última lectura de la carpeta. */
 typedef struct {
@@ -280,6 +300,17 @@ int ce_index_advance(CEIndex *index, size_t directories, int *complete);
 int ce_index_top(CEIndex *index, CEBytes query, CEHit *out, size_t capacity, size_t *count);
 void ce_index_destroy(CEIndex *index);
 const char *ce_version(void);
+
+/* NULL si el patrón está vacío o no vale. flags: los CE_FIND_* de opciones. */
+CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags);
+/* Procesa hasta «budget» carpetas o archivos. CE_CANCELLED si se canceló. */
+int ce_search_advance(CESearch *search, size_t budget, int *complete);
+void ce_search_cancel(CESearch *search);
+/* Prepara las filas halladas desde la llamada anterior; valen hasta la siguiente. */
+int ce_search_take(CESearch *search, size_t *count);
+int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);
+int ce_search_totals(const CESearch *search, CESearchTotals *out);
+void ce_search_destroy(CESearch *search);
 
 #ifdef __cplusplus
 }
