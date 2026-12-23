@@ -16,6 +16,8 @@ struct ContentOptions: Equatable {
             | (regex ? UInt32(CE_FIND_REGEX) : 0)
     }
     var activeMask: String { maskEnabled ? mask.trimmingCharacters(in: .whitespaces) : "" }
+    /// El motor separa con comas: un «;» no filtraría nada y parecería que no hay coincidencias.
+    var hasMaskError: Bool { activeMask.contains(";") }
     var directoryPath: String { (directory as NSString).expandingTildeInPath }
 
     /// Los filtros que pueden dejar la lista vacía; la carpeta no cuenta.
@@ -37,14 +39,16 @@ struct ContentOptions: Equatable {
 }
 
 /// Los controles de «Buscar en archivos». La paleta los coloca; aquí vive lo que significan.
-final class ContentControls: NSObject, NSSearchFieldDelegate {
-    let caseButton = ContentControls.pill("Cc", help: localized("Match Case"))
-    let wordsButton = ContentControls.pill("W", help: localized("Whole Words"))
-    let regexButton = ContentControls.pill(".*", help: localized("Regular Expression"))
+final class ContentControls: NSObject, NSSearchFieldDelegate, NSComboBoxDelegate {
+    /// El ámbito que eligió el usuario, para todas las pestañas y solo mientras la app esté abierta.
+    static var chosenInDirectory: Bool?
+    let caseButton = ToggleButton("Cc", help: localized("Match Case"))
+    let wordsButton = ToggleButton("W", help: localized("Whole Words"))
+    let regexButton = ToggleButton(".*", help: localized("Regular Expression"))
     let projectButton = ContentControls.pill(localized("Open Folders"), help: localized("Open Folders"))
     let directoryButton = ContentControls.pill(localized("Folder"), help: localized("Folder"))
     let maskCheck = NSButton(checkboxWithTitle: localized("Mask"), target: nil, action: nil)
-    let maskField = ContentControls.field()
+    let maskField = NSComboBox()
     let directoryField = ContentControls.field()
     let chooseButton = NSButton(title: "…", target: nil, action: nil)
     let clearButton = NSButton(title: localized("Clear Filters"), target: nil, action: nil)
@@ -68,17 +72,24 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
             button.action = #selector(changed(_:))
             button.refusesFirstResponder = true
         }
-        for button in [chooseButton, clearButton] {
+        // El único estilo de botón que admite el alto del campo de carpeta.
+        chooseButton.bezelStyle = .smallSquare
+        for button in [clearButton] {
             button.bezelStyle = .rounded
             button.controlSize = .small
             button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         }
+        chooseButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         maskCheck.controlSize = .small
+        maskField.controlSize = .small
+        maskField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        maskField.numberOfVisibleItems = 8
+        maskField.completes = false
         chooseButton.setAccessibilityLabel(localized("Choose Folder"))
-        for field in [maskField, directoryField] {
-            field.delegate = self
-            field.usesSingleLineMode = true
-        }
+        maskField.delegate = self
+        directoryField.delegate = self
+        maskField.usesSingleLineMode = true
+        directoryField.usesSingleLineMode = true
         // De una ruta importa el final; de la máscara, el principio.
         directoryField.lineBreakMode = .byTruncatingHead
         maskField.lineBreakMode = .byTruncatingTail
@@ -142,8 +153,11 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
         case caseButton: next.caseSensitive = sender.state == .on
         case wordsButton: next.wholeWords = sender.state == .on
         case regexButton: next.regex = sender.state == .on
-        case projectButton: next.inDirectory = false
+        case projectButton:
+            next.inDirectory = false
+            ContentControls.chosenInDirectory = false
         case directoryButton:
+            ContentControls.chosenInDirectory = true
             next.inDirectory = true
             if next.directory.isEmpty { next.directory = defaultDirectory?() ?? "" }
         case maskCheck: next.maskEnabled = sender.state == .on
@@ -177,7 +191,58 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
         apply(next)
     }
 
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        let index = maskField.indexOfSelectedItem
+        guard index >= 0, let mask = maskField.itemObjectValue(at: index) as? String else { return }
+        var next = options
+        next.mask = mask
+        next.maskEnabled = true
+        apply(next)
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         onCommand?(selector) ?? false
+    }
+}
+
+/// Cc, W y .*: con fondo del color de acento muy claro cuando están activos.
+final class ToggleButton: ArrowButton {
+    private var isHovered = false
+
+    convenience init(_ title: String, help: String) {
+        self.init(frame: .zero)
+        self.title = title
+        setButtonType(.pushOnPushOff)
+        isBordered = false
+        toolTip = help
+        setAccessibilityLabel(help)
+    }
+
+    override var state: NSControl.StateValue {
+        didSet { needsDisplay = true }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let on = state == .on
+        if on || isHovered {
+            (on ? NSColor.controlAccentColor.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.06))
+                .setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+        }
+        let text = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? NSColor.labelColor : .secondaryLabelColor])
+        let size = text.size()
+        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
 }

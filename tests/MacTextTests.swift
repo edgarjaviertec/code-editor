@@ -280,10 +280,30 @@ struct MacTextTests {
         check(try String(contentsOf: target, encoding: .utf8).contains("zz"), "Guardar escribe ese archivo")
         _ = try engine.undo(in: previewed)
         try engine.save(previewed)
-        // En poco alto se recorta antes la lista que la vista previa.
-        let tall = palette.preferredHeight(available: 1000)
-        let short = palette.preferredHeight(available: 244)
-        check(short < tall && short <= 244, "cabe en la ventana mínima: \(short)")
+        // La paleta flota: mide lo mismo por poco alto que tenga la ventana.
+        check(palette.preferredHeight(available: 1000) == palette.preferredHeight(available: 244), "alto fijo")
+
+        // Los errores se señalan en su campo y se quitan al corregirlos.
+        options { $0.maskEnabled = true; $0.mask = "*.php;*.md" }
+        check(wait { palette.contentMatches.isEmpty
+                     && FieldError.message(on: palette.controls.maskField) != nil }, "máscara con «;»")
+        options { $0.maskEnabled = true; $0.mask = "*.PHP" }
+        check(wait { !palette.contentMatches.isEmpty
+                     && FieldError.message(on: palette.controls.maskField) == nil }, "máscara en mayúsculas")
+        options { $0.inDirectory = true; $0.directory = folder.appendingPathComponent("no-existe").path }
+        check(wait { FieldError.message(on: palette.controls.directoryField) != nil }, "carpeta señalada")
+        options { _ in }
+        check(wait { FieldError.message(on: palette.controls.directoryField) == nil }, "carpeta corregida")
+        check(wait { (0..<palette.controls.maskField.numberOfItems).contains {
+            palette.controls.maskField.itemObjectValue(at: $0) as? String == "*.php" } }, "extensiones de las carpetas")
+
+        // El ámbito elegido se recuerda, también en otra pestaña.
+        ContentControls.chosenInDirectory = nil
+        palette.controls.directoryButton.performClick(nil)
+        check(ContentControls.chosenInDirectory == true, "recuerda «Carpeta»")
+        palette.controls.projectButton.performClick(nil)
+        check(ContentControls.chosenInDirectory == false, "y «Carpetas abiertas»")
+        ContentControls.chosenInDirectory = nil
         options { _ in }
 
         // Cambiar de modo detiene la búsqueda y quita sus filas.

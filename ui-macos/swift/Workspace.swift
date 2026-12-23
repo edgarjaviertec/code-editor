@@ -73,6 +73,20 @@ final class ProjectWorkspace {
         engine?.makeSearch(workspace: handle, query: query, options: options).map(ContentSearch.init(handle:))
     }
 
+    /// Las máscaras («*.php») de los archivos de «directory», o de las raíces si está vacío.
+    func extensions(in directory: String, done: @escaping ([String]) -> Void) {
+        let path = Array(directory.utf8)
+        guard let job = path.withUnsafeBufferPointer({
+            ce_extensions_create(handle, CEBytes(data: $0.baseAddress, size: $0.count))
+        }) else { return done([]) }
+        DispatchQueue.global(qos: .utility).async {
+            let list = ce_extensions_run(job)
+            let text = String(decoding: UnsafeBufferPointer(start: list.data, count: list.size), as: UTF8.self)
+            ce_extensions_destroy(job)
+            DispatchQueue.main.async { done(text.split(separator: "\n").map(String.init)) }
+        }
+    }
+
     /// Cambia cuando se agregan o quitan raíces o se refresca una rama.
     var revision: UInt64 { ce_workspace_revision(handle) }
 

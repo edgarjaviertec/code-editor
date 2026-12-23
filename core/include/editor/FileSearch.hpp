@@ -63,6 +63,11 @@ struct ContentTotals {
     std::size_t tooExpensive = 0;
 };
 
+/// Las extensiones («*.php», en minúsculas) de los archivos bajo «roots», de la más a la menos frecuente.
+/// Recorre lo mismo que la búsqueda y deja de contar tras «maxFiles».
+std::vector<std::string> fileExtensions(const std::vector<fs::path> &roots, const std::atomic_bool &cancelled,
+                                        std::size_t maxFiles = 20000);
+
 /// Busca un texto en los archivos de unas carpetas, por tramos. Omite «.git», «node_modules» y los binarios,
 /// salvo que la propia carpeta pedida esté dentro. No es seguro entre hilos: quien lo use lo llama desde uno.
 class FileSearch {

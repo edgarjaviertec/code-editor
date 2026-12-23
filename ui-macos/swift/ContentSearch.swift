@@ -135,8 +135,10 @@ final class ContentRowView: NSView {
     func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let theme = EditorTheme.current(dark: dark)
-        // Sobre el color de acento el texto va en blanco y la marca, opaca, para que siga siendo amarilla.
-        let mark = selected ? NSColor(srgbRed: 0.6, green: 0.455, blue: 0.11, alpha: 1) : theme.matchMark
+        // Sobre el color de acento la marca va opaca, en amarillo pastel, y conserva los colores de sintaxis.
+        let mark = selected ? ContentRowView.solid(theme.matchMark, dark: dark) : theme.matchMark
+        // Colores fijos: dentro de la fila elegida, los del sistema se volverían blancos sobre el amarillo.
+        let plain = dark ? NSColor(white: 0.92, alpha: 1) : NSColor(white: 0.1, alpha: 1)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -162,9 +164,11 @@ final class ContentRowView: NSView {
         for (from, to) in zip(ordered, ordered.dropFirst()) {
             let style = spans.first { $0.range.contains(from) }?.style ?? 0
             let color = style > 0 && style < theme.styles.count ? theme.styles[style] : NSColor.labelColor
+            let marked = marks.contains { $0.contains(from) }
+            let syntax = style > 0 && style < theme.styles.count ? color : plain
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: selected ? NSColor.white : color, .paragraphStyle: paragraph]
-            if marks.contains(where: { $0.contains(from) }) { attributes[.backgroundColor] = mark }
+                .font: font, .foregroundColor: selected ? (marked ? syntax : .white) : color, .paragraphStyle: paragraph]
+            if marked { attributes[.backgroundColor] = mark }
             let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
             text.append(NSAttributedString(string: piece, attributes: attributes))
         }
@@ -174,6 +178,16 @@ final class ContentRowView: NSView {
         place.textColor = selected ? NSColor.white.withAlphaComponent(0.8) : .secondaryLabelColor
         setAccessibilityLabel("\(place.stringValue) \(text.string)")
         needsLayout = true
+    }
+
+    /// El color de la marca ya mezclado con el fondo del editor: sin transparencia.
+    private static func solid(_ color: NSColor, dark: Bool) -> NSColor {
+        let base: CGFloat = dark ? 0.12 : 1
+        guard let rgb = color.usingColorSpace(.sRGB) else { return color }
+        let alpha = rgb.alphaComponent
+        func mix(_ value: CGFloat) -> CGFloat { value * alpha + base * (1 - alpha) }
+        return NSColor(srgbRed: mix(rgb.redComponent), green: mix(rgb.greenComponent), blue: mix(rgb.blueComponent),
+                       alpha: 1)
     }
 
     override func layout() {
@@ -210,8 +224,10 @@ class ArrowButton: NSButton {
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 }
 
-/// La × para vaciar el campo: sin fondo en reposo y dentro de un círculo con el puntero encima.
+/// La × para vaciar el campo: sin fondo en reposo y dentro de un círculo gris muy claro con el puntero encima.
 final class ClearButton: ArrowButton {
+    private var isHovered = false
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBordered = false
@@ -219,20 +235,28 @@ final class ClearButton: ArrowButton {
         refusesFirstResponder = true
         contentTintColor = .secondaryLabelColor
         setAccessibilityLabel(localized("Clear"))
-        toolTip = localized("Clear")
-        show(hovered: false)
+        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
     }
 
     required init?(coder: NSCoder) { fatalError("El botón se crea solo desde código") }
 
-    private func show(hovered: Bool) {
-        image = NSImage(systemSymbolName: hovered ? "xmark.circle.fill" : "xmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: hovered ? 13 : 10, weight: .medium))
-    }
-
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        show(hovered: true)
+        isHovered = true
+        needsDisplay = true
     }
-    override func mouseExited(with event: NSEvent) { show(hovered: false) }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered {
+            NSColor.labelColor.withAlphaComponent(0.09).setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        }
+        super.draw(dirtyRect)
+    }
 }

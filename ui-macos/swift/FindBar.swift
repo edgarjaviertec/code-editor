@@ -199,6 +199,7 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     func close(restoreFocus: Bool) {
         cancelCount()
+        FieldError.hide(on: query)
         countedRevision = nil
         isHidden = true
         superview?.needsLayout = true
@@ -318,12 +319,14 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     /// El recuento va dentro del campo de búsqueda; cualquier otro aviso, en la etiqueta de al lado.
     private func show(count: Int) {
+        FieldError.hide(on: query)
         status.stringValue = ""
         status.isHidden = true
         query.countText = count == 1 ? localized("1 match") : localized("%ld matches", count)
     }
 
     private func message(_ text: String, detail: String? = nil) {
+        FieldError.hide(on: query)
         query.countText = ""
         status.stringValue = text
         status.toolTip = detail
@@ -332,7 +335,12 @@ final class FindBar: NSView, NSSearchFieldDelegate {
 
     private func show(_ error: Error) {
         switch (error as? EngineError)?.code {
-        case Int32(CE_INVALID_PATTERN): message(localized("Invalid pattern"))
+        case Int32(CE_INVALID_PATTERN):
+            // El motivo va junto al campo, sin texto en la barra.
+            query.countText = ""
+            status.stringValue = ""
+            status.isHidden = true
+            FieldError.show(localized("Invalid pattern"), on: query)
         case Int32(CE_CANCELLED): message(localized("Search cancelled"))
         case Int32(CE_LIMIT_EXCEEDED):
             message(localized("Costly expression"), detail: localized("The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."))

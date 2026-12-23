@@ -304,4 +304,19 @@ TEST(FileSearchTest, FiltersByFileNameMask)
     expectTotals(masked(" , ! "), 20, 6, 13);
     expectTotals(masked("car?.php"), 3, 1, 2);
     expectTotals(masked("[c]ard.php"), 0, 0, 0);
+    // Como en PhpStorm: la máscara no distingue mayúsculas.
+    expectTotals(masked("*.PHP"), 11, 3, 7);
+    expectTotals(masked("*.php,!LIST.php"), 8, 2, 5);
+}
+
+TEST(FileSearchTest, ListsExtensionsByFrequency)
+{
+    Folder folder;
+    addSample(folder);
+    const std::atomic_bool never{false};
+    const auto found = editor::fileExtensions({folder.path}, never);
+    ASSERT_GE(found.size(), 2u);
+    EXPECT_EQ(found.front(), "*.php");
+    EXPECT_EQ(std::count(found.begin(), found.end(), "*.md"), 1);
+    EXPECT_TRUE(editor::fileExtensions({}, never).empty());
 }

@@ -53,6 +53,11 @@ struct CEIndex {
     std::vector<editor::FileHit> hits;
 };
 
+struct CEExtensions {
+    std::vector<std::filesystem::path> roots;
+    std::string list;
+};
+
 struct CESearch {
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
     std::unique_ptr<editor::FileSearch> search;
@@ -1676,5 +1681,45 @@ int ce_search_totals(const CESearch *search, CESearchTotals *out)
 void ce_search_destroy(CESearch *search)
 {
     delete search;
+}
+
+CEExtensions *ce_extensions_create(const CEWorkspace *workspace, CEBytes directory)
+{
+    if (!workspace)
+        return nullptr;
+    try {
+        auto created = std::make_unique<CEExtensions>();
+        if (directory.size) {
+            std::string path;
+            if (!readPath(directory, path))
+                return nullptr;
+            created->roots = {path};
+        } else {
+            created->roots = workspace->workspace.roots();
+        }
+        return created.release();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+CEBytes ce_extensions_run(CEExtensions *job)
+{
+    if (!job)
+        return {nullptr, 0};
+    try {
+        const std::atomic_bool never{false};
+        job->list.clear();
+        for (const std::string &extension : editor::fileExtensions(job->roots, never))
+            job->list += extension + '\n';
+        return {reinterpret_cast<const uint8_t *>(job->list.data()), job->list.size()};
+    } catch (...) {
+        return {nullptr, 0};
+    }
+}
+
+void ce_extensions_destroy(CEExtensions *job)
+{
+    delete job;
 }
 

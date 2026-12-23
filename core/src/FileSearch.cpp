@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <map>
 
 #include <fnmatch.h>
 #include <sys/stat.h>
@@ -90,6 +91,42 @@ ContentRow rowFor(const std::string &text, int line, const std::vector<TextRange
 
 }
 
+std::vector<std::string> fileExtensions(const std::vector<fs::path> &roots, const std::atomic_bool &cancelled,
+                                        std::size_t maxFiles)
+{
+    std::map<std::string, std::size_t> counts;
+    std::set<std::pair<std::uint64_t, std::uint64_t>> seen;
+    std::deque<fs::path> folders(roots.begin(), roots.end());
+    std::size_t files = 0;
+    while (!folders.empty() && files < maxFiles && !cancelled.load()) {
+        const fs::path folder = std::move(folders.front());
+        folders.pop_front();
+        std::pair<std::uint64_t, std::uint64_t> key;
+        if (!keyOf(folder, key) || !seen.insert(key).second)
+            continue;
+        for (const Entry &entry : Workspace::readChildren(folder, cancelled).entries) {
+            if (entry.directory) {
+                if (!excluded(entry.path.filename()))
+                    folders.push_back(entry.path);
+                continue;
+            }
+            ++files;
+            std::string extension = entry.path.extension().string();
+            for (char &c : extension)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+            // Una coma partiría la máscara en dos.
+            if (extension.size() > 1 && extension.find(',') == std::string::npos)
+                ++counts["*" + extension];
+        }
+    }
+    std::vector<std::pair<std::string, std::size_t>> ordered(counts.begin(), counts.end());
+    std::stable_sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+    std::vector<std::string> extensions;
+    for (auto &item : ordered)
+        extensions.push_back(std::move(item.first));
+    return extensions;
+}
+
 FileSearch::FileSearch(Request request, std::shared_ptr<const std::atomic_bool> cancelled)
     : m_roots(std::move(request.roots)), m_cancelled(std::move(cancelled)), m_maxRows(request.maxRows),
       m_unsaved(std::move(request.unsaved))
@@ -148,7 +185,7 @@ std::vector<ContentFile> FileSearch::take()
 bool FileSearch::wanted(const fs::path &name) const
 {
     const auto matches = [&name](const std::string &pattern) {
-        return ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE) == 0;
+        return ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE | FNM_CASEFOLD) == 0;
     };
     return (m_included.empty() || std::any_of(m_included.begin(), m_included.end(), matches))
         && std::none_of(m_excluded.begin(), m_excluded.end(), matches);

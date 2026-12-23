@@ -316,6 +316,14 @@ int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);
 int ce_search_totals(const CESearch *search, CESearchTotals *out);
 void ce_search_destroy(CESearch *search);
 
+/* Las extensiones de los archivos donde se buscaría. «create» captura las raíces en el hilo del espacio de
+ * trabajo; «run» recorre el disco en cualquiera y devuelve las máscaras separadas por '\n', válidas hasta
+ * «destroy». */
+typedef struct CEExtensions CEExtensions;
+CEExtensions *ce_extensions_create(const CEWorkspace *workspace, CEBytes directory);
+CEBytes ce_extensions_run(CEExtensions *job);
+void ce_extensions_destroy(CEExtensions *job);
+
 #ifdef __cplusplus
 }
 #endif

@@ -21,6 +21,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/FilePalette.swift
     swift/ContentSearch.swift
     swift/ContentFilters.swift
+    swift/FieldError.swift
     swift/ContentPreview.swift
     swift/SurroundField.swift
     swift/RowMap.swift
