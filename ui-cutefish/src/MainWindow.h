@@ -15,6 +15,7 @@
 
 class FileActions;
 class FilePalette;
+struct ContentMatch;
 class FindBar;
 class ProjectSidebar;
 class StatusBar;
@@ -59,6 +60,9 @@ public:
     void openFind(bool replace = false);
     void openPalette();
     void openLinePalette();
+    void openContentSearch();
+    /// Deja el cursor delante de la coincidencia; si la línea cambió, busca otra vez.
+    void showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query);
     /// Agrega la carpeta a la barra y la muestra.
     void addFolder(const std::string &path);
     editor::DocumentId currentDocument() const { return m_current; }
@@ -92,6 +96,7 @@ private:
     editor::WindowId m_id;
     editor::DocumentId m_current = 0;
     /// Los documentos en el orden de la barra.
+    std::string selectedLineText() const;
     std::vector<editor::DocumentId> m_tabs;
     // Lo que destruya una tarea pendiente la anula.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

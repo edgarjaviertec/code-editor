@@ -330,6 +330,31 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_palette = m_frame->addChild<FilePalette>(m_workspace);
     m_frame->palette = m_palette;
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
+    m_palette->onSelectedText = [this] { return selectedLineText(); };
+    m_palette->onUnsavedTexts = [this] { return m_files.engine().unsavedTexts(); };
+    m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query) {
+        // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
+        post([this, match, query] {
+            // Ya abierto, aunque se haya borrado del disco: se va a su pestaña.
+            std::error_code ignored;
+            const std::filesystem::path wanted = std::filesystem::weakly_canonical(match.path, ignored);
+            for (MainWindow *window : m_files.windows()) {
+                for (const editor::DocumentId id : window->m_tabs) {
+                    const editor::Document *document = m_files.engine().document(id);
+                    if (!document || document->file().path != wanted)
+                        continue;
+                    window->selectDocument(id);
+                    window->window().activate();
+                    window->showMatch(id, match, query);
+                    return;
+                }
+            }
+            m_files.open({match.path.string()}, *this, [files = &m_files, match, query](editor::DocumentId id) {
+                if (MainWindow *owner = files->windowOf(id))
+                    owner->showMatch(id, match, query);
+            });
+        });
+    };
     m_canvas->dismissPalette = [this] {
         if (!m_palette->isOpen())
             return false;
@@ -390,6 +415,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
     shortcut(ui::ControlModifier, 'f', [this] { openFind(); });
     shortcut(ui::ControlModifier, 'r', [this] { openFind(true); });
+    shortcut(ui::ControlModifier | ui::ShiftModifier, 'f', [this] { openContentSearch(); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
     shortcut(ui::ControlModifier | ui::AltModifier, 'j', [this] { m_canvas->surround(); });
@@ -471,6 +497,7 @@ void MainWindow::buildMenu()
     editing->addSeparator();
     add(editing, tr("Find…"), [this] { openFind(); }, "f", control);
     add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
+    add(editing, tr("Find in Files…"), [this] { openContentSearch(); }, "f", control | ui::ShiftModifier);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
     add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
     add(editing, tr("Surround With…"), [this] { m_canvas->surround(); }, "j", control | ui::AltModifier);
@@ -550,6 +577,40 @@ void MainWindow::openPalette()
 {
     m_findBar->close();
     m_palette->open();
+}
+
+std::string MainWindow::selectedLineText() const
+{
+    const editor::Document *document = m_files.engine().document(m_current);
+    if (!document)
+        return {};
+    const editor::Selections &all = document->selections();
+    const editor::Selection &one = all.items[all.primary];
+    if (one.cursor.line != one.anchor.line || one.cursor.column == one.anchor.column)
+        return {};
+    const auto [from, to] = std::minmax(one.cursor.column, one.anchor.column);
+    return document->buffer().line(one.cursor.line).substr(from, to - from);
+}
+
+void MainWindow::openContentSearch()
+{
+    m_findBar->close();
+    m_palette->openContent();
+}
+
+void MainWindow::showMatch(editor::DocumentId id, const ContentMatch &match, const std::string &query)
+{
+    const editor::Document *document = m_files.engine().document(id);
+    if (!document || id != m_current)
+        return;
+    const int line = match.row.line;
+    // Cambió entre la búsqueda y la apertura: se busca otra vez para elegir.
+    if (line >= document->buffer().lineCount() || !match.stillMatches(document->buffer().line(line))) {
+        m_palette->openContent(query, tr("The file changed"));
+        return;
+    }
+    m_canvas->setFocus();
+    m_canvas->jumpTo({line, match.column()});
 }
 
 void MainWindow::openLinePalette()

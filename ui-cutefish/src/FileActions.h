@@ -41,7 +41,9 @@ public:
     void removeWindow(editor::WindowId id);
 
     void newTab(MainWindow &window);
-    void open(const std::vector<std::string> &paths, MainWindow &target);
+    /// `then` recibe cada documento una vez a la vista.
+    void open(const std::vector<std::string> &paths, MainWindow &target,
+              std::function<void(editor::DocumentId)> then = {});
     /// «done» recibe true solo si el texto quedó en disco.
     void save(editor::DocumentId id, Done done = {});
     void saveAs(editor::DocumentId id, Done done = {});

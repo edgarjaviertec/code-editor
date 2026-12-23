@@ -1308,3 +1308,60 @@ TEST_F(CutefishTest, ControlMJumpsToTheMatchingPair)
     driver->typeKey('m', ui::ControlModifier);
     EXPECT_EQ(document.selections().items[0].cursor, (editor::TextPosition{0, 0}));
 }
+
+TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
+{
+    std::string pattern = (fs::temp_directory_path() / "cutefish-content-XXXXXX").string();
+    ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
+    const fs::path folder = fs::canonical(pattern);
+    std::ofstream(folder / "a.php") << "uno\n\t$user = getUser($userId);\n";
+    std::ofstream(folder / "b.css") << "User:hover\n";
+
+    editor::Workspace workspace;
+    std::error_code ec;
+    workspace.addRoot(folder, ec);
+    ui::Window window;
+    window.resize({640, 400});
+    auto view = std::make_unique<FilePalette>(workspace);
+    FilePalette *palette = view.get();
+    window.setContentView(std::move(view));
+    std::vector<ContentMatch> opened;
+    std::string selected = "user";
+    palette->onSelectedText = [&] { return selected; };
+    palette->onOpenMatch = [&](const ContentMatch &match, const std::string &) { opened.push_back(match); };
+    window.show();
+    auto driver = drive(window);
+
+    palette->openContent();
+    EXPECT_EQ(palette->query(), "user");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->contentMatches().size() == 2; }));
+    const int php = palette->contentMatches()[0].relative == "a.php" ? 0 : 1;
+    const ContentMatch match = palette->contentMatches()[php];
+    EXPECT_EQ(match.row.line, 1);
+    EXPECT_EQ(match.column(), 2);
+    EXPECT_EQ(match.row.ranges.size(), 3u);
+    EXPECT_TRUE(match.stillMatches("\t$user = 1;"));
+    EXPECT_FALSE(match.stillMatches("\t$otro = 1;"));
+    palette->moveSelection(php - palette->selected());
+    palette->accept();
+    ASSERT_EQ(opened.size(), 1u);
+    EXPECT_FALSE(palette->isOpen());
+
+    // Sin selección vuelve la consulta y la fila en que se dejó.
+    selected.clear();
+    palette->openContent();
+    EXPECT_EQ(palette->query(), "user");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->contentMatches().size() == 2 && palette->selected() == php; }));
+
+    // Mientras cambia la consulta, Enter no abre una fila anterior.
+    palette->updateQuery(":hover");
+    palette->accept();
+    EXPECT_EQ(opened.size(), 1u);
+    palette->updateQuery("");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette->contentMatches().empty(); }));
+
+    palette->open();
+    EXPECT_FALSE(palette->isContentMode());
+    palette->close();
+    fs::remove_all(folder);
+}

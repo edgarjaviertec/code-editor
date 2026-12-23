@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ContentSearch.h"
 #include "base/thread_pool.h"
 #include "editor/Document.hpp"
 #include "editor/FileIndex.hpp"
@@ -29,6 +30,11 @@ public:
     void open();
     /// «Ir a línea»: el campo con la posición del cursor y sin lista; no necesita carpetas ni índice.
     void openLine();
+    /// «Buscar en archivos». Sin `query`, el texto seleccionado o la consulta anterior.
+    void openContent(std::optional<std::string> query = {}, std::string notice = {});
+    bool isContentMode() const { return m_contentMode; }
+    const std::vector<ContentMatch> &contentMatches() const { return m_matches; }
+    std::string query() const;
     bool isLineMode() const { return m_lineMode; }
     void close(bool restoreFocus = true);
     void moveSelection(int delta);
@@ -49,6 +55,11 @@ public:
 
     std::function<void(const std::string &path)> onOpenFile;
     std::function<void()> onAddFolder;
+    /// El texto elegido en el documento; vacío si no hay o abarca varias líneas.
+    std::function<std::string()> onSelectedText;
+    /// Los documentos modificados, para buscar en ellos en vez de en el disco.
+    std::function<std::vector<editor::UnsavedText>()> onUnsavedTexts;
+    std::function<void(const ContentMatch &match, const std::string &query)> onOpenMatch;
     std::function<void()> onRestoreFocus;
     /// «línea:columna» del cursor, con lo que se abre «Ir a línea».
     std::function<std::string()> onCurrentLine;
@@ -87,6 +98,27 @@ private:
     /// Vuelve a la lista de archivos de una paleta recién abierta o que deja de pedir una línea.
     void startSearch(const std::string &query);
     void relayout();
+    /// Deja la paleta lista para otro modo: detiene la búsqueda y quita sus filas y su cabecera.
+    void leaveContentMode();
+    void scheduleContentSearch(const std::string &query);
+    void startContentSearch();
+    void showMatches(std::vector<ContentMatch> matches, std::size_t from);
+    void acceptContent();
+
+    bool m_contentMode = false;
+    std::unique_ptr<ContentSearch> m_content;
+    std::vector<ContentMatch> m_matches;
+    std::uint64_t m_contentRevision = 0;
+    /// Las filas son de una consulta anterior: se ven, pero no se pueden abrir.
+    bool m_stale = false;
+    std::string m_notice;
+    /// La última búsqueda de la ventana y la fila en que se dejó.
+    std::string m_lastQuery;
+    std::filesystem::path m_lastPath;
+    int m_lastLine = 0;
+    /// Volver a esa fila si la búsqueda la encuentra y el usuario no se ha movido.
+    bool m_restore = false;
+    cutefish::ui::Label *m_title = nullptr;
 
     editor::Workspace &m_workspace;
     std::shared_ptr<editor::FileIndex> m_index;

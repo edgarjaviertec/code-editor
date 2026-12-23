@@ -1,0 +1,57 @@
+#pragma once
+
+#include "base/thread_pool.h"
+#include "editor/FileSearch.hpp"
+
+#include <atomic>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+/// Una línea con coincidencias. Las columnas son bytes de la línea real.
+struct ContentMatch {
+    std::filesystem::path path;
+    std::string relative;
+    editor::ContentRow row;
+
+    int column() const { return row.ranges.empty() ? 0 : row.ranges.front().first; }
+    /// Si `line`, el texto actual, conserva la primera coincidencia donde se encontró.
+    bool stillMatches(const std::string &line) const;
+};
+
+/// Una búsqueda en las carpetas, en segundo plano. Entrega las filas por lotes en el hilo de la interfaz;
+/// destruirla la cancela y descarta lo que falte.
+class ContentSearch {
+public:
+    using Batch = std::function<void(std::vector<ContentMatch>, const editor::ContentTotals &, bool done)>;
+
+    ContentSearch(editor::FileSearch::Request request, Batch onBatch);
+    ~ContentSearch();
+    ContentSearch(const ContentSearch &) = delete;
+    ContentSearch &operator=(const ContentSearch &) = delete;
+
+    bool valid() const { return m_search->valid(); }
+    void start() { step(false); }
+
+private:
+    struct Result {
+        std::vector<ContentMatch> rows;
+        editor::ContentTotals totals;
+        bool done = false;
+    };
+
+    void step(bool delivered);
+
+    std::shared_ptr<std::atomic_bool> m_cancelled = std::make_shared<std::atomic_bool>(false);
+    /// Lo comparte el tramo en vuelo, que puede acabar después de destruido este objeto.
+    std::shared_ptr<editor::FileSearch> m_search;
+    Batch m_onBatch;
+    cutefish::base::Job m_job;
+    /// La entrega puede destruir esta búsqueda para empezar otra.
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+};
+
+/// El recuento, con el aviso de filas no mostradas y de resultado parcial.
+std::string contentSummary(const editor::ContentTotals &totals);

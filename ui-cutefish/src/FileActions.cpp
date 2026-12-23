@@ -129,7 +129,8 @@ void FileActions::run(editor::FileRequest request, std::function<void(editor::Fi
         });
 }
 
-void FileActions::open(const std::vector<std::string> &paths, MainWindow &target)
+void FileActions::open(const std::vector<std::string> &paths, MainWindow &target,
+                       std::function<void(editor::DocumentId)> then)
 {
     const editor::WindowId targetId = target.id();
     for (const std::string &path : paths) {
@@ -140,7 +141,7 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
         }
         const editor::DocumentId current = target.currentDocument();
         const editor::DocumentId blank = isBlank(current) ? current : 0;
-        run(m_engine.prepareOpen(path), [this, path, targetId, blank](editor::FileResult result) {
+        run(m_engine.prepareOpen(path), [this, path, targetId, blank, then](editor::FileResult result) {
             std::error_code ec;
             const editor::DocumentId id = m_engine.finish(std::move(result), ec);
             // La ventana que lo pidió pudo cerrarse mientras se leía.
@@ -155,6 +156,8 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
             if (MainWindow *owner = windowOf(id)) {
                 owner->selectDocument(id);
                 owner->window().activate();
+                if (then)
+                    then(id);
                 return;
             }
             if (!host)
@@ -168,6 +171,8 @@ void FileActions::open(const std::vector<std::string> &paths, MainWindow &target
             host->sync();
             host->selectDocument(id);
             host->show();
+            if (then)
+                then(id);
         });
     }
 }

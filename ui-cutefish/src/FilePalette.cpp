@@ -1,5 +1,7 @@
 #include "FilePalette.h"
 
+#include "CodeLayout.h"
+#include "EditorTheme.h"
 #include "base/i18n.h"
 #include "base/event_loop.h"
 #include "ui/color_provider.h"
@@ -18,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <utility>
 
 namespace i18n = cutefish::i18n;
@@ -49,6 +52,12 @@ constexpr std::size_t kLimit = 100;
 // Carpetas por tramo: lo bastante pequeño para atender pronto la última consulta.
 constexpr std::size_t kDirectoriesPerStep = 32;
 constexpr std::chrono::milliseconds kDebounce{40};
+// Buscar en el contenido cuesta más que filtrar nombres.
+constexpr std::chrono::milliseconds kContentDebounce{150};
+constexpr double kContentRow = 24;
+// Franja del título y el recuento, sobre el campo.
+constexpr double kHeaderStrip = 28;
+constexpr std::size_t kContentMinimumRows = 2;
 
 }
 
@@ -56,6 +65,8 @@ constexpr std::chrono::milliseconds kDebounce{40};
 class FilePalette::Field final : public ui::SearchField {
 public:
     explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette) {}
+
+    void setHint(const std::string &hint) { setPlaceholder(hint); }
 
     /// Sin lupa ni botón de borrar mientras pide una línea.
     void setPlain(bool plain)
@@ -146,7 +157,24 @@ public:
     void bind(std::size_t index)
     {
         m_index = index;
-        if (m_palette.m_offersFolder) {
+        const bool content = m_palette.m_contentMode && !m_palette.m_offersFolder;
+        m_name->setVisible(!content);
+        if (content) {
+            if (index < m_palette.m_matches.size()) {
+                const ContentMatch &match = m_palette.m_matches[index];
+                std::string label = match.relative;
+                // Con varias carpetas, el nombre de la suya distingue dos rutas iguales.
+                if (m_palette.m_workspace.roots().size() > 1) {
+                    std::filesystem::path root = match.path;
+                    const std::filesystem::path below(match.relative);
+                    for (auto part = below.begin(); part != below.end(); ++part)
+                        root = root.parent_path();
+                    label = root.filename().string() + "/" + label;
+                }
+                m_folder->setText(label + ":" + std::to_string(match.row.line + 1));
+                setToolTip(match.path.string());
+            }
+        } else if (m_palette.m_offersFolder) {
             m_name->setText(tr("Open Folder…"));
             m_folder->setText("");
         } else if (index < m_palette.m_hits.size()) {
@@ -167,12 +195,14 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        if (static_cast<int>(m_index) != m_palette.m_selected)
-            return;
-        painter.drawRoundedRect({m_palette.edge(), kRowInset, std::max(0.0, geometry().width - 2 * m_palette.edge()),
-                                 std::max(0.0, geometry().height - 2 * kRowInset)},
-                                {ui::Theme::current().mediumRadius, 0, ui::Corners::Circular},
-                                ui::Theme::current().highlight);
+        const bool selected = static_cast<int>(m_index) == m_palette.m_selected;
+        if (selected)
+            painter.drawRoundedRect({m_palette.edge(), kRowInset, std::max(0.0, geometry().width - 2 * m_palette.edge()),
+                                     std::max(0.0, geometry().height - 2 * kRowInset)},
+                                    {ui::Theme::current().mediumRadius, 0, ui::Corners::Circular},
+                                    ui::Theme::current().highlight);
+        if (m_palette.m_contentMode && !m_palette.m_offersFolder && m_index < m_palette.m_matches.size())
+            paintCode(painter, m_palette.m_matches[m_index], selected);
     }
 
     void pointerPress(const ui::PointerEvent &) override {}
@@ -188,8 +218,57 @@ protected:
     }
 
 private:
+    /// El código de la coincidencia, con las apariciones marcadas, hasta donde empieza la ruta.
+    void paintCode(ui::Painter &painter, const ContentMatch &match, bool selected)
+    {
+        const editor::ContentRow &row = match.row;
+        const ui::TextLayoutMode mode = window() ? window()->textLayoutMode() : ui::TextLayoutMode{};
+        // La sangría no aporta en una lista y empujaría el texto fuera de la fila.
+        const int first = match.column() - row.snippetStart;
+        int skip = 0;
+        while (skip < first && skip < static_cast<int>(row.snippet.size())
+               && (row.snippet[skip] == ' ' || row.snippet[skip] == '\t'))
+            ++skip;
+        const std::string prefix = row.snippetStart > 0 ? "…" : "";
+        const ui::Color text = selected ? ui::Theme::current().highlightedText : EditorTheme::current().text;
+        CodeLayout code(prefix + row.snippet.substr(skip), mode, 1, {}, text);
+        const double x = m_palette.edge() + kTextPadding;
+        const double top = (geometry().height - CodeLayout::lineHeight(mode)) / 2;
+        painter.save();
+        painter.clip({x, 0, std::max(0.0, m_folder->geometry().x - 10 - x), geometry().height});
+        const ui::Color mark = selected ? ui::Theme::current().highlightedText.withAlpha(0.3)
+                                        : ui::Color::rgb(0xffd866).withAlpha(0.6);
+        for (const auto &[start, end] : row.ranges) {
+            const int from = std::max(start - row.snippetStart - skip, 0);
+            const int to = std::min(end - row.snippetStart, static_cast<int>(row.snippet.size())) - skip;
+            if (from >= to)
+                continue;
+            const double left = code.cursorToX(prefix.size() + from);
+            const double right = code.cursorToX(prefix.size() + to);
+            painter.fillRect({x + left, top + 2, right - left, CodeLayout::lineHeight(mode) - 4}, mark);
+        }
+        code.draw(painter, {x, top});
+        painter.restore();
+    }
+
+    void placeContent()
+    {
+        const ui::Theme &theme = ui::Theme::current();
+        const bool selected = static_cast<int>(m_index) == m_palette.m_selected;
+        m_folder->setColor(selected ? theme.highlightedText.withAlpha(0.8) : theme.disabledText);
+        const double width = geometry().width;
+        const double edge = m_palette.edge() + kTextPadding;
+        const double height = m_folder->sizeHint().height;
+        const double pathWidth = std::min(m_folder->sizeHint().width, std::max(0.0, width - edge * 2) * 0.4);
+        m_folder->setGeometry({width - edge - pathWidth, (geometry().height - height) / 2, pathWidth, height});
+    }
+
     void place()
     {
+        if (m_palette.m_contentMode && !m_palette.m_offersFolder) {
+            placeContent();
+            return;
+        }
         const ui::Theme &theme = ui::Theme::current();
         const bool selected = static_cast<int>(m_index) == m_palette.m_selected;
         m_name->setColor(selected ? theme.highlightedText : theme.text);
@@ -230,6 +309,9 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     m_statusLabel = addChild<ui::Label>("");
     m_statusLabel->setName("editor:paletteStatus");
     m_statusLabel->setElide(ui::Label::Elide::Right);
+    m_title = addChild<ui::Label>(tr("Find in Files"));
+    m_title->setName("editor:paletteTitle");
+    m_title->setVisible(false);
     setVisible(false);
 }
 
@@ -242,7 +324,7 @@ FilePalette::~FilePalette()
 
 std::size_t FilePalette::rowCount() const
 {
-    return m_offersFolder ? 1 : m_hits.size();
+    return m_offersFolder ? 1 : m_contentMode ? m_matches.size() : m_hits.size();
 }
 
 const std::string &FilePalette::status() const
@@ -268,6 +350,14 @@ double FilePalette::preferredHeight(double available) const
     const double strip = statusStrip();
     const double fixed = edge() + field + kListGap + strip;
     const double scale = window() ? window()->scale() : 1.0;
+    if (m_contentMode) {
+        // La lista acaba en la última fila entera, con el mismo margen que a los lados.
+        const double header = kHeaderStrip + field + edge();
+        const auto room = static_cast<std::size_t>(std::max(0.0, available - header - kListGap) / kContentRow);
+        const std::size_t shown = std::min(rowCount(), std::min(std::max(room, kContentMinimumRows), kVisibleRows));
+        const double total = header + (shown == 0 ? 0 : kListGap + static_cast<double>(shown) * kContentRow);
+        return std::round(total * scale) / scale;
+    }
     if (m_lineMode) {
         const double line = m_status.empty() ? edge() * 2 + field : edge() + field + kEmptyGap + strip;
         return std::round(line * scale) / scale;
@@ -284,6 +374,20 @@ void FilePalette::layout()
 {
     const double width = geometry().width;
     const double field = m_field->sizeHint().height;
+    if (m_contentMode) {
+        const double x = edge() + kTextPadding;
+        const ui::SizeF title = m_title->sizeHint();
+        m_title->setGeometry({x, (kHeaderStrip - title.height) / 2, title.width, title.height});
+        const double label = m_statusLabel->sizeHint().height;
+        const double after = x + title.width + 10;
+        m_statusLabel->setGeometry({after, (kHeaderStrip - label) / 2, std::max(0.0, width - after - x), label});
+        m_statusLabel->setColor(ui::Theme::current().disabledText);
+        m_field->setGeometry({edge(), kHeaderStrip, std::max(0.0, width - edge() * 2), field});
+        const double top = kHeaderStrip + field + kListGap;
+        m_list->setVisible(rowCount() > 0);
+        m_list->setGeometry({0, top, width, std::max(0.0, geometry().height - top - edge())});
+        return;
+    }
     m_field->setGeometry({edge(), edge(), std::max(0.0, width - edge() * 2), field});
     const double listTop = edge() + field + kListGap;
     const double strip = statusStrip();
@@ -307,6 +411,7 @@ void FilePalette::paint(ui::Painter &painter)
 void FilePalette::open()
 {
     cancelTimer();
+    leaveContentMode();
     leaveLineMode();
     m_lineOnly = false;
     m_currentLine.clear();
@@ -341,6 +446,7 @@ void FilePalette::startSearch(const std::string &query)
 void FilePalette::openLine()
 {
     cancelTimer();
+    leaveContentMode();
     leaveLineMode();
     m_lineOnly = true;
     setVisible(true);
@@ -394,6 +500,7 @@ void FilePalette::relayout()
 void FilePalette::close(bool restoreFocus)
 {
     cancelTimer();
+    leaveContentMode();
     leaveLineMode();
     // Los tramos futuros se pausan; el que está en vuelo termina y su respuesta se descarta.
     if (m_cancel)
@@ -408,6 +515,10 @@ void FilePalette::close(bool restoreFocus)
 void FilePalette::updateQuery(const std::string &query)
 {
     cancelTimer();
+    if (m_contentMode) {
+        scheduleContentSearch(query);
+        return;
+    }
     // Pedir una línea es inmediato: no hay nada que recorrer.
     if (m_lineOnly || query.starts_with(':')) {
         if (!m_lineMode) {
@@ -460,6 +571,10 @@ void FilePalette::moveSelection(int delta)
 
 void FilePalette::accept()
 {
+    if (m_contentMode) {
+        acceptContent();
+        return;
+    }
     if (m_lineMode) {
         // Enter sin escribir nada solo cierra: no quita los demás cursores.
         if (m_lineQuery == m_currentLine) {
@@ -560,3 +675,181 @@ void FilePalette::showHits(std::vector<editor::FileHit> hits)
     if (ui::View *container = parent())
         container->requestLayout();
 }
+
+std::string FilePalette::query() const
+{
+    return m_field->text();
+}
+
+void FilePalette::openContent(std::optional<std::string> query, std::string notice)
+{
+    cancelTimer();
+    const std::string selection = query ? *query : onSelectedText ? onSelectedText() : std::string();
+    leaveContentMode();
+    leaveLineMode();
+    if (m_cancel)
+        m_cancel->store(true);
+    m_lineOnly = false;
+    m_currentLine.clear();
+    m_hits.clear();
+    m_selected = -1;
+    m_offersFolder = m_workspace.roots().empty();
+    m_contentMode = true;
+    m_field->setHint(tr("Text to find"));
+    m_list->setRowHeight(kContentRow);
+    m_title->setVisible(true);
+    setVisible(true);
+    const std::string text = selection.empty() ? m_lastQuery : selection;
+    m_field->setText(text);
+    cancelTimer();
+    m_restore = text == m_lastQuery && !m_lastPath.empty();
+    m_notice = std::move(notice);
+    m_status = m_offersFolder ? std::string(tr("No folders open")) : std::string();
+    m_statusLabel->setText(m_status);
+    m_statusLabel->setVisible(true);
+    m_list->setRowCount(rowCount());
+    select(0);
+    m_field->setFocus();
+    m_field->select(0, text.size());
+    startContentSearch();
+    relayout();
+}
+
+void FilePalette::leaveContentMode()
+{
+    if (!m_contentMode)
+        return;
+    m_lastQuery = m_field->text();
+    m_lastPath.clear();
+    if (m_selected >= 0 && m_selected < static_cast<int>(m_matches.size())) {
+        m_lastPath = m_matches[m_selected].path;
+        m_lastLine = m_matches[m_selected].row.line;
+    }
+    m_content.reset();
+    cancelTimer();
+    m_matches.clear();
+    m_selected = -1;
+    m_stale = false;
+    m_restore = false;
+    m_notice.clear();
+    m_contentMode = false;
+    m_field->setHint(tr("Go to File"));
+    m_list->setRowHeight(kRow);
+    m_title->setVisible(false);
+    m_list->setRowCount(0);
+}
+
+void FilePalette::scheduleContentSearch(const std::string &query)
+{
+    if (m_field->text() != query) {
+        m_field->setText(query);
+        cancelTimer();
+    }
+    m_restore = false;
+    m_notice.clear();
+    m_stale = true;
+    m_content.reset();
+    // Sin texto no hay nada que esperar.
+    if (query.empty()) {
+        startContentSearch();
+        return;
+    }
+    m_timer = cutefish::base::EventLoop::current()->startTimer(kContentDebounce, false, [this] {
+        m_timer = -1;
+        startContentSearch();
+    });
+}
+
+void FilePalette::startContentSearch()
+{
+    m_content.reset();
+    if (m_offersFolder)
+        return;
+    const std::string text = m_field->text();
+    m_contentRevision = m_workspace.revision();
+    if (text.empty()) {
+        m_status.clear();
+        m_statusLabel->setText(m_status);
+        showMatches({}, 0);
+        return;
+    }
+    editor::FileSearch::Request request;
+    request.roots = m_workspace.roots();
+    request.pattern = text;
+    if (onUnsavedTexts)
+        request.unsaved = onUnsavedTexts();
+    // Las filas anteriores se quedan hasta tener algo que poner: sin parpadeo al escribir.
+    auto fresh = std::make_shared<bool>(true);
+    m_content = std::make_unique<ContentSearch>(std::move(request), [this, fresh](std::vector<ContentMatch> found,
+                                                                                  const editor::ContentTotals &totals,
+                                                                                  bool done) {
+        // Las carpetas cambiaron a media búsqueda: se repite.
+        if (m_workspace.revision() != m_contentRevision) {
+            startContentSearch();
+            return;
+        }
+        const std::string counted = done || totals.matches > 0 ? contentSummary(totals) : std::string(tr("Searching…"));
+        m_status = m_notice.empty() ? counted : m_notice + " · " + counted;
+        m_statusLabel->setText(m_status);
+        if (*fresh) {
+            if (!done && found.empty())
+                return;
+            *fresh = false;
+            showMatches(std::move(found), 0);
+        } else if (!found.empty()) {
+            const std::size_t from = m_matches.size();
+            showMatches(std::move(found), from);
+        }
+        relayout();
+    });
+    if (!m_content->valid()) {
+        m_content.reset();
+        showMatches({}, 0);
+        return;
+    }
+    m_status = tr("Searching…");
+    m_statusLabel->setText(m_status);
+    m_content->start();
+}
+
+void FilePalette::showMatches(std::vector<ContentMatch> matches, std::size_t from)
+{
+    if (from == 0) {
+        m_matches = std::move(matches);
+        m_stale = false;
+        m_selected = m_matches.empty() ? -1 : 0;
+    } else {
+        std::move(matches.begin(), matches.end(), std::back_inserter(m_matches));
+    }
+    m_list->setRowCount(rowCount());
+    bool restored = false;
+    for (std::size_t i = from; m_restore && i < m_matches.size(); ++i) {
+        if (m_matches[i].path != m_lastPath || m_matches[i].row.line != m_lastLine)
+            continue;
+        m_restore = false;
+        restored = true;
+        m_selected = static_cast<int>(i);
+    }
+    m_list->reload();
+    if (m_selected >= 0 && (from == 0 || restored))
+        m_list->scrollToRow(static_cast<std::size_t>(m_selected));
+    relayout();
+}
+
+void FilePalette::acceptContent()
+{
+    if (m_offersFolder) {
+        close();
+        if (onAddFolder)
+            onAddFolder();
+        return;
+    }
+    if (m_stale || m_selected < 0 || m_selected >= static_cast<int>(m_matches.size()))
+        return;
+    const ContentMatch match = m_matches[m_selected];
+    const std::string text = m_field->text();
+    close();
+    if (onOpenMatch)
+        onOpenMatch(match, text);
+}
+

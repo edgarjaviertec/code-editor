@@ -401,3 +401,29 @@ msgstr "Plegar"
 
 msgid "Unfold"
 msgstr "Desplegar"
+
+msgid "Find in Files…"
+msgstr "Buscar en archivos…"
+
+msgid "Find in Files"
+msgstr "Buscar en archivos"
+
+msgid "Text to find"
+msgstr "Texto a buscar"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "showing {shown} of {total} lines"
+msgstr "se muestran {shown} de {total} líneas"
+
+msgid "partial"
+msgstr "resultado parcial"
+
+msgid "The file changed"
+msgstr "El archivo cambió"
+
+msgid "in 1 file"
+msgid_plural "in {n} files"
+msgstr[0] "en 1 archivo"
+msgstr[1] "en {n} archivos"
