@@ -157,6 +157,9 @@ void ce_cancel_count_job(CECountJob *job);
 /* Los mismos códigos que ce_count_matches. CE_CANCELLED si se canceló o el resultado ya no corresponde
    al texto ni a la última petición; entonces «count» queda en 0. */
 int ce_finish_count_job(const CEEngine *engine, const CECountJob *job, size_t *count);
+/* El lugar de la selección que había al preparar el conteo entre las coincidencias, desde 1; 0 si no era una.
+   Solo vale cuando ce_finish_count_job devolvió CE_OK. */
+size_t ce_count_job_position(const CECountJob *job);
 void ce_count_job_destroy(CECountJob *job);
 enum {
     CE_SYNTAX_KEYWORD = 1, CE_SYNTAX_TYPE, CE_SYNTAX_CONSTANT, CE_SYNTAX_STRING, CE_SYNTAX_ESCAPE,
@@ -255,6 +258,9 @@ typedef struct {
     size_t range_count;
     const CESpan *spans;
     size_t span_count;
+    /* Dónde termina la primera coincidencia; con un patrón de varias líneas, en otra línea. */
+    int end_line;
+    int end_column;
 } CESearchRow;
 typedef struct {
     size_t matches, files, lines, rows;
@@ -313,6 +319,10 @@ void ce_search_cancel(CESearch *search);
 /* Prepara las filas halladas desde la llamada anterior; valen hasta la siguiente. */
 int ce_search_take(CESearch *search, size_t *count);
 int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);
+/* Los archivos con coincidencias del último ce_search_take, también los que ya no tienen sitio para filas. La ruta
+   vale hasta el siguiente ce_search_take. */
+size_t ce_search_file_count(const CESearch *search);
+int ce_search_file(const CESearch *search, size_t index, CEBytes *path);
 int ce_search_totals(const CESearch *search, CESearchTotals *out);
 void ce_search_destroy(CESearch *search);
 

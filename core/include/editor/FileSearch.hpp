@@ -37,6 +37,9 @@ struct ContentRow {
     std::vector<std::pair<int, int>> ranges;
     /// Resaltado del tramo, en bytes de la línea real y calculado con lo que el archivo trae antes.
     std::vector<SyntaxSpan> spans;
+    /// Dónde termina la primera coincidencia; con un patrón de varias líneas, más abajo de «line».
+    int endLine = 0;
+    int endColumn = 0;
 };
 
 struct ContentFile {

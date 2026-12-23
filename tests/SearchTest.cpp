@@ -31,7 +31,8 @@ TEST(SearchTest, AllMatches)
     ASSERT_EQ(document.selectAllMatches(query, std::nullopt), 3u);
     EXPECT_EQ(document.revision(), 0u);
     EXPECT_FALSE(document.modified());
-    const Selections matches{{{{0, 5}, {0, 0}}, backward, {{1, 12}, {1, 7}}}, 1};
+    // La de partida va de derecha a izquierda, y las demás quedan igual.
+    const Selections matches{{{{0, 0}, {0, 5}}, backward, {{1, 7}, {1, 12}}}, 1};
     ASSERT_EQ(document.selections(), matches);
     ASSERT_TRUE(document.insertText("X"));
     EXPECT_EQ(document.buffer().line(0), "X banana X");
@@ -298,4 +299,59 @@ TEST(SearchTest, ReplaceIsLiteralAndRespectsScopeAndInvalidPatterns)
     EXPECT_EQ(document.replaceMatches(invalid, "x", true, std::nullopt), 0u);
     const Searcher none("zzz", {});
     EXPECT_EQ(document.replaceMatches(none, "x", true, std::nullopt), 0u);
+}
+
+TEST(Searcher, GivesThePositionOfAMatchInTheScope)
+{
+    Document document("ab ab\nxx ab");
+    const Searcher query("ab", {});
+    const editor::TextBuffer &text = document.buffer();
+    EXPECT_EQ(query.position(text, std::nullopt, {{0, 0}, {0, 2}}), 1u);
+    EXPECT_EQ(query.position(text, std::nullopt, {{0, 3}, {0, 5}}), 2u);
+    EXPECT_EQ(query.position(text, std::nullopt, {{1, 3}, {1, 5}}), 3u);
+    EXPECT_EQ(query.position(text, TextRange{{0, 3}, {1, 5}}, {{0, 3}, {0, 5}}), 1u);
+    EXPECT_EQ(query.position(text, std::nullopt, {{0, 0}, {0, 5}}), 0u);
+    EXPECT_EQ(query.position(text, std::nullopt, {{0, 1}, {0, 2}}), 0u);
+}
+
+TEST(Searcher, FindsAPatternOfSeveralLines)
+{
+    Document document("x ab\nCD\nef ab\ncd\nef");
+    const editor::TextBuffer &text = document.buffer();
+    const Searcher query("ab\ncd\nef", {});
+    ASSERT_TRUE(query.valid());
+    EXPECT_TRUE(query.multiline());
+    // La segunda empieza en la línea donde termina la primera.
+    const auto matches = query.matchesAcross(text, std::nullopt);
+    ASSERT_EQ(matches.size(), 2u);
+    EXPECT_EQ(matches[0].start, (editor::TextPosition{0, 2}));
+    EXPECT_EQ(matches[0].end, (editor::TextPosition{2, 2}));
+    EXPECT_EQ(matches[1].start, (editor::TextPosition{2, 3}));
+    EXPECT_EQ(query.count(text, std::nullopt), 2u);
+    EXPECT_EQ(query.position(text, std::nullopt, matches[1]), 2u);
+    EXPECT_EQ(query.count(text, TextRange{{0, 3}, {4, 2}}), 1u);
+    EXPECT_EQ(query.count(text, TextRange{{0, 0}, {4, 1}}), 1u);
+    EXPECT_EQ(Searcher("ab\ncd", {.caseSensitive = true}).count(text, std::nullopt), 1u);
+    EXPECT_FALSE(Searcher("ab\ncd", {.regularExpression = true}).valid());
+
+    ASSERT_TRUE(document.findNext(query, false, std::nullopt));
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 2}));
+    ASSERT_TRUE(document.findNext(query, false, std::nullopt));
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{2, 3}));
+    ASSERT_TRUE(document.findNext(query, true, std::nullopt));
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 2}));
+    ASSERT_EQ(document.replaceMatches(query, "uno\ndos", true, std::nullopt), 2u);
+    EXPECT_EQ(document.buffer().line(0), "x uno");
+    EXPECT_EQ(document.buffer().line(1), "dos uno");
+    EXPECT_EQ(document.buffer().line(2), "dos");
+}
+
+TEST(Searcher, SelectingAllKeepsTheSideOfTheCursor)
+{
+    Document document("ab ab");
+    // Seleccionada de derecha a izquierda: el cursor está al principio.
+    document.setSelections({{{{0, 3}, {0, 5}}}, 0});
+    ASSERT_EQ(document.selectAllMatches(Searcher("ab", {}), std::nullopt), 2u);
+    for (const auto &item : document.selections().items)
+        EXPECT_LT(item.cursor.column, item.anchor.column);
 }

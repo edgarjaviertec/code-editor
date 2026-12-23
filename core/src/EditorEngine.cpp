@@ -251,7 +251,7 @@ CountRequest EditorEngine::prepareCount(DocumentId id, std::string_view pattern,
     auto cancelled = std::make_shared<std::atomic_bool>(false);
     Counting counting{++m_lastCount, target->revision(), text, cancelled};
     request = {id, counting.revision, counting.number, std::string(pattern), options, scope, std::move(text),
-               std::move(cancelled)};
+               std::move(cancelled), target->primaryRange()};
     m_counts[id] = std::move(counting);
     return request;
 }
@@ -270,6 +270,8 @@ CountResult EditorEngine::perform(const CountRequest &request)
             return result;
         }
         result.count = query.count(*request.text, request.scope);
+        if (result.count && request.current)
+            result.position = query.position(*request.text, request.scope, *request.current);
         result.status = CountResult::Status::Done;
     } catch (const SearchCancelled &) {
         result.status = CountResult::Status::Cancelled;

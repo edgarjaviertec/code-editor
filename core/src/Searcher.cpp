@@ -57,6 +57,32 @@ Searcher::Searcher(std::string_view pattern, Options options, std::function<bool
         return;
     const bool wordStart = options.wholeWords || options.wordStart;
     const bool wordEnd = options.wholeWords || options.wordEnd;
+    if (pattern.find('\n') != std::string_view::npos) {
+        if (options.regularExpression)
+            return;
+        // La primera parte termina su línea, la última empieza la suya y las de en medio son líneas enteras.
+        std::size_t from = 0;
+        while (true) {
+            const auto next = pattern.find('\n', from);
+            const bool first = from == 0, last = next == std::string_view::npos;
+            std::string expression = "(?:" + escape(pattern.substr(from, last ? next : next - from)) + ")";
+            if (first && wordStart)
+                expression = "(?<!\\w)" + expression;
+            if (last && wordEnd)
+                expression += "(?!\\w)";
+            if (!first)
+                expression = "^" + expression;
+            if (!last)
+                expression += "$";
+            if (!m_parts.emplace_back(expression, options.caseSensitive).valid())
+                return;
+            if (last)
+                break;
+            from = next + 1;
+        }
+        m_valid = true;
+        return;
+    }
     if (options.regularExpression || wordStart || wordEnd || !options.caseSensitive) {
         std::string expression = options.regularExpression ? m_pattern : escape(m_pattern);
         if (wordStart || wordEnd)
@@ -105,7 +131,7 @@ std::size_t Searcher::scanLine(const std::string &text, int line, int from, int 
     checkCancelled();
     std::size_t count = 0;
     const auto limit = to < 0 ? text.size() : std::min(text.size(), static_cast<std::size_t>(to));
-    if (!m_valid || from < 0 || static_cast<std::size_t>(from) >= limit)
+    if (!m_valid || multiline() || from < 0 || static_cast<std::size_t>(from) >= limit)
         return count;
 
     auto offset = static_cast<std::size_t>(from);
@@ -141,6 +167,40 @@ std::size_t Searcher::scanLine(const std::string &text, int line, int from, int 
     return count;
 }
 
+std::vector<TextRange> Searcher::matchesAcross(const TextBuffer &buffer, std::optional<TextRange> scope) const
+{
+    std::vector<TextRange> result;
+    checkCancelled();
+    if (!m_valid || !multiline())
+        return result;
+    const auto range = bounds(buffer, scope);
+    const int height = static_cast<int>(m_parts.size()) - 1;
+    for (int line = range.start.line; line + height <= range.end.line; ++line) {
+        checkLimits(false);
+        // Ni antes del tramo ni encima de la coincidencia anterior.
+        std::size_t from = line == range.start.line ? range.start.column : 0;
+        if (!result.empty() && result.back().end.line == line)
+            from = std::max(from, static_cast<std::size_t>(result.back().end.column));
+        const auto head = m_parts.front().find(buffer.line(line), from);
+        if (!head)
+            continue;
+        bool whole = true;
+        std::size_t end = 0;
+        for (int part = 1; part <= height && whole; ++part) {
+            const auto match = m_parts[part].find(buffer.line(line + part), 0);
+            whole = match.has_value();
+            if (match)
+                end = match->second;
+        }
+        if (!whole || (line + height == range.end.line && end > static_cast<std::size_t>(range.end.column)))
+            continue;
+        result.push_back({{line, static_cast<int>(head->first)}, {line + height, static_cast<int>(end)}});
+        // La siguiente puede empezar en la línea donde termina esta.
+        line += height - 1;
+    }
+    return result;
+}
+
 TextRange Searcher::bounds(const TextBuffer &buffer, std::optional<TextRange> scope)
 {
     if (scope) {
@@ -156,6 +216,8 @@ std::size_t Searcher::count(const TextBuffer &buffer, std::optional<TextRange> s
 {
     if (!m_valid)
         return 0;
+    if (multiline())
+        return matchesAcross(buffer, scope).size();
     const auto range = bounds(buffer, scope);
     std::size_t total = 0;
     for (int line = range.start.line; line <= range.end.line; ++line) {
@@ -163,6 +225,32 @@ std::size_t Searcher::count(const TextBuffer &buffer, std::optional<TextRange> s
                              line == range.end.line ? range.end.column : -1);
     }
     return total;
+}
+
+std::size_t Searcher::position(const TextBuffer &buffer, std::optional<TextRange> scope,
+                               const TextRange &current) const
+{
+    if (multiline()) {
+        const auto matches = matchesAcross(buffer, scope);
+        for (std::size_t i = 0; i < matches.size(); ++i) {
+            if (matches[i].start == current.start && matches[i].end == current.end)
+                return i + 1;
+        }
+        return 0;
+    }
+    const auto range = bounds(buffer, scope);
+    const int line = current.start.line;
+    if (!m_valid || current.end.line != line || line < range.start.line || line > range.end.line)
+        return 0;
+    for (const auto &match : matchesInLine(buffer.line(line), line, line == range.start.line ? range.start.column : 0,
+                                           line == range.end.line ? range.end.column : -1)) {
+        if (match.start.column == current.start.column && match.end.column == current.end.column) {
+            // El tramo anterior a una columna 0 está vacío: «count» daría la línea entera.
+            const bool none = line == range.start.line && current.start.column <= range.start.column;
+            return 1 + (none ? 0 : count(buffer, TextRange{range.start, current.start}));
+        }
+    }
+    return 0;
 }
 
 std::optional<TextRange> Searcher::wordAt(const TextBuffer &buffer, TextPosition cursor)

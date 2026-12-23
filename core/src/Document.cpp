@@ -574,6 +574,23 @@ bool Document::findNext(const Searcher &query, bool backwards, std::optional<Tex
         setSelections({{{hit.end, hit.start}}, 0});
         return true;
     };
+    if (query.multiline()) {
+        const auto hits = query.matchesAcross(m_buffer, scope);
+        if (hits.empty())
+            return false;
+        if (backwards) {
+            for (auto hit = hits.rbegin(); hit != hits.rend(); ++hit) {
+                if (!earlier(origin, hit->end))
+                    return select(*hit);
+            }
+            return select(hits.back());
+        }
+        for (const auto &hit : hits) {
+            if (!earlier(hit.start, origin))
+                return select(hit);
+        }
+        return select(hits.front());
+    }
 
     const auto initial = matches(first);
     if (backwards) {
@@ -607,17 +624,23 @@ std::size_t Document::selectAllMatches(const Searcher &query, std::optional<Text
     const auto bounds = searchScope(scope);
     const auto current = primaryRange();
     Selections result{{}, 0};
-    for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
-        const auto hits = query.matchesInLine(m_buffer.line(line), line,
-            line == bounds.start.line ? bounds.start.column : 0,
-            line == bounds.end.line ? bounds.end.column : -1);
-        for (const auto &hit : hits) {
-            if (current.start == hit.start && current.end == hit.end) {
-                result.primary = result.items.size();
-                result.items.push_back(m_selections.items[m_selections.primary]);
-            } else {
-                result.items.push_back({hit.end, hit.start});
-            }
+    // Todos los cursores quedan del mismo lado que el de la selección de la que se parte.
+    const Selection &reference = m_selections.items[m_selections.primary];
+    const bool backwards = earlier(reference.cursor, reference.anchor);
+    const auto add = [&](const TextRange &hit) {
+        if (current.start == hit.start && current.end == hit.end)
+            result.primary = result.items.size();
+        result.items.push_back(backwards ? Selection{hit.start, hit.end} : Selection{hit.end, hit.start});
+    };
+    if (query.multiline()) {
+        for (const auto &hit : query.matchesAcross(m_buffer, scope))
+            add(hit);
+    } else {
+        for (int line = bounds.start.line; line <= bounds.end.line; ++line) {
+            for (const auto &hit : query.matchesInLine(m_buffer.line(line), line,
+                     line == bounds.start.line ? bounds.start.column : 0,
+                     line == bounds.end.line ? bounds.end.column : -1))
+                add(hit);
         }
     }
     query.checkCancelled();
@@ -660,7 +683,10 @@ std::size_t Document::replaceMatches(const Searcher &query, std::string_view tex
     const auto key = [](TextPosition position) { return std::pair(position.line, position.column); };
     const bool insideScope = key(current.start) >= key(limits.start) && key(current.end) <= key(limits.end);
     bool isMatch = false;
-    if (insideScope && current.start.line == current.end.line && current.start != current.end) {
+    if (query.multiline()) {
+        for (const auto &hit : query.matchesAcross(m_buffer, scope))
+            isMatch = isMatch || (hit.start == current.start && hit.end == current.end);
+    } else if (insideScope && current.start.line == current.end.line && current.start != current.end) {
         for (const auto &hit : query.matchesInLine(m_buffer.line(current.start.line), current.start.line,
                                                    current.start.column, current.end.column))
             isMatch = isMatch || (hit.start == current.start && hit.end == current.end);

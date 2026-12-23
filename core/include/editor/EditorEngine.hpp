@@ -53,6 +53,8 @@ struct CountRequest {
     std::shared_ptr<const TextBuffer> text;
     /// Ponerlo a true, desde cualquier hilo, abandona el conteo.
     std::shared_ptr<std::atomic_bool> cancelled;
+    /// La selección principal al pedir el conteo, ordenada.
+    std::optional<TextRange> current;
 };
 
 struct CountResult {
@@ -63,6 +65,8 @@ struct CountResult {
     Status status = Status::Failed;
     /// Solo vale con «Done».
     std::size_t count = 0;
+    /// El lugar de la selección entre las coincidencias, desde 1; 0 si no es una de ellas.
+    std::size_t position = 0;
 };
 
 class EditorEngine {

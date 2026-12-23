@@ -40,6 +40,11 @@ public:
     Searcher(std::string_view pattern, Options options, std::function<bool()> cancelled = {},
              std::chrono::milliseconds budget = {});
     bool valid() const { return m_valid; }
+    /// El patrón tiene saltos de línea: solo vale como texto literal y las funciones por línea no lo encuentran;
+    /// hay que usar «matchesAcross».
+    bool multiline() const { return !m_parts.empty(); }
+    /// Coincidencias de un patrón de varias líneas contenidas en el tramo, en orden y sin solaparse.
+    std::vector<TextRange> matchesAcross(const TextBuffer &buffer, std::optional<TextRange> scope) const;
     /// Coincidencias no vacías contenidas en el intervalo de bytes indicado.
     std::vector<TextRange> matchesInLine(const std::string &text, int line, int from = 0, int to = -1) const;
     /// Cuántas devolvería «matchesInLine», sin construir la lista.
@@ -49,6 +54,9 @@ public:
     static TextRange bounds(const TextBuffer &buffer, std::optional<TextRange> scope);
     /// Coincidencias en ese tramo. 0 si el patrón no vale.
     std::size_t count(const TextBuffer &buffer, std::optional<TextRange> scope) const;
+
+    /// El lugar de «current» entre las coincidencias del tramo, desde 1; 0 si no es exactamente una de ellas.
+    std::size_t position(const TextBuffer &buffer, std::optional<TextRange> scope, const TextRange &current) const;
 
     static std::optional<TextRange> wordAt(const TextBuffer &buffer, TextPosition cursor);
     /// Busca un literal no vacío de una sola línea, como máximo una vuelta.
@@ -61,6 +69,8 @@ private:
 
     std::string m_pattern;
     std::optional<RegExp> m_expression;
+    /// Una expresión anclada por cada línea de un patrón de varias; vacío si es de una sola.
+    std::vector<RegExp> m_parts;
     /// Con «always» mira el reloj siempre; si no, una de cada 64 llamadas (mirarlo cuesta en recorridos densos).
     void checkLimits(bool always) const;
 

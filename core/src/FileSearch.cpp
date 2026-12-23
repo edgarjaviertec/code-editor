@@ -77,7 +77,8 @@ ContentRow rowFor(const std::string &text, int line, const std::vector<TextRange
         while (end < text.size() && end > start && continuation(text[end]))
             --end;
     }
-    ContentRow row{line, text.substr(start, end - start), static_cast<int>(start), {}, {}};
+    ContentRow row{line, text.substr(start, end - start), static_cast<int>(start), {}, {}, line,
+                   matches.front().end.column};
     for (const TextRange &match : matches) {
         const auto from = static_cast<std::size_t>(match.start.column);
         if (from >= end)
@@ -258,7 +259,22 @@ void FileSearch::searchText(const Pending &file, const TextBuffer &text)
 {
     ContentFile result{file.path, file.path.lexically_relative(m_roots[file.root]).string(), file.root, 0, 0, {}};
     try {
-        for (int line = 0; line < text.lineCount(); ++line) {
+        // De varias líneas: una fila por coincidencia, con la parte que hay en su primera línea.
+        if (m_searcher->multiline()) {
+            for (const TextRange &match : m_searcher->matchesAcross(text, std::nullopt)) {
+                ++result.matches;
+                ++result.lines;
+                if (m_totals.rows + result.rows.size() >= m_maxRows)
+                    continue;
+                const std::string &content = text.line(match.start.line);
+                const TextPosition end{match.start.line, static_cast<int>(content.size())};
+                ContentRow row = rowFor(content, match.start.line, {{match.start, end}});
+                row.endLine = match.end.line;
+                row.endColumn = match.end.column;
+                result.rows.push_back(std::move(row));
+            }
+        }
+        for (int line = 0; !m_searcher->multiline() && line < text.lineCount(); ++line) {
             const std::string &content = text.line(line);
             if (m_totals.rows + result.rows.size() >= m_maxRows) {
                 const std::size_t count = m_searcher->countInLine(content, line);

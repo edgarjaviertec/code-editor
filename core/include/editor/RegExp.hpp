@@ -22,6 +22,7 @@ class RegExp {
 public:
     explicit RegExp(std::string_view pattern, bool caseSensitive = true);
     ~RegExp();
+    RegExp(RegExp &&) noexcept;
     bool valid() const;
 
     /// Intervalo semiabierto en bytes. Requiere UTF-8 válido y un inicio en frontera de carácter.

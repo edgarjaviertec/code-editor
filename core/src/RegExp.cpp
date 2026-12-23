@@ -43,6 +43,7 @@ RegExp::RegExp(std::string_view pattern, bool caseSensitive) : m_code(std::make_
 }
 
 RegExp::~RegExp() = default;
+RegExp::RegExp(RegExp &&) noexcept = default;
 
 bool RegExp::valid() const
 {

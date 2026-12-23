@@ -1028,6 +1028,11 @@ int ce_finish_count_job(const CEEngine *engine, const CECountJob *job, size_t *c
     return CE_FAILURE;
 }
 
+size_t ce_count_job_position(const CECountJob *job)
+{
+    return job && job->performed ? job->result.position : 0;
+}
+
 void ce_count_job_destroy(CECountJob *job)
 {
     delete job;
@@ -1664,7 +1669,21 @@ int ce_search_row(const CESearch *search, size_t index, CESearchRow *out)
     };
     *out = {borrow(file.path.native()), borrow(file.relative), row.line, borrow(row.snippet), row.snippetStart,
             search->ranges[index].data(), search->ranges[index].size(),
-            search->spans[index].data(), search->spans[index].size()};
+            search->spans[index].data(), search->spans[index].size(), row.endLine, row.endColumn};
+    return CE_OK;
+}
+
+size_t ce_search_file_count(const CESearch *search)
+{
+    return search ? search->files.size() : 0;
+}
+
+int ce_search_file(const CESearch *search, size_t index, CEBytes *path)
+{
+    if (!search || !path || index >= search->files.size())
+        return CE_INVALID_ARGUMENT;
+    const std::string &native = search->files[index].path.native();
+    *path = {reinterpret_cast<const uint8_t *>(native.data()), native.size()};
     return CE_OK;
 }
 
