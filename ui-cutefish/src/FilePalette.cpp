@@ -80,7 +80,6 @@ constexpr std::chrono::milliseconds kPreviewDelay{80};
 // «Ir a línea».
 constexpr double kLineMargin = 16;
 constexpr double kLineHeight = 116;
-constexpr double kLineError = 20;
 constexpr double kLineRow = 28;
 constexpr double kLineButton = 80;
 
@@ -92,6 +91,13 @@ public:
     explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette) {}
 
     void setHint(const std::string &hint) { setPlaceholder(hint); }
+
+    void setError(const std::string &message)
+    {
+        m_error.show(*this, message);
+        requestPaint();
+    }
+    FieldError &error() { return m_error; }
 
     /// Sin lupa ni botón de borrar mientras pide una línea.
     void setPlain(bool plain)
@@ -117,7 +123,8 @@ protected:
     {
         const ui::RectF bounds = localRect();
         painter.drawRoundedRect(bounds, {bounds.height / 2, 0, ui::Corners::Circular},
-                                ui::Theme::current().text.withAlpha(0.06));
+                                ui::Theme::current().text.withAlpha(0.06), 1,
+                                m_error.message().empty() ? ui::Color{0, 0, 0, 0} : ui::Color{0xe0, 0x52, 0x52, 0xff});
         ui::TextField::paint(painter);
     }
 
@@ -142,6 +149,7 @@ protected:
     }
 
 private:
+    FieldError m_error;
     // Las lupas son vistas hijas privadas del campo del toolkit: solo se pueden ocultar así.
     void applyPlain()
     {
@@ -488,7 +496,7 @@ double FilePalette::preferredHeight(double available) const
         return std::round(total * scale) / scale;
     }
     if (m_lineMode) {
-        const double line = kLineHeight + (m_status.empty() ? 0 : kLineError);
+        const double line = kLineHeight;
         return std::round(line * scale) / scale;
     }
     const auto fitting = static_cast<std::size_t>(std::max(0.0, available - fixed) / kRow);
@@ -535,9 +543,6 @@ void FilePalette::layoutLine()
     const double left = kLineMargin + caption.width + 8;
     m_field->setGeometry({left, kTop, std::max(0.0, width - kLineMargin - left), kLineRow});
     m_list->setVisible(false);
-    m_statusLabel->setGeometry({left, kTop + kLineRow + 4, std::max(0.0, width - kLineMargin - left),
-                                m_statusLabel->sizeHint().height});
-    m_statusLabel->setColor(ui::Theme::current().disabledText);
     double right = width - 10;
     for (ui::Button *button : {m_lineAccept, m_lineCancel}) {
         right -= kLineButton;
@@ -611,6 +616,7 @@ void FilePalette::leaveLineMode()
         onLinePreview(std::nullopt);
     m_lineMode = false;
     m_field->setPlain(false);
+    m_field->setError("");
     for (ui::View *view : std::initializer_list<ui::View *>{m_lineTitle, m_lineCaption, m_lineCancel, m_lineAccept})
         view->setVisible(false);
 }
@@ -634,7 +640,8 @@ void FilePalette::showLine(const std::string &query)
             onLinePreview(std::nullopt);
     }
     m_statusLabel->setText(m_status);
-    m_statusLabel->setVisible(!m_status.empty());
+    m_statusLabel->setVisible(false);
+    m_field->setError(m_status);
     m_lineAccept->setEnabled(m_status.empty());
     relayout();
 }
@@ -691,6 +698,7 @@ void FilePalette::focusField()
 void FilePalette::close(bool restoreFocus)
 {
     cancelTimer();
+    clearErrors();
     leaveContentMode();
     leaveLineMode();
     // Los tramos futuros se pausan; el que está en vuelo termina y su respuesta se descarta.
@@ -1008,6 +1016,7 @@ void FilePalette::leaveContentMode()
     m_options = m_controls->options();
     m_controls->setVisible(false);
     showEmpty("");
+    clearErrors();
     m_replaceMode = false;
     m_pendingRow = -1;
     m_replaceField->setVisible(false);
@@ -1060,12 +1069,15 @@ void FilePalette::startContentSearch()
     const std::string text = m_contentField->text();
     const ContentOptions options = m_controls->options();
     m_contentRevision = m_workspace.revision();
+    // Un error: la zona de resultados queda libre y el motivo va junto al campo que lo causa.
     const auto fail = [this](const std::string &message) {
         m_status = message;
         m_statusLabel->setText(m_status);
-        showEmpty(message);
+        showEmpty("");
+        m_empty = true;
         showMatches({}, 0);
     };
+    std::string badFolder;
     std::filesystem::path directory;
     if (options.inDirectory) {
         std::error_code ec;
@@ -1073,12 +1085,21 @@ void FilePalette::startContentSearch()
         if (const char *home = std::getenv("HOME"); home && path.starts_with("~"))
             path.replace(0, 1, home);
         directory = std::filesystem::canonical(path, ec);
-        if (ec || !std::filesystem::is_directory(directory, ec)) {
-            fail(tr("That folder does not exist"));
-            return;
-        }
+        if (!path.empty() && (ec || !std::filesystem::is_directory(directory, ec)))
+            badFolder = tr("That folder does not exist");
     }
-    if (text.empty()) {
+    const std::string badMask = options.maskEnabled && options.mask.find(';') != std::string::npos
+        ? std::string(tr("Separate masks with commas")) : std::string();
+    m_controls->directoryField->setError(badFolder);
+    m_controls->maskField->setError(badMask);
+    if (!badFolder.empty() || !badMask.empty()) {
+        fail(badFolder.empty() ? badMask : badFolder);
+        return;
+    }
+    // Sin carpeta escrita no hay dónde buscar, pero tampoco un error que señalar.
+    const bool noDirectory = options.inDirectory && options.directory.empty();
+    if (text.empty() || noDirectory) {
+        m_contentField->setError("");
         m_status.clear();
         m_statusLabel->setText(m_status);
         showEmpty("");
@@ -1127,9 +1148,14 @@ void FilePalette::startContentSearch()
     });
     if (!m_content->valid()) {
         m_content.reset();
-        fail(options.regex ? tr("Invalid regular expression") : tr("No results"));
+        const std::string reason = !options.regex ? tr("No results")
+            : text.find('\n') != std::string::npos ? tr("Regular expressions can't span lines")
+                                                  : tr("Invalid regular expression");
+        m_contentField->setError(options.regex ? reason : std::string(), false);
+        fail(reason);
         return;
     }
+    m_contentField->setError("");
     m_status = tr("Searching…");
     m_statusLabel->setText(m_status);
     m_content->start();
@@ -1162,6 +1188,39 @@ void FilePalette::showMatches(std::vector<ContentMatch> matches, std::size_t fro
     if (from == 0 || restored)
         schedulePreview();
     relayout();
+}
+
+void FilePalette::hideErrors()
+{
+    m_contentField->error().hide();
+    m_controls->maskField->error().hide();
+    m_controls->directoryField->error().hide();
+    m_field->error().hide();
+}
+
+void FilePalette::restoreErrors()
+{
+    m_contentField->error().restore();
+    m_controls->maskField->error().restore();
+    m_controls->directoryField->error().restore();
+    m_field->error().restore();
+}
+
+void FilePalette::clearErrors()
+{
+    m_contentField->setError("");
+    m_controls->maskField->setError("");
+    m_controls->directoryField->setError("");
+    m_field->setError("");
+}
+
+std::string FilePalette::fieldError() const
+{
+    for (const FieldError *error : {&m_contentField->error(), &m_controls->maskField->error(),
+             &m_controls->directoryField->error(), &m_field->error()})
+        if (!error->message().empty())
+            return error->message();
+    return {};
 }
 
 void FilePalette::setReplacement(const std::string &text)

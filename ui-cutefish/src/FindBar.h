@@ -38,6 +38,8 @@ public:
     /// tras una pausa corta, para no hacerlo en cada tecla de una ráfaga.
     void documentMayHaveChanged();
     void close();
+    /// El globo de error es una ventana hija: se quita antes de destruir la de la barra.
+    void hideErrors();
     ~FindBar() override;
     cutefish::ui::SizeF sizeHint() const override;
     /// Una fila, o dos con «Reemplazar»; los campos crecen hasta tres líneas.
@@ -51,6 +53,7 @@ protected:
 private:
     editor::Searcher::Options options() const;
     /// «detail» es la explicación que sale al pasar el ratón; vacío, ninguna.
+    void showPatternError();
     void setStatus(const std::string &text, const std::string &detail = {});
     std::string patternError() const;
     void updateCount();

@@ -74,6 +74,11 @@ public:
     double fullHeight(double available) const;
     enum class Focus { Query, Replace, Preview };
     Focus focusedPart() const;
+    /// Los globos de error son ventanas hijas de la del panel: se quitan antes de cambiarla y se vuelven a poner.
+    void hideErrors();
+    void restoreErrors();
+    /// El motivo del error que se señala junto a un campo.
+    std::string fieldError() const;
     /// El teclado vuelve a donde estaba, sin tocar la selección.
     void restoreFocus(Focus part);
     /// Del borde del panel al campo y a la selección: 8 a la vista, más el grosor del borde.
@@ -188,6 +193,7 @@ private:
     bool m_empty = false;
     void replace(std::optional<ContentMatch> only);
     void updateReplaceButtons();
+    void clearErrors();
     ReplaceOrder replaceOrder(std::optional<ContentMatch> only) const;
 
     bool m_replaceMode = false;

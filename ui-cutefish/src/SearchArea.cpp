@@ -292,6 +292,12 @@ void SearchArea::setText(const std::string &text)
     m_editor->setText(text);
 }
 
+void SearchArea::setError(const std::string &message, bool below)
+{
+    m_error.show(*this, message, below);
+    requestPaint();
+}
+
 void SearchArea::restoreFocus()
 {
     m_editor->setFocus();
@@ -386,8 +392,10 @@ void SearchArea::paint(ui::Painter &painter)
 {
     const ui::Theme &theme = ui::Theme::current();
     const ui::Color fill = theme.text.withAlpha(0.06);
-    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular}, fill, 1,
-                            m_focusBorder && hasInputFocus() ? theme.highlight : fill);
+    const ui::Color border = !m_error.message().empty() ? ui::Color{0xe0, 0x52, 0x52, 0xff}
+        : m_focusBorder && hasInputFocus()             ? theme.highlight
+                                                        : fill;
+    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular}, fill, 1, border);
 }
 
 void SearchArea::pointerPress(const ui::PointerEvent &)

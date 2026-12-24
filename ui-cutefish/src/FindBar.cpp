@@ -88,11 +88,9 @@ FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     m_replaceField->onHeightChange = [this] { requestLayout(); };
     m_replaceOne = addChild<ui::Button>(tr("Replace"));
     m_replaceOne->setName("editor:replaceOne");
-    m_replaceOne->setToolTip(tr("Replace the match"));
     m_replaceOne->onClicked = [this] { replace(false); };
     m_replaceAll = addChild<ui::Button>(tr("Replace All"));
     m_replaceAll->setName("editor:replaceAll");
-    m_replaceAll->setToolTip(tr("Replace all matches"));
     m_replaceAll->onClicked = [this] { replace(true); };
     for (ui::View *view : std::initializer_list<ui::View *>{m_replaceField, m_replaceOne, m_replaceAll})
         view->setVisible(false);
@@ -260,6 +258,7 @@ void FindBar::showMore()
 
 void FindBar::close()
 {
+    m_query->setError("");
     cancelCount();
     m_countedRevision = 0;
     setVisible(false);
@@ -315,6 +314,17 @@ std::string FindBar::patternError() const
         ? tr("Regular expressions can't span lines") : tr("Invalid pattern");
 }
 
+void FindBar::showPatternError()
+{
+    setStatus(patternError());
+    m_query->setError(patternError());
+}
+
+void FindBar::hideErrors()
+{
+    m_query->error().hide();
+}
+
 void FindBar::setStatus(const std::string &text, const std::string &detail)
 {
     m_status->setText(text);
@@ -328,6 +338,7 @@ void FindBar::clearCount()
     m_position = 0;
     m_query->setCount("");
     m_query->setNoMatches(false);
+    m_query->setError("");
     for (GlyphButton *button : {m_previous, m_next, m_more})
         button->setEnabled(true);
 }
@@ -394,7 +405,7 @@ void FindBar::updateCount()
             clearCount();
             for (GlyphButton *button : {m_previous, m_next, m_more})
                 button->setEnabled(false);
-            setStatus(patternError());
+            showPatternError();
             return;
         }
         editor::CountRequest request = m_engine.prepareCount(m_document, m_query->text(), options(), std::nullopt);
@@ -429,7 +440,7 @@ void FindBar::finishCount(const editor::CountResult &result)
     clearCount();
     switch (result.status) {
     case Status::InvalidPattern:
-        setStatus(patternError());
+        showPatternError();
         break;
     case Status::Cancelled:
         setStatus(tr("Search cancelled"));
@@ -483,7 +494,7 @@ void FindBar::replace(bool all)
     try {
         const editor::Searcher query(m_query->text(), options(), {}, editor::Searcher::kInteractiveBudget);
         if (!query.valid()) {
-            setStatus(patternError());
+            showPatternError();
             return;
         }
         const std::size_t replaced = document->replaceMatches(query, m_replaceField->text(), all, std::nullopt);

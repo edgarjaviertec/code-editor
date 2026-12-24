@@ -135,6 +135,12 @@ void FilterField::focus()
     m_input->selectAll();
 }
 
+void FilterField::setError(const std::string &message)
+{
+    m_error.show(*this, message);
+    requestPaint();
+}
+
 void FilterField::addClear()
 {
     m_clear = addChild<GlyphButton>("editor-close", 10.0, "");
@@ -173,8 +179,9 @@ void FilterField::layout()
 void FilterField::paint(ui::Painter &painter)
 {
     const ui::Theme &theme = ui::Theme::current();
-    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular},
-                            theme.text.withAlpha(isEnabled() ? 0.06 : 0.03));
+    const ui::Color fill = theme.text.withAlpha(isEnabled() ? 0.06 : 0.03);
+    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular}, fill, 1,
+                            m_error.message().empty() ? fill : ui::Color{0xe0, 0x52, 0x52, 0xff});
 }
 
 void FilterField::enabledChanged()

@@ -30,11 +30,30 @@ No se aplica en los comentarios y cadenas que reconoce el resaltado. En texto pl
 demasiado grandes para resaltarlos no hay ese filtro, y las reglas de etiquetas no actúan. Enter solo mira el
 carácter pegado al cursor: en `{ |}` se comporta como un salto normal.
 
+## Buscar y reemplazar
+
+| Función | macOS | Cutefish |
+| --- | --- | --- |
+| Buscar en el archivo | ⌘F | Ctrl+F |
+| Reemplazar en el archivo | ⌘R | Ctrl+R |
+| Coincidencia siguiente y anterior | ⌘G y ⇧⌘G | F3 y Shift+F3 |
+| Seleccionar todas las coincidencias | ⌃⌘G | Ctrl+Alt+Shift+J |
+| Buscar en archivos | ⇧⌘F | Ctrl+Shift+F |
+| Reemplazar en archivos | ⇧⌘R | Ctrl+Shift+R |
+| Guardar todo | ⌥⌘S | Ctrl+Alt+S |
+
+- Lo seleccionado, también de varias líneas, rellena el campo de búsqueda.
+- Buscar en archivos mira en todas las carpetas abiertas o en una sola, admite una máscara de nombres
+  (`*.php,!*.min.js`) y enseña cada coincidencia en una vista previa.
+- Reemplazar en archivos deja los archivos cambiados en pestañas, sin guardar: se revisan y se guardan con
+  Guardar todo.
+- El texto de reemplazo es literal: no admite grupos de la expresión regular.
+
 ## Navegación y lectura
 
 | Función | macOS | Cutefish |
 | --- | --- | --- |
-| Ir a línea y columna (`:línea:columna`), con vista previa | Control+G | Ctrl+G |
+| Ir a línea y columna (`línea:columna`), con vista previa | Control+G | Ctrl+G |
 | Saltar al delimitador o a la etiqueta correspondiente | Control+M | Ctrl+M |
 | Envolver la selección con una etiqueta o con Emmet | ⌥⌘J | Ctrl+Alt+J |
 | Plegar y desplegar el bloque | ⌥⌘[ y ⌥⌘] | Ctrl+Alt+[ y Ctrl+Alt+] |

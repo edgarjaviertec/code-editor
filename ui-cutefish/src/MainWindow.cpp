@@ -605,11 +605,13 @@ void MainWindow::movePaletteWindow(ui::SizeF size)
 {
     auto host = std::make_unique<PaletteHost>();
     host->height = m_popupHost->height;
+    m_palette->hideErrors();
     host->addChild(m_popupHost->takeChild(m_palette));
     m_popup->hide();
     std::shared_ptr<ui::Window> old = std::move(m_popup);
     openPaletteWindow(std::move(host), size);
     shapePalette();
+    m_palette->restoreErrors();
     post([old] {});
 }
 
@@ -617,6 +619,7 @@ void MainWindow::dropPalettePopup()
 {
     if (!m_popup)
         return;
+    m_palette->hideErrors();
     std::unique_ptr<ui::View> palette = m_popupHost->takeChild(m_palette);
     m_paletteHome.reset(static_cast<FilePalette *>(palette.release()));
     m_popupHost = nullptr;
@@ -627,6 +630,9 @@ MainWindow::~MainWindow()
 {
     // La ventana no es dueña del menú y este se destruye antes que ella.
     m_window.setMainMenu(nullptr);
+    // Sus globos son ventanas hijas: se quitan antes que las suyas.
+    m_palette->hideErrors();
+    m_findBar->hideErrors();
 }
 
 /// El menú que muestra la barra del escritorio. Sus atajos solo se anuncian:

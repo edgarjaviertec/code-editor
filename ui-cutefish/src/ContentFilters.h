@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ContentSearch.h"
+#include "FieldError.h"
 #include "ui/view.h"
 
 #include <functional>
@@ -65,6 +66,9 @@ public:
     void focus();
     /// Añade la «×», visible mientras haya texto.
     void addClear();
+    /// Borde rojo y globo con el motivo; vacío, los quita.
+    void setError(const std::string &message);
+    FieldError &error() { return m_error; }
     /// El botón de la derecha; queda del campo.
     void setAccessory(std::unique_ptr<cutefish::ui::View> view);
 
@@ -79,6 +83,7 @@ protected:
 private:
     class Input;
 
+    FieldError m_error;
     Input *m_input;
     GlyphButton *m_clear = nullptr;
     cutefish::ui::View *m_accessory = nullptr;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FieldError.h"
+
 #include "ui/view.h"
 
 #include <functional>
@@ -84,6 +86,9 @@ public:
     void focus();
     /// Sin cambiar la selección.
     void restoreFocus();
+    /// Borde rojo y globo con el motivo; vacío, los quita.
+    void setError(const std::string &message, bool below = true);
+    FieldError &error() { return m_error; }
     bool hasInputFocus() const;
     /// Vacío oculta el recuento.
     void setCount(const std::string &count);
@@ -108,6 +113,7 @@ protected:
     void pointerPress(const cutefish::ui::PointerEvent &) override;
 
 private:
+    FieldError m_error;
     class Editor;
     class Clear;
 

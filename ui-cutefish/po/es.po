@@ -112,14 +112,8 @@ msgstr "Coincidencia anterior"
 msgid "Next Match"
 msgstr "Coincidencia siguiente"
 
-msgid "Replace the match"
-msgstr "Reemplazar la coincidencia"
-
 msgid "Replace All"
 msgstr "Reemplazar todas"
-
-msgid "Replace all matches"
-msgstr "Reemplazar todas las coincidencias"
 
 msgid "The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."
 msgstr "La expresión tarda demasiado en evaluarse. Simplifícala; evita repeticiones anidadas como (a+)+."
@@ -496,3 +490,6 @@ msgstr "Los archivos se abren en pestañas con los cambios sin guardar."
 
 msgid "Could not replace in some files"
 msgstr "No se pudo reemplazar en algunos archivos"
+
+msgid "Separate masks with commas"
+msgstr "Separa las máscaras con comas"

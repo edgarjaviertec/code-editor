@@ -69,7 +69,7 @@ if(TARGET code_editor_linux)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-cutefish/src")
     add_executable(cutefish_test CutefishTest.cpp
         "${ui_dir}/FileActions.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
-        "${ui_dir}/CodeLayout.cpp" "${ui_dir}/EditorTheme.cpp" "${ui_dir}/LineGutter.cpp" "${ui_dir}/StatusBar.cpp" "${ui_dir}/FindBar.cpp" "${ui_dir}/SearchArea.cpp" "${ui_dir}/FilePalette.cpp" "${ui_dir}/ContentSearch.cpp" "${ui_dir}/ContentFilters.cpp" "${ui_dir}/ContentPreview.cpp" "${ui_dir}/SurroundField.cpp" "${ui_dir}/ProjectSidebar.cpp")
+        "${ui_dir}/CodeLayout.cpp" "${ui_dir}/EditorTheme.cpp" "${ui_dir}/LineGutter.cpp" "${ui_dir}/StatusBar.cpp" "${ui_dir}/FindBar.cpp" "${ui_dir}/FieldError.cpp" "${ui_dir}/SearchArea.cpp" "${ui_dir}/FilePalette.cpp" "${ui_dir}/ContentSearch.cpp" "${ui_dir}/ContentFilters.cpp" "${ui_dir}/ContentPreview.cpp" "${ui_dir}/SurroundField.cpp" "${ui_dir}/ProjectSidebar.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
     target_compile_definitions(cutefish_test PRIVATE
         EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}"

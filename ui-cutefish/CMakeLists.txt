@@ -10,6 +10,7 @@ add_executable(code_editor_linux
     src/ContentPreview.cpp
     src/SurroundField.cpp
     src/FindBar.cpp
+    src/FieldError.cpp
     src/SearchArea.cpp
     src/LineGutter.cpp
     src/StatusBar.cpp
