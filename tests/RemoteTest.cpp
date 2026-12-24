@@ -1,0 +1,522 @@
+#include "Backends.hpp"
+#include "editor/Profiles.hpp"
+
+#include <gtest/gtest.h>
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <sys/stat.h>
+#include <mutex>
+#include <thread>
+
+using namespace editor::remote;
+
+namespace {
+
+std::string environment(const char *name)
+{
+    const char *value = std::getenv(name);
+    return value ? value : "";
+}
+
+/// Cola que hace de hilo de la interfaz.
+struct Interface {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<std::function<void()>> pending;
+
+    Worker::Dispatch dispatch()
+    {
+        return [this](std::function<void()> task) {
+            const std::lock_guard lock(mutex);
+            pending.push_back(std::move(task));
+            wake.notify_all();
+        };
+    }
+
+    bool runNext(int milliseconds = 5000)
+    {
+        std::function<void()> task;
+        {
+            std::unique_lock lock(mutex);
+            if (!wake.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return !pending.empty(); }))
+                return false;
+            task = std::move(pending.front());
+            pending.pop_front();
+        }
+        task();
+        return true;
+    }
+};
+
+Server local(Protocol protocol, int port)
+{
+    Server server;
+    server.protocol = protocol;
+    server.host = "127.0.0.1";
+    server.port = port;
+    server.user = "prueba";
+    server.password = "clave";
+    server.timeoutSeconds = 10;
+    return server;
+}
+
+}
+
+TEST(Remote, NamesAndPaths)
+{
+    EXPECT_TRUE(validName("año nuevo.php"));
+    for (const char *name : {"", ".", "..", "a/b", "a\nb", "a\rb"})
+        EXPECT_FALSE(validName(name)) << name;
+    EXPECT_FALSE(validName(std::string("a\0b", 3)));
+    EXPECT_TRUE(validPath("/sitio/index.php"));
+    EXPECT_FALSE(validPath("sitio"));
+    EXPECT_FALSE(validPath("/a\r\nDELE /b"));
+    EXPECT_EQ(joinPath("/", "a"), "/a");
+    EXPECT_EQ(joinPath("/x", "a"), "/x/a");
+    EXPECT_EQ(parentPath("/x/a"), "/x");
+    EXPECT_EQ(parentPath("/x"), "/");
+    EXPECT_EQ(fileName("/x/a"), "a");
+}
+
+TEST(Remote, ReadsMlsd)
+{
+    const auto file = parseMlsd("type=file;size=12;modify=20261224120000;UNIX.mode=0640; dos palabras.php\r");
+    ASSERT_TRUE(file);
+    EXPECT_EQ(file->name, "dos palabras.php");
+    EXPECT_EQ(file->type, Entry::Type::File);
+    EXPECT_EQ(file->size, 12u);
+    EXPECT_EQ(file->mode, 0640u);
+    EXPECT_EQ(file->modified, 1798113600);
+    EXPECT_EQ(parseMlsd("Type=OS.unix=slink:/x; enlace")->type, Entry::Type::Link);
+    EXPECT_FALSE(parseMlsd("type=cdir; ."));
+    EXPECT_FALSE(parseMlsd("type=dir; a/b"));
+    EXPECT_FALSE(parseMlsd("sin datos"));
+}
+
+TEST(Remote, ReadsUnixList)
+{
+    const auto folder = parseList("drwxr-xr-x   2 u g     4096 Dec 24 12:00 img nuevas\r");
+    ASSERT_TRUE(folder);
+    EXPECT_EQ(folder->name, "img nuevas");
+    EXPECT_EQ(folder->type, Entry::Type::Directory);
+    EXPECT_EQ(folder->mode, 0755u);
+    const auto link = parseList("lrwxrwxrwx 1 u g 7 Jan  5  2025 actual -> v2.html");
+    ASSERT_TRUE(link);
+    EXPECT_EQ(link->name, "actual");
+    EXPECT_EQ(link->type, Entry::Type::Link);
+    EXPECT_FALSE(parseList("total 12"));
+}
+
+TEST(Remote, ReportsAServerThatDoesNotAnswer)
+{
+    for (const Protocol protocol : {Protocol::Sftp, Protocol::Ftps, Protocol::Ftp}) {
+        // Puerto 1: nada escucha ahí.
+        auto session = makeSession(local(protocol, 1));
+        CancelFlag cancel = false;
+        EXPECT_EQ(session->connect(cancel).error, Error::Network);
+        cancel = true;
+        EXPECT_EQ(session->connect(cancel).error, Error::Cancelled);
+    }
+}
+
+TEST(Remote, GivesUpOnASilentServer)
+{
+    // Acepta la conexión y no dice nada.
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    ASSERT_EQ(::bind(listener, reinterpret_cast<sockaddr *>(&address), length), 0);
+    ASSERT_EQ(::listen(listener, 16), 0);
+    ASSERT_EQ(::getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length), 0);
+
+    for (const Protocol protocol : {Protocol::Sftp, Protocol::Ftps, Protocol::Ftp}) {
+        Server server = local(protocol, ntohs(address.sin_port));
+        server.timeoutSeconds = 2;
+        CancelFlag cancel = false;
+        auto start = std::chrono::steady_clock::now();
+        EXPECT_EQ(makeSession(server)->connect(cancel).error, Error::Network);
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(6));
+
+        server.timeoutSeconds = 30;
+        std::thread user([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            cancel = true;
+        });
+        start = std::chrono::steady_clock::now();
+        EXPECT_EQ(makeSession(server)->connect(cancel).error, Error::Cancelled);
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+        user.join();
+    }
+    ::close(listener);
+}
+
+TEST(Remote, WorkerKeepsOrderAndForgetsAClosedSession)
+{
+    Interface interface;
+    std::vector<int> order;
+    auto worker = std::make_unique<Worker>(makeSession(local(Protocol::Ftp, 1)), interface.dispatch());
+    for (int i = 0; i < 3; ++i) {
+        worker->post([&order, i](Session &, const CancelFlag &) {
+            return [&order, i] { order.push_back(i); };
+        });
+    }
+    for (int i = 0; i < 3; ++i)
+        ASSERT_TRUE(interface.runNext());
+    EXPECT_EQ(order, (std::vector<int>{0, 1, 2}));
+
+    // Un resultado que espera su turno no se publica si la sesión ya se cerró.
+    worker->post([&order](Session &, const CancelFlag &) { return [&order] { order.push_back(9); }; });
+    {
+        std::unique_lock lock(interface.mutex);
+        ASSERT_TRUE(interface.wake.wait_for(lock, std::chrono::seconds(5), [&] { return !interface.pending.empty(); }));
+    }
+    worker.reset();
+    ASSERT_TRUE(interface.runNext());
+    EXPECT_EQ(order.size(), 3u);
+}
+
+TEST(Remote, WorkerCancelsTheRunningJob)
+{
+    Interface interface;
+    Worker worker(makeSession(local(Protocol::Ftp, 1)), interface.dispatch());
+    std::atomic<bool> started = false;
+    bool cancelled = false;
+    worker.post([&](Session &, const CancelFlag &cancel) {
+        started = true;
+        while (!cancel)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return [&] { cancelled = true; };
+    });
+    while (!started)
+        std::this_thread::yield();
+    worker.cancel();
+    ASSERT_TRUE(interface.runNext());
+    EXPECT_TRUE(cancelled);
+}
+
+/// Contra los servidores desechables de `remote_server.py`; sin ellos se omiten.
+class RemoteServer : public testing::TestWithParam<std::string> {
+protected:
+    void SetUp() override
+    {
+        const std::string kind = GetParam();
+        const std::string port = environment(("EDITOR_TEST_" + kind).c_str());
+        if (port.empty())
+            GTEST_SKIP() << "sin servidor de ensayo";
+        const Protocol protocol = kind == "SFTP" ? Protocol::Sftp : kind == "FTPS" ? Protocol::Ftps : Protocol::Ftp;
+        server = local(protocol, std::stoi(port));
+        if (const std::string host = environment("EDITOR_TEST_HOST"); !host.empty())
+            server.host = host;
+        if (const std::string user = environment("EDITOR_TEST_USER"); !user.empty())
+            server.user = user;
+        if (const std::string password = environment("EDITOR_TEST_PASSWORD"); !password.empty())
+            server.password = password;
+        server.certificateFile = environment("EDITOR_TEST_CERTIFICATE");
+        server.fingerprint = environment("EDITOR_TEST_FINGERPRINT");
+        if (protocol == Protocol::Sftp && server.fingerprint.empty()) {
+            auto first = makeSession(server);
+            ASSERT_EQ(first->connect(cancel).error, Error::UnknownHost);
+            server.fingerprint = first->fingerprint();
+        }
+        session = makeSession(server);
+        const Status connected = session->connect(cancel);
+        ASSERT_TRUE(connected) << connected.detail;
+        // Todo ocurre dentro de una carpeta propia, que se borra al terminar.
+        folder = joinPath(session->home(), "ce-prueba-" + std::to_string(::getpid()) + " ñ");
+        const Status made = session->makeDirectory(folder, cancel);
+        ASSERT_TRUE(made) << made.detail;
+    }
+
+    void TearDown() override
+    {
+        if (!session || folder.empty())
+            return;
+        cancel = false;
+        std::vector<Entry> entries;
+        if (session->list(folder, entries, cancel)) {
+            for (const Entry &entry : entries)
+                session->removeFile(joinPath(folder, entry.name), cancel);
+        }
+        EXPECT_TRUE(session->removeDirectory(folder, cancel));
+    }
+
+    Status upload(const std::string &path, const std::string &text)
+    {
+        std::size_t at = 0;
+        return session->write(path, [&](char *data, std::size_t size) -> std::ptrdiff_t {
+            const std::size_t count = std::min(size, text.size() - at);
+            std::memcpy(data, text.data() + at, count);
+            at += count;
+            return static_cast<std::ptrdiff_t>(count);
+        }, text.size(), cancel);
+    }
+
+    std::string download(const std::string &path)
+    {
+        std::string text;
+        const Status status = session->read(path, [&](const char *data, std::size_t size) {
+            text.append(data, size);
+            return true;
+        }, cancel);
+        EXPECT_TRUE(status) << status.detail;
+        return text;
+    }
+
+    std::string at(const char *name) const { return joinPath(folder, name); }
+
+    Server server;
+    std::unique_ptr<Session> session;
+    std::string folder;
+    CancelFlag cancel = false;
+};
+
+TEST_P(RemoteServer, TransfersListsAndRenames)
+{
+    std::string big(3 * 1024 * 1024 + 7, 'x');
+    for (std::size_t i = 0; i < big.size(); i += 997)
+        big[i] = static_cast<char>(i);
+    ASSERT_TRUE(upload(at("uno dos ñ#?.bin"), big));
+    ASSERT_TRUE(upload(at(".htaccess"), "deny\n"));
+    ASSERT_TRUE(upload(at("vacio"), ""));
+    EXPECT_EQ(download(at("uno dos ñ#?.bin")), big);
+    EXPECT_EQ(download(at("vacio")), "");
+
+    std::vector<Entry> entries;
+    ASSERT_TRUE(session->list(folder, entries, cancel));
+    EXPECT_EQ(entries.size(), 3u);
+    Entry entry;
+    ASSERT_TRUE(session->stat(at("uno dos ñ#?.bin"), entry, cancel));
+    EXPECT_EQ(entry.size, big.size());
+    EXPECT_EQ(entry.type, Entry::Type::File);
+    ASSERT_TRUE(session->stat(folder, entry, cancel));
+    EXPECT_EQ(entry.type, Entry::Type::Directory);
+
+    EXPECT_EQ(session->rename(at(".htaccess"), at("vacio"), false, cancel).error, Error::Exists);
+    const Status replaced = session->rename(at(".htaccess"), at("vacio"), true, cancel);
+    ASSERT_TRUE(replaced) << replaced.detail;
+    EXPECT_EQ(download(at("vacio")), "deny\n");
+    ASSERT_TRUE(session->rename(at("vacio"), at("otro nombre"), false, cancel));
+    ASSERT_TRUE(session->removeFile(at("otro nombre"), cancel));
+    EXPECT_EQ(session->stat(at("otro nombre"), entry, cancel).error, Error::NotFound);
+}
+
+TEST_P(RemoteServer, TellsFailuresApart)
+{
+    const Sink ignore = [](const char *, std::size_t) { return true; };
+    std::vector<Entry> entries;
+    EXPECT_EQ(session->read(at("no existe"), ignore, cancel).error, Error::NotFound);
+    EXPECT_EQ(session->list(at("no existe"), entries, cancel).error, Error::NotFound);
+    EXPECT_EQ(session->removeFile(at("no existe"), cancel).error, Error::NotFound);
+    EXPECT_EQ(upload("/a\nb", "").error, Error::InvalidName);
+
+    Server wrong = server;
+    wrong.password = "otra";
+    EXPECT_EQ(makeSession(wrong)->connect(cancel).error, Error::Login);
+    // La sesión sigue sirviendo después de los fallos.
+    EXPECT_TRUE(session->list(folder, entries, cancel));
+}
+
+TEST_P(RemoteServer, CancelsAndReconnects)
+{
+    const std::string big(8 * 1024 * 1024, 'y');
+    ASSERT_TRUE(upload(at("grande"), big));
+    std::uint64_t seen = 0;
+    const Status status = session->read(at("grande"), [&](const char *, std::size_t size) {
+        seen += size;
+        cancel = true;
+        return true;
+    }, cancel);
+    EXPECT_EQ(status.error, Error::Cancelled) << status.detail;
+    EXPECT_LT(seen, big.size());
+    cancel = false;
+    EXPECT_EQ(download(at("grande")).size(), big.size());
+}
+
+INSTANTIATE_TEST_SUITE_P(All, RemoteServer, testing::Values("SFTP", "FTPS", "FTP", "FTPLIST"),
+                         [](const auto &info) { return info.param; });
+
+TEST(RemoteSecurity, RefusesWhatItCannotTrust)
+{
+    CancelFlag cancel = false;
+    if (const std::string port = environment("EDITOR_TEST_FTPS"); !port.empty()) {
+        // Sin su certificado entre los de confianza.
+        EXPECT_EQ(makeSession(local(Protocol::Ftps, std::stoi(port)))->connect(cancel).error, Error::Certificate);
+        Server name = local(Protocol::Ftps, std::stoi(port));
+        name.certificateFile = environment("EDITOR_TEST_CERTIFICATE");
+        name.host = "localhost.localdomain";
+        const Status status = makeSession(name)->connect(cancel);
+        EXPECT_TRUE(status.error == Error::Certificate || status.error == Error::Network) << status.detail;
+    }
+    if (const std::string port = environment("EDITOR_TEST_FTP"); !port.empty()) {
+        // Pedir FTPS a un servidor sin TLS no baja a FTP.
+        EXPECT_EQ(makeSession(local(Protocol::Ftps, std::stoi(port)))->connect(cancel).error, Error::Encryption);
+    }
+    if (const std::string port = environment("EDITOR_TEST_SFTP"); !port.empty()) {
+        Server changed = local(Protocol::Sftp, std::stoi(port));
+        changed.fingerprint = "SHA256:otra";
+        EXPECT_EQ(makeSession(changed)->connect(cancel).error, Error::ChangedHost);
+    }
+    if (environment("EDITOR_TEST_FTP").empty())
+        GTEST_SKIP() << "sin servidores de ensayo";
+}
+
+namespace {
+
+struct TemporaryFolder {
+    std::filesystem::path path = std::filesystem::temp_directory_path()
+        / ("ce-perfiles-" + std::to_string(::getpid()));
+    TemporaryFolder() { std::filesystem::remove_all(path); }
+    ~TemporaryFolder() { std::filesystem::remove_all(path); }
+};
+
+std::string contents(const std::filesystem::path &file)
+{
+    std::ifstream in(file);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+Profile sample(const char *name, const char *user)
+{
+    Profile profile;
+    profile.name = name;
+    profile.host = "ejemplo.test";
+    profile.user = user;
+    return profile;
+}
+
+}
+
+TEST(Profiles, KeepsThemAcrossRestarts)
+{
+    TemporaryFolder folder;
+    const auto file = folder.path / "a" / "servers.ini";
+    ProfileStore store(file);
+    ASSERT_TRUE(store.load());
+    Profile first = sample("Uno = [x]", "ana");
+    first.port = 65002;
+    first.path = "public_html/año";
+    first.rememberPassword = true;
+    const std::string one = store.save(first);
+    const std::string two = store.save(sample("Dos", "beto"));
+    ASSERT_FALSE(one.empty());
+    EXPECT_NE(one, two);
+
+    ProfileStore again(file);
+    ASSERT_TRUE(again.load());
+    ASSERT_EQ(again.profiles().size(), 2u);
+    const Profile *read = again.find(one);
+    ASSERT_TRUE(read);
+    EXPECT_EQ(read->name, "Uno = [x]");
+    EXPECT_EQ(read->port, 65002);
+    EXPECT_EQ(read->path, "public_html/año");
+    EXPECT_TRUE(read->rememberPassword);
+    Profile edited = *read;
+    edited.name = "Otro";
+    EXPECT_EQ(again.save(edited), one);
+    EXPECT_TRUE(again.remove(two));
+    ASSERT_TRUE(again.load());
+    ASSERT_EQ(again.profiles().size(), 1u);
+    EXPECT_EQ(again.profiles()[0].name, "Otro");
+    struct stat status{};
+    ASSERT_EQ(::stat(file.c_str(), &status), 0);
+    EXPECT_EQ(status.st_mode & 0777, 0600);
+}
+
+TEST(Profiles, RefusesWhatWouldChangeTheDestination)
+{
+    Profile profile = sample("x", "u");
+    EXPECT_EQ(problemWith(profile), ProfileProblem::None);
+    for (const char *host : {"", "ftp://x", "a@b", "x/y", "dos palabras"}) {
+        profile.host = host;
+        EXPECT_EQ(problemWith(profile), ProfileProblem::Host) << host;
+    }
+    profile.host = "x";
+    profile.name = "a\nhost=otro";
+    EXPECT_EQ(problemWith(profile), ProfileProblem::Text);
+}
+
+TEST(Profiles, IdentifiesThisMachine)
+{
+#ifdef __APPLE__
+    EXPECT_EQ(machineId().size(), 32u);
+#endif
+    EXPECT_EQ(machineId(), machineId());
+}
+
+TEST(Profiles, EncryptsRememberedPasswords)
+{
+    TemporaryFolder folder;
+    const auto file = folder.path / "passwords";
+    FileSecretStore store(file, "equipo-uno");
+    ASSERT_TRUE(store.set("a", "secreta ñ"));
+    ASSERT_TRUE(store.set("b", ""));
+    EXPECT_EQ(store.get("a"), "secreta ñ");
+    EXPECT_EQ(store.get("b"), "");
+    EXPECT_EQ(contents(file).find("secreta"), std::string::npos);
+    struct stat status{};
+    ASSERT_EQ(::stat(file.c_str(), &status), 0);
+    EXPECT_EQ(status.st_mode & 0777, 0600);
+
+    // Copiado a otro equipo, o pegado en otro perfil, no se descifra.
+    EXPECT_FALSE(FileSecretStore(file, "equipo-dos").get("a"));
+    std::string moved = contents(file);
+    moved = "c" + moved.substr(1, moved.find('\n'));
+    std::ofstream(file, std::ios::app) << moved;
+    EXPECT_FALSE(store.get("c"));
+    EXPECT_FALSE(FileSecretStore(file, "").set("a", "x"));
+    EXPECT_TRUE(store.erase("a"));
+    EXPECT_FALSE(store.get("a"));
+}
+
+TEST(Profiles, ForgetsPasswordsNotToBeRemembered)
+{
+    TemporaryFolder folder;
+    FileSecretStore store(folder.path / "passwords", "equipo");
+    Profile profile = sample("x", "u");
+    profile.id = "1";
+    {
+        Passwords passwords(store);
+        EXPECT_TRUE(passwords.set(profile, "temporal"));
+        EXPECT_EQ(passwords.get(profile), "temporal");
+    }
+    EXPECT_FALSE(Passwords(store).get(profile));
+    profile.rememberPassword = true;
+    EXPECT_TRUE(Passwords(store).set(profile, "fija"));
+    EXPECT_EQ(Passwords(store).get(profile), "fija");
+    // Al desmarcar «Recordar», la guardada desaparece.
+    profile.rememberPassword = false;
+    Passwords(store).set(profile, "fija");
+    EXPECT_FALSE(store.get("1"));
+}
+
+TEST_P(RemoteServer, TestsAProfile)
+{
+    Profile profile = sample("x", server.user.c_str());
+    profile.protocol = server.protocol;
+    profile.host = server.host;
+    profile.port = server.port;
+    profile.fingerprint = server.fingerprint;
+    // La prueba de perfiles usa los certificados del sistema: el del servidor de ensayo no está.
+    if (server.protocol == Protocol::Ftps)
+        GTEST_SKIP();
+    TestResult result = testConnection(profile, server.password, cancel);
+    EXPECT_TRUE(result.status && result.connected) << result.status.detail;
+    profile.path = at("no existe");
+    result = testConnection(profile, server.password, cancel);
+    EXPECT_TRUE(result.connected);
+    EXPECT_EQ(result.status.error, Error::NotFound);
+    result = testConnection(profile, "otra", cancel);
+    EXPECT_FALSE(result.connected);
+    EXPECT_EQ(result.status.error, Error::Login);
+}

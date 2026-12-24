@@ -96,6 +96,29 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Transporte SFTP, FTPS y FTP
+
+El módulo de `net/` todavía no está conectado a las aplicaciones; se compila aparte con
+`-DEDITOR_BUILD_REMOTE=ON`. Requiere libcurl, libssh2 1.11 y OpenSSL (en Devuan: `libcurl4-openssl-dev`,
+`libssh2-1-dev` y `libssl-dev`). En Mac se usa la libcurl del sistema, que no trae SFTP, y se enlazan
+estáticas libssh2 y OpenSSL desde un prefijo propio indicado en `CMAKE_PREFIX_PATH`. libssh2 1.11.1
+tiene fallos de seguridad corregidos después de publicarse: usa una copia con esos parches, como la de
+Debian.
+
+```sh
+cmake -S . -B build/net -G Ninja -DEDITOR_UI=none -DEDITOR_BUILD_REMOTE=ON -DBUILD_TESTING=ON
+cmake --build build/net --parallel
+ctest --test-dir build/net --output-on-failure --no-tests=error
+```
+
+Las pruebas contra un servidor se omiten sin él. `tests/remote_server.py` levanta unos desechables en
+`127.0.0.1` y ejecuta las pruebas (requiere los paquetes de Python `pyftpdlib`, `pyopenssl`,
+`cryptography` y `asyncssh`):
+
+```sh
+python3 tests/remote_server.py -- build/net/tests/remote_test
+```
+
 ## Aceptación y rendimiento
 
 `tests/AcceptanceTest.cpp` ejecuta el mismo guion por la API C y por la C++ y compara el estado tras

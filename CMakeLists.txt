@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(EDITOR_UI "auto" CACHE STRING "Interfaz: auto, none, appkit o cutefish")
 option(EDITOR_BUILD_BRIDGE "Compilar la API C aunque la interfaz no la use" OFF)
+option(EDITOR_BUILD_REMOTE "Compilar el transporte SFTP, FTPS y FTP" OFF)
 set(ui "${EDITOR_UI}")
 if(ui STREQUAL "auto")
     if(APPLE)
@@ -38,6 +39,9 @@ add_custom_target(editor_version ALL
 )
 
 add_subdirectory(core)
+if(EDITOR_BUILD_REMOTE)
+    add_subdirectory(net)
+endif()
 if(EDITOR_BUILD_BRIDGE OR ui STREQUAL "appkit")
     enable_language(C)
     add_subdirectory(bridge)
