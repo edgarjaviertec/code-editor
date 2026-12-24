@@ -39,7 +39,8 @@ struct ContentMatch {
 /// destruirla la cancela y descarta lo que falte.
 class ContentSearch {
 public:
-    using Batch = std::function<void(std::vector<ContentMatch>, const editor::ContentTotals &, bool done)>;
+    /// «paused»: las filas están llenas y queda por recorrer.
+    using Batch = std::function<void(std::vector<ContentMatch>, const editor::ContentTotals &, bool done, bool paused)>;
 
     ContentSearch(editor::FileSearch::Request request, Batch onBatch);
     ~ContentSearch();
@@ -48,6 +49,11 @@ public:
 
     bool valid() const { return m_search->valid(); }
     void start() { step(false); }
+    bool isPaused() const { return m_paused; }
+    /// Sigue hasta el final desde donde se paró.
+    void resume();
+    /// Deja de encadenar tramos; «resume» continúa.
+    void pause() { m_stop = true; }
     /// Los archivos con coincidencias hasta ahora, también los que ya no tienen sitio para filas.
     const std::vector<std::filesystem::path> &files() const { return m_files; }
 
@@ -57,6 +63,7 @@ private:
         std::vector<std::filesystem::path> files;
         editor::ContentTotals totals;
         bool done = false;
+        bool paused = false;
     };
 
     void step(bool delivered);
@@ -67,9 +74,13 @@ private:
     Batch m_onBatch;
     std::vector<std::filesystem::path> m_files;
     cutefish::base::Job m_job;
+    /// Hay un tramo en vuelo: mientras, el motor no se toca desde este hilo.
+    bool m_running = false;
+    bool m_paused = false;
+    bool m_stop = false;
     /// La entrega puede destruir esta búsqueda para empezar otra.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
-/// El recuento, con el aviso de filas no mostradas y de resultado parcial.
-std::string contentSummary(const editor::ContentTotals &totals);
+/// El recuento, con «+» si queda por recorrer y el aviso de resultado parcial.
+std::string contentSummary(const editor::ContentTotals &totals, bool more = false);

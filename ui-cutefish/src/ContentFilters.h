@@ -2,6 +2,7 @@
 
 #include "ContentSearch.h"
 #include "FieldError.h"
+#include "ui/event.h"
 #include "ui/view.h"
 
 #include <functional>
@@ -30,7 +31,11 @@ public:
 
     void setText(const std::string &text);
     /// Sin pastilla y con el color de acento, como un enlace.
-    void setLink() { m_link = true; }
+    void setLink()
+    {
+        m_link = true;
+        setCursorShape(cutefish::ui::CursorShape::Pointer);
+    }
     void setChecked(bool checked);
     bool isChecked() const { return m_checked; }
     bool acceptsPointer() const override { return true; }

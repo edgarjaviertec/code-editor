@@ -96,6 +96,18 @@ protected:
         return TextField::keyPress(event);
     }
 
+    // El borde de foco lo pinta el campo, que es quien tiene el marco.
+    void focusIn(ui::FocusReason reason) override
+    {
+        TextField::focusIn(reason);
+        m_owner.requestPaint();
+    }
+    void focusOut() override
+    {
+        TextField::focusOut();
+        m_owner.requestPaint();
+    }
+
 private:
     FilterField &m_owner;
 };
@@ -178,10 +190,7 @@ void FilterField::layout()
 
 void FilterField::paint(ui::Painter &painter)
 {
-    const ui::Theme &theme = ui::Theme::current();
-    const ui::Color fill = theme.text.withAlpha(isEnabled() ? 0.06 : 0.03);
-    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular}, fill, 1,
-                            m_error.message().empty() ? fill : ui::Color{0xe0, 0x52, 0x52, 0xff});
+    drawFieldBox(painter, localRect(), m_input->hasFocus(), !m_error.message().empty(), isEnabled());
 }
 
 void FilterField::enabledChanged()
@@ -189,28 +198,32 @@ void FilterField::enabledChanged()
     requestPaint();
 }
 
-/// La flecha de la máscara: un cuadro de acento con un galón blanco; gris si está apagada.
+/// La flecha de la máscara: un galón plano separado del texto por una línea.
 class ContentControls::DropButton final : public ui::View {
 public:
     DropButton() { m_icon = addChild<ui::Icon>("editor-chevron", 12); }
 
     std::function<void()> onClicked;
     bool acceptsPointer() const override { return true; }
-    ui::SizeF sizeHint() const override { return {20, 20}; }
+    ui::SizeF sizeHint() const override { return {22, 22}; }
 
 protected:
     void layout() override
     {
-        m_icon->setColor(ui::Color{0xff, 0xff, 0xff, 0xff});
-        m_icon->setGeometry({std::round((geometry().width - 12) / 2), std::round((geometry().height - 12) / 2), 12, 12});
+        const ui::Theme &theme = ui::Theme::current();
+        m_icon->setColor(isEnabled() ? theme.disabledText : theme.text.withAlpha(0.25));
+        m_icon->setGeometry({std::round((geometry().width - 12) / 2) + 1, std::round((geometry().height - 12) / 2),
+                             12, 12});
     }
     void paint(ui::Painter &painter) override
     {
-        const ui::Theme &theme = ui::Theme::current();
-        painter.drawRoundedRect(localRect(), {4, 0, ui::Corners::Circular},
-                                isEnabled() ? theme.highlight : theme.text.withAlpha(0.2));
+        painter.fillRect({0, 0, 1, geometry().height}, ui::Theme::current().text.withAlpha(0.16));
     }
-    void enabledChanged() override { requestPaint(); }
+    void enabledChanged() override
+    {
+        layout();
+        requestPaint();
+    }
     void pointerPress(const ui::PointerEvent &) override {}
     void pointerRelease(const ui::PointerEvent &event) override
     {
@@ -374,6 +387,8 @@ void ContentControls::apply(const ContentOptions &options)
 void ContentControls::setVisible(bool visible)
 {
     for (ui::View *view : std::initializer_list<ui::View *>{projectButton, directoryButton, maskCheck, maskField,
-             directoryField, clearButton})
+             directoryField})
         view->setVisible(visible);
+    // El enlace solo lo muestra la búsqueda sin resultados, que es quien lo coloca.
+    clearButton->setVisible(false);
 }

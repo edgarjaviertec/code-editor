@@ -21,6 +21,8 @@ class ProjectSidebar;
 class StatusBar;
 
 namespace cutefish::ui {
+class DialogButton;
+class Label;
 class Menu;
 }
 
@@ -83,6 +85,8 @@ public:
     /// llama después de cerrarlo, así que puede abrir otro.
     void ask(const std::string &title, const std::string &text, std::vector<std::string> buttons,
              std::function<void(int)> answer);
+    /// Cambia el texto del aviso abierto y permite o no confirmar.
+    void updateDialog(const std::string &text, bool ready);
     void report(const std::string &title, const std::string &text);
     /// Vacío si se cancela.
     void chooseSavePath(const std::string &suggested, std::function<void(const std::string &)> answer);
@@ -145,4 +149,6 @@ private:
     std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
     std::function<void(int)> m_answer;
+    ui::Label *m_dialogText = nullptr;
+    ui::DialogButton *m_dialogAccept = nullptr;
 };

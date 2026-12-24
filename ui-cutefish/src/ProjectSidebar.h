@@ -24,6 +24,8 @@ struct OpenDocument {
     bool modified = false;
     /// El de la pestaña que se está viendo.
     bool active = false;
+    /// Vacío si aún no se ha guardado.
+    std::string path;
     bool operator==(const OpenDocument &) const = default;
 };
 
@@ -34,6 +36,10 @@ public:
     ~ProjectSidebar() override;
 
     void activate(editor::NodeId id);
+    /// Lo que hace un clic en la fila: un archivo se abre; una carpeta solo se selecciona.
+    void choose(editor::NodeId id);
+    /// Si el árbol marca ese nodo: la carpeta pulsada o, sin ella, el archivo activo.
+    bool isMarked(editor::NodeId id) const;
     void refreshRows();
     void addRoot(const std::string &path);
     void refreshFolder(editor::NodeId id);
@@ -71,6 +77,8 @@ private:
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
 
     editor::Workspace &m_workspace;
+    /// La carpeta pulsada; 0 si el árbol marca el archivo activo.
+    editor::NodeId m_markedFolder = 0;
     std::vector<OpenDocument> m_documents;
     std::vector<Entry> m_entries;
     cutefish::ui::ListView *m_list;

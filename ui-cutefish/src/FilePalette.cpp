@@ -117,15 +117,23 @@ public:
     }
 
 protected:
-    // Solo la píldora de relleno: sin borde ni anillo de foco (decisión del usuario, como en macOS).
-    // SearchField::paint los dibujaría siempre, así que se salta y se llama al de TextField.
+    // SearchField::paint dibuja su propio marco, así que se salta y se llama al de TextField.
     void paint(ui::Painter &painter) override
     {
-        const ui::RectF bounds = localRect();
-        painter.drawRoundedRect(bounds, {bounds.height / 2, 0, ui::Corners::Circular},
-                                ui::Theme::current().text.withAlpha(0.06), 1,
-                                m_error.message().empty() ? ui::Color{0, 0, 0, 0} : ui::Color{0xe0, 0x52, 0x52, 0xff});
+        drawFieldBox(painter, localRect(), hasFocus(), !m_error.message().empty());
         ui::TextField::paint(painter);
+    }
+
+    void focusIn(ui::FocusReason reason) override
+    {
+        SearchField::focusIn(reason);
+        requestPaint();
+    }
+
+    void focusOut() override
+    {
+        SearchField::focusOut();
+        requestPaint();
     }
 
     void layout() override
@@ -341,9 +349,8 @@ FilePalette::FilePalette(editor::Workspace &workspace)
             updateQuery(m_field->text());
     };
 
-    // Varias líneas, como lo que se puede seleccionar en el texto. Sin borde de foco, como el otro campo.
-    m_contentField = addChild<SearchArea>("search", tr("Find in Files"));
-    m_contentField->setFocusBorder(false);
+    // Varias líneas, como lo que se puede seleccionar en el texto.
+    m_contentField = addChild<SearchArea>("search", tr("Search"));
     m_contentField->setEditorName("editor:paletteContent");
     m_contentField->setVisible(false);
     m_contentField->onTextChanged = [this] {
@@ -359,7 +366,6 @@ FilePalette::FilePalette(editor::Workspace &workspace)
         return !(event.modifiers & ui::AltModifier) && handleKey(event);
     };
     m_replaceField = addChild<SearchArea>("editor-pencil", tr("Replace"));
-    m_replaceField->setFocusBorder(false);
     m_replaceField->setEditorName("editor:paletteReplace");
     m_replaceField->setVisible(false);
     m_replaceField->onKey = [this](const ui::KeyEvent &event) {
@@ -416,6 +422,16 @@ FilePalette::FilePalette(editor::Workspace &workspace)
         (*label)->setVisible(false);
     }
     m_emptyTitle->setName("editor:paletteEmpty");
+    m_folderLink = addChild<Pill>(tr("Open Folder…"));
+    m_folderLink->setName("editor:paletteLink");
+    m_folderLink->setLink();
+    m_folderLink->setVisible(false);
+    m_folderLink->onClicked = [this] { followEmptyLink(); };
+    m_headerTitle = addChild<ui::Label>("");
+    m_headerTitle->setName("editor:paletteTitle");
+    m_headerTitle->setWeight(700);
+    m_headerTitle->setVisible(false);
+    m_spinner = addChild<Spinner>();
     m_controls->onChange = [this] { optionsChanged(); };
     m_controls->onKey = [this](const ui::KeyEvent &event) { return handleKey(event); };
     m_controls->onDefaultDirectory = [this] { return proposedDirectory(); };
@@ -479,8 +495,9 @@ double FilePalette::preferredHeight(double available) const
     if (m_contentMode) {
         const std::size_t shown = std::min(rowCount(), kContentRows);
         // Al reemplazar el pie está siempre: lleva los botones.
-        const bool footer = m_replaceMode || !m_status.empty();
-        const double foot = m_replaceMode ? kReplaceFooter : kFooter;
+        // El pie solo lleva los botones de reemplazar; el recuento va en la cabecera.
+        const bool footer = m_replaceMode;
+        const double foot = kReplaceFooter;
         double total = fixedContentHeight();
         if (m_empty) {
             total += kEmptyZone + (m_replaceMode ? foot : 0);
@@ -489,8 +506,7 @@ double FilePalette::preferredHeight(double available) const
             total += footer ? foot : 0;
         } else {
             total += static_cast<double>(shown) * contentRowHeight();
-            if (!m_offersFolder)
-                total += (footer ? kGap : kTightGap) + ContentPreview::kHeader + kPreviewLines * contentRowHeight();
+            total += (footer ? kGap : kTightGap) + ContentPreview::kHeader + kPreviewLines * contentRowHeight();
             total += footer ? foot : kTightGap;
         }
         return std::round(total * scale) / scale;
@@ -660,7 +676,7 @@ double FilePalette::fullHeight(double available) const
     if (m_lineOnly || m_lineMode)
         return preferredHeight(available);
     const double scale = window() ? window()->textLayoutMode().scale : 1.0;
-    const double total = edge() + SearchArea::kHeight + kGap + kScopeRow + kGap + kDirectoryRow + kGap
+    const double total = headerHeight() + kGap + SearchArea::kHeight + kGap + kScopeRow + kGap
         + (kContentRows + kPreviewLines) * contentRowHeight() + kGap + ContentPreview::kHeader + kFooter
         + (m_replaceMode ? SearchArea::kHeight + kGap + kReplaceFooter - kFooter : 0);
     return std::round(total * scale) / scale;
@@ -901,8 +917,10 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     }
     m_controls->show(m_options);
     m_controls->setVisible(true);
-    m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
+    m_offersFolder = false;
     m_contentMode = true;
+    m_headerTitle->setText(replace ? tr("Replace in Files") : tr("Find in Files"));
+    m_headerTitle->setVisible(true);
     m_field->setVisible(false);
     m_contentField->setVisible(true);
     m_replaceMode = replace;
@@ -925,9 +943,8 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     cancelTimer();
     m_restore = text == m_lastQuery && !m_lastPath.empty();
     m_notice = std::move(notice);
-    m_status = m_offersFolder ? std::string(tr("No folders open")) : std::string();
+    m_status.clear();
     m_statusLabel->setText(m_status);
-    m_statusLabel->setVisible(true);
     m_list->setRowCount(rowCount());
     select(0);
     focusField();
@@ -972,19 +989,22 @@ void FilePalette::loadExtensions()
         [this](std::vector<std::string> found) { m_controls->maskItems = std::move(found); });
 }
 
-void FilePalette::showEmpty(const std::string &title)
+void FilePalette::showEmpty(const std::string &title, EmptyLink link, bool nothingFound)
 {
     m_empty = !title.empty();
+    m_emptyLink = link;
     const ContentOptions &options = m_controls->options();
     std::vector<std::string> used;
-    if (options.caseSensitive)
-        used.push_back(tr("Match case"));
-    if (options.wholeWords)
-        used.push_back(tr("Words"));
-    if (options.regex)
-        used.push_back(tr("Regex"));
-    if (options.maskEnabled && !options.mask.empty())
-        used.push_back(tr("File mask"));
+    if (nothingFound) {
+        if (options.caseSensitive)
+            used.push_back(tr("Match case"));
+        if (options.wholeWords)
+            used.push_back(tr("Words"));
+        if (options.regex)
+            used.push_back(tr("Regex"));
+        if (options.maskEnabled && !options.mask.empty())
+            used.push_back(tr("File mask"));
+    }
     std::string names;
     for (std::size_t i = 0; i < used.size(); ++i)
         names += (i == 0 ? "" : i + 1 == used.size() ? " & " : ", ") + used[i];
@@ -999,6 +1019,25 @@ void FilePalette::showEmpty(const std::string &title)
     for (ui::View *view : std::initializer_list<ui::View *>{m_emptyTitle, m_emptyHeading, m_emptyDetail})
         view->setVisible(m_empty);
     m_controls->clearButton->setVisible(m_empty && !used.empty());
+    m_folderLink->setText(link == EmptyLink::ChooseFolder ? tr("Choose Folder…") : tr("Open Folder…"));
+    m_folderLink->setVisible(m_empty && link != EmptyLink::None);
+}
+
+void FilePalette::followEmptyLink()
+{
+    if (m_emptyLink == EmptyLink::OpenFolder) {
+        close();
+        if (onAddFolder)
+            onAddFolder();
+    } else if (m_emptyLink == EmptyLink::ChooseFolder && m_controls->onChooseDirectory) {
+        m_controls->onChooseDirectory();
+    }
+}
+
+void FilePalette::setSearching(bool searching)
+{
+    m_spinner->setActive(searching);
+    requestLayout();
 }
 
 void FilePalette::leaveContentMode()
@@ -1011,8 +1050,13 @@ void FilePalette::leaveContentMode()
         m_lastPath = m_matches[m_selected].path;
         m_lastLine = m_matches[m_selected].row.line;
     }
+    endCounting();
     m_content.reset();
     cancelTimer();
+    setSearching(false);
+    m_headerTitle->setVisible(false);
+    m_statusLabel->setFontSize(0);
+    m_statusLabel->setToolTip({});
     m_options = m_controls->options();
     m_controls->setVisible(false);
     showEmpty("");
@@ -1047,7 +1091,9 @@ void FilePalette::scheduleContentSearch(const std::string &query)
     m_stale = true;
     m_searched = false;
     updateReplaceButtons();
+    endCounting();
     m_content.reset();
+    setSearching(false);
     // Sin texto no hay nada que esperar.
     if (query.empty()) {
         startContentSearch();
@@ -1061,10 +1107,13 @@ void FilePalette::scheduleContentSearch(const std::string &query)
 
 void FilePalette::startContentSearch()
 {
+    endCounting();
     m_content.reset();
     m_searched = false;
+    m_found = 0;
+    setSearching(false);
     updateReplaceButtons();
-    if (m_offersFolder)
+    if (!m_contentMode)
         return;
     const std::string text = m_contentField->text();
     const ContentOptions options = m_controls->options();
@@ -1098,11 +1147,16 @@ void FilePalette::startContentSearch()
     }
     // Sin carpeta escrita no hay dónde buscar, pero tampoco un error que señalar.
     const bool noDirectory = options.inDirectory && options.directory.empty();
-    if (text.empty() || noDirectory) {
+    const bool noRoots = !options.inDirectory && m_workspace.roots().empty();
+    const EmptyLink link = noRoots ? EmptyLink::OpenFolder
+        : noDirectory ? EmptyLink::ChooseFolder : EmptyLink::None;
+    if (text.empty() || link != EmptyLink::None) {
         m_contentField->setError("");
         m_status.clear();
         m_statusLabel->setText(m_status);
-        showEmpty("");
+        showEmpty(text.empty() ? std::string(tr("Type search query to find in files"))
+                      : noRoots ? std::string(tr("No folders open")) : std::string(tr("No folder selected")),
+                  link);
         showMatches({}, 0);
         return;
     }
@@ -1116,35 +1170,62 @@ void FilePalette::startContentSearch()
         request.mask = options.mask;
     if (onUnsavedTexts)
         request.unsaved = onUnsavedTexts();
+    request.pauseAtMaxRows = true;
     // Las filas anteriores se quedan hasta tener algo que poner: sin parpadeo al escribir.
     auto fresh = std::make_shared<bool>(true);
     m_content = std::make_unique<ContentSearch>(std::move(request), [this, fresh](std::vector<ContentMatch> found,
                                                                                   const editor::ContentTotals &totals,
-                                                                                  bool done) {
+                                                                                  bool done, bool paused) {
         // Las carpetas cambiaron a media búsqueda: se repite.
         if (m_workspace.revision() != m_contentRevision) {
             startContentSearch();
             return;
         }
-        std::string counted = done || totals.matches > 0 ? contentSummary(totals) : std::string(tr("Searching…"));
-        m_status = m_notice.empty() ? counted : m_notice + " · " + counted;
-        m_statusLabel->setText(m_status);
-        if (done) {
+        const bool settled = done || paused;
+        if (settled) {
+            setSearching(false);
             m_searched = true;
             m_found = totals.matches;
         }
+        const std::string counted = done || totals.matches > 0 ? contentSummary(totals, paused) : std::string();
+        // Sin nada que contar todavía, se queda el recuento de las filas que siguen a la vista.
+        if (!counted.empty() || done || m_matches.empty()) {
+            m_status = m_notice.empty() ? counted : counted.empty() ? m_notice : m_notice + " · " + counted;
+            m_statusLabel->setText(m_status);
+        }
+        const bool none = done && totals.matches == 0;
         if (*fresh) {
-            if (!done && found.empty())
-                return;
-            *fresh = false;
-            showEmpty(done && totals.matches == 0 ? std::string(tr("Nothing found.")) : std::string());
-            showMatches(std::move(found), 0);
+            // Las filas anteriores se quedan hasta tener algo que poner.
+            if (settled || !found.empty()) {
+                *fresh = false;
+                showEmpty(none ? std::string(tr("Nothing found.")) : std::string(), EmptyLink::None, none);
+                showMatches(std::move(found), 0);
+            }
+        } else if (none) {
+            showEmpty(tr("Nothing found."), EmptyLink::None, true);
+            showMatches({}, 0);
         } else if (!found.empty()) {
             const std::size_t from = m_matches.size();
             showMatches(std::move(found), from);
         }
         updateReplaceButtons();
         relayout();
+        if (m_counting && onCountUpdate) {
+            const std::string unsaved = tr("The files open in tabs with unsaved changes.");
+            if (done) {
+                const std::size_t files = m_content->files().size();
+                onCountUpdate(i18n::format(tr("Replace {matches} in {files}?"),
+                                  {{"matches", i18n::trn("1 match", "{n} matches", m_found)},
+                                   {"files", i18n::trn("1 file", "{n} files", files)}})
+                                  + "\n" + i18n::format(tr("All matches, not only the {n} listed."),
+                                                        {{"n", std::to_string(m_matches.size())}})
+                                  + "\n" + unsaved, true);
+            } else {
+                onCountUpdate(std::string(tr("Counting matches")) + "\n"
+                                  + i18n::format(tr("{found} so far…"), {{"found", contentSummary(totals)}})
+                                  + "\n" + unsaved, false);
+            }
+        }
     });
     if (!m_content->valid()) {
         m_content.reset();
@@ -1156,8 +1237,14 @@ void FilePalette::startContentSearch()
         return;
     }
     m_contentField->setError("");
-    m_status = tr("Searching…");
-    m_statusLabel->setText(m_status);
+    // Las filas anteriores y su recuento se quedan; sin ellas se dice que está buscando.
+    if (m_matches.empty()) {
+        m_status.clear();
+        m_statusLabel->setText(m_status);
+        showEmpty(tr("Searching…"));
+        showMatches({}, 0);
+    }
+    setSearching(true);
     m_content->start();
 }
 
@@ -1258,7 +1345,17 @@ void FilePalette::replaceSelected()
 
 void FilePalette::replaceAll()
 {
-    if (!m_replaceAllButton->isEnabled() || !m_content || !onConfirmReplace)
+    if (!m_replaceAllButton->isEnabled() || !m_content)
+        return;
+    if (m_content->isPaused()) {
+        // Las carpetas cambiaron durante la pausa: lo contado ya no vale.
+        if (m_workspace.revision() != m_contentRevision)
+            startContentSearch();
+        else
+            countAndReplace();
+        return;
+    }
+    if (!onConfirmReplace)
         return;
     const std::size_t files = m_content->files().size();
     const std::string question = i18n::format(tr("Replace {matches} in {files}?"),
@@ -1267,6 +1364,46 @@ void FilePalette::replaceAll()
         if (m_replaceAllButton->isEnabled())
             replace({});
     });
+}
+
+// La búsqueda paró con las filas llenas: se sigue hasta el final, a la vista, antes de poder confirmar.
+void FilePalette::countAndReplace()
+{
+    if (!onCountStart || m_counting)
+        return;
+    m_counting = true;
+    const int token = ++m_countToken;
+    onCountStart(
+        [this, token] {
+            if (token != m_countToken)
+                return;
+            m_counting = false;
+            if (m_replaceAllButton->isEnabled())
+                replace({});
+        },
+        [this, token] {
+            if (token != m_countToken)
+                return;
+            // Cancelar solo detiene la cuenta.
+            m_counting = false;
+            if (m_content)
+                m_content->pause();
+            setSearching(false);
+        });
+    // Con otra pregunta ya abierta se da por cancelada en el acto.
+    if (!m_counting)
+        return;
+    setSearching(true);
+    m_content->resume();
+}
+
+void FilePalette::endCounting()
+{
+    if (!std::exchange(m_counting, false))
+        return;
+    ++m_countToken;
+    if (onCountEnd)
+        onCountEnd();
 }
 
 void FilePalette::replace(std::optional<ContentMatch> only)
@@ -1301,10 +1438,8 @@ void FilePalette::replace(std::optional<ContentMatch> only)
 
 void FilePalette::acceptContent()
 {
-    if (m_offersFolder) {
-        close();
-        if (onAddFolder)
-            onAddFolder();
+    if (m_emptyLink == EmptyLink::OpenFolder) {
+        followEmptyLink();
         return;
     }
     if (m_stale || m_selected < 0 || m_selected >= static_cast<int>(m_matches.size()))
@@ -1335,7 +1470,6 @@ void FilePalette::optionsChanged()
     if (!m_contentMode)
         return;
     m_options = m_controls->options();
-    m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
     m_list->setRowCount(rowCount());
     m_list->reload();
     scheduleContentSearch(m_contentField->text());
@@ -1371,9 +1505,45 @@ std::optional<editor::DocumentId> FilePalette::focusedPreview() const
 
 double FilePalette::fixedContentHeight() const
 {
-    return edge() + m_contentField->preferredHeight() + kGap + kScopeRow + kGap
-        + (m_replaceMode ? m_replaceField->preferredHeight() + kGap : 0)
-        + (m_controls->options().inDirectory ? kDirectoryRow + kGap : 0);
+    return headerHeight() + kGap + m_contentField->preferredHeight() + kGap + kScopeRow + kGap
+        + (m_replaceMode ? m_replaceField->preferredHeight() + kGap : 0);
+}
+
+// El margen de arriba, a la vista, y la máscara.
+double FilePalette::headerHeight() const
+{
+    return edge() + kScopeRow;
+}
+
+void FilePalette::layoutHeader()
+{
+    const double width = geometry().width;
+    const double middle = edge() + kScopeRow / 2;
+    ContentControls &c = *m_controls;
+    constexpr double kMaskWidth = 160;
+    c.maskField->setGeometry({width - edge() - kMaskWidth, edge(), kMaskWidth, kScopeRow});
+    const ui::SizeF check = c.maskCheck->sizeHint();
+    c.maskCheck->setGeometry({width - edge() - kMaskWidth - 8 - check.width, middle - check.height / 2,
+                              check.width, check.height});
+    const ui::SizeF title = m_headerTitle->sizeHint();
+    const double x = edge() + kTextPadding;
+    m_headerTitle->setGeometry({x, std::round(middle - title.height / 2), title.width, title.height});
+    double left = x + title.width + 10;
+    // Sin resultados o con un error no hay nada que contar.
+    const bool counted = !m_empty && !m_status.empty();
+    m_statusLabel->setVisible(counted);
+    if (counted) {
+        // La letra pequeña del Mac: con la normal el recuento no cabe junto a la máscara.
+        m_statusLabel->setFontSize(11);
+        const double text = m_statusLabel->sizeHint().height;
+        const double room = c.maskCheck->geometry().x - 8 - left - (m_spinner->isActive() ? Spinner::kSize + 6 : 0);
+        const double wide = std::clamp(m_statusLabel->sizeHint().width, 0.0, std::max(0.0, room));
+        m_statusLabel->setGeometry({left, std::round(middle - text / 2), wide, text});
+        m_statusLabel->setColor(ui::Theme::current().disabledText);
+        m_statusLabel->setToolTip(m_statusLabel->sizeHint().width > wide ? m_status : std::string());
+        left += wide + 6;
+    }
+    m_spinner->setGeometry({left, std::round(middle - Spinner::kSize / 2), Spinner::kSize, Spinner::kSize});
 }
 
 void FilePalette::layoutContent()
@@ -1381,9 +1551,9 @@ void FilePalette::layoutContent()
     const double width = geometry().width;
     const double fieldHeight = m_contentField->preferredHeight();
     ContentControls &c = *m_controls;
-    m_contentField->setGeometry({edge(), edge(), std::max(0.0, width - 2 * edge()), fieldHeight});
-
-    double top = edge() + fieldHeight + kGap;
+    double top = headerHeight() + kGap;
+    m_contentField->setGeometry({edge(), top, std::max(0.0, width - 2 * edge()), fieldHeight});
+    top += fieldHeight + kGap;
     if (m_replaceMode) {
         const double replaceHeight = m_replaceField->preferredHeight();
         m_replaceField->setGeometry({edge(), top, std::max(0.0, width - 2 * edge()), replaceHeight});
@@ -1396,39 +1566,33 @@ void FilePalette::layoutContent()
         button->setGeometry({buttonsLeft, geometry().height - 8 - kReplaceButton, wide, kReplaceButton});
         buttonsLeft -= 8;
     }
-    // Ámbito a la izquierda y máscara a la derecha.
+    // El ámbito y, a su derecha, la carpeta elegida.
     double left = edge();
     for (Pill *pill : {c.projectButton, c.directoryButton}) {
         const double wide = pill->sizeHint().width;
         pill->setGeometry({left, top, wide, kScopeRow});
         left += wide + 4;
     }
-    constexpr double kMaskWidth = 160;
-    c.maskField->setGeometry({width - edge() - kMaskWidth, top, kMaskWidth, kScopeRow});
-    const ui::SizeF check = c.maskCheck->sizeHint();
-    c.maskCheck->setGeometry({width - edge() - kMaskWidth - 8 - check.width, top + (kScopeRow - check.height) / 2,
-                              check.width, check.height});
-    top += kScopeRow + kGap;
-
     const bool inDirectory = c.options().inDirectory;
     c.directoryField->setVisible(inDirectory);
-    if (inDirectory) {
-        c.directoryField->setGeometry({edge(), top, std::max(0.0, width - 2 * edge()), kDirectoryRow});
-        top += kDirectoryRow + kGap;
-    }
+    if (inDirectory)
+        c.directoryField->setGeometry({left + 4, top, std::max(0.0, width - edge() - left - 4), kScopeRow});
+    top += kScopeRow + kGap;
+    layoutHeader();
 
-    const double statusRight = m_replaceMode ? buttonsLeft : width - edge() - kTextPadding;
     if (m_empty) {
         m_list->setVisible(false);
         m_preview->setVisible(false);
-        m_statusLabel->setVisible(false);
         std::vector<ui::View *> lines;
-        for (ui::View *view : std::initializer_list<ui::View *>{m_emptyTitle, m_emptyHeading, m_emptyDetail, c.clearButton})
-            if (view->isVisible() && (view == c.clearButton || !static_cast<ui::Label *>(view)->text().empty()))
+        for (ui::View *view : std::initializer_list<ui::View *>{m_emptyTitle, m_emptyHeading, m_emptyDetail,
+                 c.clearButton, m_folderLink}) {
+            const bool link = view == c.clearButton || view == m_folderLink;
+            if (view->isVisible() && (link || !static_cast<ui::Label *>(view)->text().empty()))
                 lines.push_back(view);
+        }
         constexpr double kLine = 22;
         double y = top + std::round((kEmptyZone - kLine * static_cast<double>(lines.size())) / 2);
-        m_emptyTitle->setColor(ui::Theme::current().text);
+        m_emptyTitle->setColor(ui::Theme::current().disabledText);
         m_emptyHeading->setColor(ui::Theme::current().disabledText);
         m_emptyDetail->setColor(ui::Theme::current().disabledText);
         for (ui::View *view : lines) {
@@ -1447,17 +1611,10 @@ void FilePalette::layoutContent()
     if (m_selected >= 0 && height > 0)
         m_list->scrollToRow(static_cast<std::size_t>(m_selected));
 
-    const bool footer = m_replaceMode || !m_status.empty();
-    const double foot = m_replaceMode ? kReplaceFooter : kFooter;
-    const double text = m_statusLabel->sizeHint().height;
-    m_statusLabel->setVisible(!m_status.empty());
-    m_statusLabel->setGeometry({edge() + kTextPadding, geometry().height - foot / 2 - text / 2,
-                                std::max(0.0, statusRight - edge() - kTextPadding), text});
-    m_statusLabel->setColor(ui::Theme::current().disabledText);
-
-    const double bottom = footer ? foot : kTightGap;
+    const bool footer = m_replaceMode;
+    const double bottom = footer ? kReplaceFooter : kTightGap;
     const double previewTop = top + height + (footer ? kGap : kTightGap);
-    m_preview->setVisible(height > 0 && !m_offersFolder);
+    m_preview->setVisible(height > 0);
     m_preview->setGeometry({1, previewTop, std::max(0.0, width - 2),
                             std::max(0.0, geometry().height - previewTop - bottom)});
 }

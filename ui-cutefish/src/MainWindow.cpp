@@ -401,6 +401,23 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
             });
     };
     m_palette->onReport = [this](const std::string &title, const std::string &text) { report(title, text); };
+    m_palette->onCountStart = [this](std::function<void()> accept, std::function<void()> cancel) {
+        // Tres líneas desde el principio: el aviso no cambia de alto al terminar de contar.
+        const std::string text = std::string(tr("Counting matches")) + "\n \n"
+            + std::string(tr("The files open in tabs with unsaved changes."));
+        const bool free = !m_dialog;
+        ask(tr("Replace All"), text, {tr("Cancel"), tr("Replace All")},
+            [accept = std::move(accept), cancel = std::move(cancel)](int choice) {
+                if (choice == 1)
+                    accept();
+                else
+                    cancel();
+            });
+        if (free)
+            updateDialog(text, false);
+    };
+    m_palette->onCountUpdate = [this](const std::string &text, bool ready) { updateDialog(text, ready); };
+    m_palette->onCountEnd = [this] { answerDialog(-1); };
     m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query, bool edited) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
         post([this, match, query, edited] {
@@ -953,7 +970,8 @@ void MainWindow::updateDocuments()
     std::vector<OpenDocument> documents;
     for (const editor::DocumentId id : m_tabs) {
         const editor::Document *document = m_files.engine().document(id);
-        documents.push_back({id, title(id), document && document->modified(), id == m_current});
+        documents.push_back({id, title(id), document && document->modified(), id == m_current,
+                             document ? document->file().path.string() : std::string()});
     }
     m_sidebar->setDocuments(std::move(documents));
 }
@@ -1333,11 +1351,21 @@ void MainWindow::ask(const std::string &title, const std::string &text, std::vec
     for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
         auto *button = row->addChild<ui::DialogButton>(buttons[i], i + 1 == static_cast<int>(buttons.size()));
         button->onClicked = [this, i] { answerDialog(i); };
+        m_dialogAccept = button;
     }
+    m_dialogText = label;
     m_dialog->setContentView(std::move(content));
     m_dialog->onClosed = [this] { answerDialog(-1); };
     m_dialog->window()->addShortcut(ui::NoModifier, ui::key::Escape, [this] { answerDialog(-1); });
     m_dialog->show();
+}
+
+void MainWindow::updateDialog(const std::string &text, bool ready)
+{
+    if (!m_dialog || !m_dialogText)
+        return;
+    m_dialogText->setText(text);
+    m_dialogAccept->setEnabled(ready);
 }
 
 void MainWindow::answerDialog(int choice)

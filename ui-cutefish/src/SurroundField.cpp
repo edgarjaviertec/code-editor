@@ -1,5 +1,6 @@
 #include "SurroundField.h"
 
+#include "SearchArea.h"
 #include "base/i18n.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
@@ -46,9 +47,10 @@ public:
 protected:
     void paint(ui::Painter &painter) override
     {
-        const ui::Color fill = m_invalid ? ui::Color::rgb(0xFF5C6D).withAlpha(0.3)
-                                         : ui::Theme::current().text.withAlpha(0.06);
-        painter.drawRoundedRect(localRect(), {localRect().height / 2, 0, ui::Corners::Circular}, fill);
+        std::optional<ui::Color> fill;
+        if (m_invalid)
+            fill = ui::Color::rgb(0xFF5C6D).withAlpha(0.3);
+        drawFieldBox(painter, localRect(), hasFocus(), false, true, fill);
         ui::TextField::paint(painter);
     }
 

@@ -28,6 +28,7 @@ class ListView;
 /// se recorre en segundo plano, de un tramo en un tramo, y se reutiliza mientras las raíces
 /// sigan vigentes.
 class SearchArea;
+class Spinner;
 
 class FilePalette final : public cutefish::ui::View {
 public:
@@ -46,6 +47,9 @@ public:
     /// Pide confirmación y reemplaza en todos los archivos encontrados.
     void replaceAll();
     ContentControls &controls() { return *m_controls; }
+    /// Lo que se ofrece hacer bajo un mensaje.
+    enum class EmptyLink { None, OpenFolder, ChooseFolder };
+    EmptyLink emptyLink() const { return m_emptyLink; }
     ContentPreview &preview() const { return *m_preview; }
     /// El documento de la vista previa, si el cursor está en ella.
     std::optional<editor::DocumentId> focusedPreview() const;
@@ -102,6 +106,10 @@ public:
     /// Pregunta antes de reemplazar todo; llama a «accept» solo si se confirma.
     std::function<void(const std::string &question, std::function<void()> accept)> onConfirmReplace;
     std::function<void(const std::string &title, const std::string &text)> onReport;
+    /// El aviso que cuenta antes de reemplazar todo: se abre, se actualiza y se cierra desde aquí.
+    std::function<void(std::function<void()> accept, std::function<void()> cancel)> onCountStart;
+    std::function<void(const std::string &text, bool ready)> onCountUpdate;
+    std::function<void()> onCountEnd;
     /// «edited»: se escribió en ese archivo desde la vista previa.
     std::function<void(const ContentMatch &match, const std::string &query, bool edited)> onOpenMatch;
     /// Carga el archivo en el motor sin darle pestaña y lo entrega a «done»; 0 si no pudo. Si al terminar
@@ -171,7 +179,14 @@ private:
     /// La carpeta abierta que contiene el archivo activo; si ninguna, la primera.
     std::string proposedDirectory() const;
     /// La zona de «sin resultados» o de un error, con su aviso; sin «title» vuelve la lista.
-    void showEmpty(const std::string &title);
+    /// «nothingFound» añade las opciones que pueden haberlo causado y el enlace que las quita.
+    void showEmpty(const std::string &title, EmptyLink link = EmptyLink::None, bool nothingFound = false);
+    void followEmptyLink();
+    void setSearching(bool searching);
+    void countAndReplace();
+    void endCounting();
+    void layoutHeader();
+    double headerHeight() const;
     void schedulePreview();
     void loadPreview();
     void showPreview(editor::DocumentId document, const ContentMatch &match);
@@ -191,6 +206,13 @@ private:
     cutefish::ui::Label *m_emptyHeading = nullptr;
     cutefish::ui::Label *m_emptyDetail = nullptr;
     bool m_empty = false;
+    EmptyLink m_emptyLink = EmptyLink::None;
+    Pill *m_folderLink = nullptr;
+    cutefish::ui::Label *m_headerTitle = nullptr;
+    Spinner *m_spinner = nullptr;
+    bool m_counting = false;
+    /// Las respuestas del aviso llegan más tarde: con otro número, son de una cuenta ya abandonada.
+    int m_countToken = 0;
     void replace(std::optional<ContentMatch> only);
     void updateReplaceButtons();
     void clearErrors();

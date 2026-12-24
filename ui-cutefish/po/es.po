@@ -375,9 +375,6 @@ msgstr "Buscar en archivos"
 msgid "Searching…"
 msgstr "Buscando…"
 
-msgid "showing {shown} of {total} lines"
-msgstr "se muestran {shown} de {total} líneas"
-
 msgid "partial"
 msgstr "resultado parcial"
 
@@ -493,3 +490,33 @@ msgstr "No se pudo reemplazar en algunos archivos"
 
 msgid "Separate masks with commas"
 msgstr "Separa las máscaras con comas"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Replace in Files"
+msgstr "Reemplazar en archivos"
+
+msgid "Type search query to find in files"
+msgstr "Escribe algo para buscar en los archivos"
+
+msgid "No folder selected"
+msgstr "No hay carpeta elegida"
+
+msgid "Choose Folder…"
+msgstr "Elegir carpeta…"
+
+msgid "{n}+ matches"
+msgstr "{n}+ coincidencias"
+
+msgid "in {n}+ files"
+msgstr "en {n}+ archivos"
+
+msgid "Counting matches"
+msgstr "Contando coincidencias"
+
+msgid "{found} so far…"
+msgstr "{found} por ahora…"
+
+msgid "All matches, not only the {n} listed."
+msgstr "Todas las coincidencias, no solo las {n} de la lista."

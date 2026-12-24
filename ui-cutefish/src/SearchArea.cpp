@@ -1,6 +1,7 @@
 #include "SearchArea.h"
 
 #include "base/i18n.h"
+#include "base/event_loop.h"
 #include "ui/color_provider.h"
 #include "ui/event.h"
 #include "ui/icon.h"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace ui = cutefish::ui;
@@ -28,6 +30,56 @@ bool clicked(const ui::View &view, const ui::PointerEvent &event)
     return view.isEnabled() && event.button == ui::MouseButton::Left && view.localRect().contains(event.position);
 }
 
+}
+
+void drawFieldBox(ui::Painter &painter, const ui::RectF &bounds, bool focused, bool invalid, bool enabled,
+                  std::optional<ui::Color> fill)
+{
+    const ui::Theme &theme = ui::Theme::current();
+    const ui::Color background = fill ? *fill : theme.text.withAlpha(enabled ? 0.06 : 0.0);
+    // En reposo no hay filo; apagado, solo el filo dice dónde está.
+    const ui::Color border = invalid ? ui::Color{0xe0, 0x52, 0x52, 0xff}
+        : focused                    ? theme.highlight
+        : enabled                    ? background
+                                     : theme.text.withAlpha(0.12);
+    painter.drawRoundedRect(bounds, {theme.mediumRadius, 0, ui::Corners::Circular}, background, 1, border);
+}
+
+Spinner::Spinner()
+{
+    setVisible(false);
+}
+
+Spinner::~Spinner()
+{
+    setActive(false);
+}
+
+void Spinner::setActive(bool active)
+{
+    setVisible(active);
+    if (active == isActive())
+        return;
+    if (!active) {
+        cutefish::base::EventLoop::current()->stopTimer(std::exchange(m_timer, -1));
+        return;
+    }
+    m_timer = cutefish::base::EventLoop::current()->startTimer(std::chrono::milliseconds{80}, true, [this] {
+        m_step = (m_step + 1) % 8;
+        requestPaint();
+    });
+}
+
+// Ocho puntos en círculo; el más marcado avanza.
+void Spinner::paint(ui::Painter &painter)
+{
+    const ui::Theme &theme = ui::Theme::current();
+    for (int i = 0; i < 8; ++i) {
+        const double angle = i * std::numbers::pi / 4;
+        const double age = ((m_step - i + 8) % 8) / 8.0;
+        painter.drawRoundedRect({kSize / 2 + 5.5 * std::cos(angle) - 1.5, kSize / 2 + 5.5 * std::sin(angle) - 1.5, 3, 3},
+                                {1.5, 0, ui::Corners::Circular}, theme.text.withAlpha(0.8 - 0.65 * age));
+    }
 }
 
 void registerEditorGlyphs()
@@ -390,12 +442,7 @@ void SearchArea::layout()
 
 void SearchArea::paint(ui::Painter &painter)
 {
-    const ui::Theme &theme = ui::Theme::current();
-    const ui::Color fill = theme.text.withAlpha(0.06);
-    const ui::Color border = !m_error.message().empty() ? ui::Color{0xe0, 0x52, 0x52, 0xff}
-        : m_focusBorder && hasInputFocus()             ? theme.highlight
-                                                        : fill;
-    painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, ui::Corners::Circular}, fill, 1, border);
+    drawFieldBox(painter, localRect(), hasInputFocus(), !m_error.message().empty());
 }
 
 void SearchArea::pointerPress(const ui::PointerEvent &)

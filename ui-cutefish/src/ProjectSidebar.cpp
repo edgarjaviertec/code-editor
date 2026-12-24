@@ -95,9 +95,15 @@ protected:
 
     void paint(ui::Painter &painter) override
     {
-        if (m_entry.kind != Entry::Kind::Document || stale())
+        if (stale())
             return;
         const ui::Theme &theme = ui::Theme::current();
+        if (m_entry.kind == Entry::Kind::Node
+            && m_sidebar.isMarked(m_sidebar.m_workspace.rows()[m_entry.index].id))
+            painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
+                                    {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.06));
+        if (m_entry.kind != Entry::Kind::Document)
+            return;
         const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
         if (document.active) {
             painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
@@ -128,7 +134,13 @@ protected:
         if (event.button != ui::MouseButton::Left || !inside || stale())
             return;
         if (m_entry.kind == Entry::Kind::Node) {
-            m_sidebar.activate(m_sidebar.m_workspace.rows()[m_entry.index].id);
+            const editor::TreeRow &row = m_sidebar.m_workspace.rows()[m_entry.index];
+            // La carpeta se despliega solo con su galón.
+            const double chevron = kInset + 6 + row.depth * 12;
+            if (row.directory && event.position.x >= chevron - 4 && event.position.x < chevron + 16)
+                m_sidebar.activate(row.id);
+            else
+                m_sidebar.choose(row.id);
         } else if (m_entry.kind == Entry::Kind::Document) {
             const editor::DocumentId id = m_sidebar.m_documents[m_entry.index].id;
             const auto &action = event.position.x < kInset + kCloseWidth ? m_sidebar.onCloseDocument
@@ -154,15 +166,13 @@ private:
         const double width = geometry().width;
         const double height = geometry().height;
         const bool section = m_entry.kind == Entry::Kind::Section;
-        ui::Color color = section ? theme.disabledText : theme.text;
+        const ui::Color color = section ? theme.disabledText : theme.text;
         double x = kInset + 6;
 
         m_lead->setVisible(false);
         m_icon->setVisible(!section);
         if (m_entry.kind == Entry::Kind::Document) {
             const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
-            if (document.active)
-                color = theme.highlight;
             m_lead->setIconName("close");
             m_lead->setColor(theme.disabledText);
             m_lead->setVisible(m_hovered || !document.modified);
@@ -237,6 +247,13 @@ void ProjectSidebar::setDocuments(std::vector<OpenDocument> documents)
     // Llega en cada tecla: solo se vuelve a enlazar si algo cambió.
     if (documents == m_documents)
         return;
+    const auto active = [](const std::vector<OpenDocument> &list) {
+        const auto found = std::find_if(list.begin(), list.end(), [](const auto &document) { return document.active; });
+        return found == list.end() ? editor::DocumentId{} : found->id;
+    };
+    // Al cambiar de pestaña, el árbol marca otra vez su archivo.
+    if (active(documents) != active(m_documents))
+        m_markedFolder = 0;
     m_documents = std::move(documents);
     refreshRows();
 }
@@ -246,6 +263,41 @@ const editor::TreeRow *ProjectSidebar::row(editor::NodeId id) const
     const auto &rows = m_workspace.rows();
     const auto found = std::find_if(rows.begin(), rows.end(), [id](const auto &row) { return row.id == id; });
     return found == rows.end() ? nullptr : &*found;
+}
+
+void ProjectSidebar::choose(editor::NodeId id)
+{
+    const editor::TreeRow *found = row(id);
+    if (!found)
+        return;
+    if (!found->directory) {
+        m_markedFolder = 0;
+        activate(id);
+    } else {
+        m_markedFolder = id;
+        if (onPointFolder)
+            onPointFolder(found->path.string());
+    }
+    refreshRows();
+}
+
+bool ProjectSidebar::isMarked(editor::NodeId id) const
+{
+    if (m_markedFolder != 0)
+        return id == m_markedFolder;
+    const editor::TreeRow *found = row(id);
+    if (!found || found->directory)
+        return false;
+    const auto active = std::find_if(m_documents.begin(), m_documents.end(),
+                                     [](const auto &document) { return document.active; });
+    if (active == m_documents.end() || active->path.empty())
+        return false;
+    const std::filesystem::path path = active->path;
+    if (path.filename() != found->path.filename())
+        return false;
+    // El documento trae la ruta sin enlaces y el árbol la de la raíz tal como se abrió.
+    std::error_code ignored;
+    return std::filesystem::weakly_canonical(path, ignored) == std::filesystem::weakly_canonical(found->path, ignored);
 }
 
 void ProjectSidebar::activate(editor::NodeId id)

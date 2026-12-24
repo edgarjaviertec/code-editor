@@ -2,18 +2,45 @@
 
 #include "FieldError.h"
 
+#include "ui/color_provider.h"
 #include "ui/view.h"
 
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace cutefish::ui {
 class Icon;
 class Label;
+class Painter;
 class ScrollView;
 }
+
+/// El marco de todos los campos de texto. Con el foco, borde de acento de 1 px; con error, rojo; apagado, sin
+/// relleno, del color de lo que lo rodea. «fill» cambia el relleno.
+void drawFieldBox(cutefish::ui::Painter &painter, const cutefish::ui::RectF &bounds, bool focused,
+                  bool invalid = false, bool enabled = true, std::optional<cutefish::ui::Color> fill = {});
+
+/// Una rueda que gira mientras está visible.
+class Spinner final : public cutefish::ui::View {
+public:
+    static constexpr double kSize = 16;
+
+    Spinner();
+    ~Spinner() override;
+    void setActive(bool active);
+    bool isActive() const { return m_timer >= 0; }
+    cutefish::ui::SizeF sizeHint() const override { return {kSize, kSize}; }
+
+protected:
+    void paint(cutefish::ui::Painter &painter) override;
+
+private:
+    int m_timer = -1;
+    int m_step = 0;
+};
 
 /// Los dibujos propios de la barra y los paneles.
 void registerEditorGlyphs();
@@ -92,8 +119,6 @@ public:
     bool hasInputFocus() const;
     /// Vacío oculta el recuento.
     void setCount(const std::string &count);
-    /// El borde de acento con el foco; los paneles no lo llevan.
-    void setFocusBorder(bool shown) { m_focusBorder = shown; }
     /// Sin resultados: el texto y el recuento en rojo.
     void setNoMatches(bool none);
     OptionToggle *addToggle(const std::string &text, const std::string &tip);
@@ -127,5 +152,4 @@ private:
     Clear *m_clear;
     std::vector<OptionToggle *> m_toggles;
     double m_height = kHeight;
-    bool m_focusBorder = true;
 };
