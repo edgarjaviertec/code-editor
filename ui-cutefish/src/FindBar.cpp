@@ -31,24 +31,6 @@ constexpr double kMargin = 10;
 constexpr double kGap = 8;
 constexpr double kButton = 26;
 
-void registerGlyphs()
-{
-    static bool done = false;
-    if (std::exchange(done, true))
-        return;
-    const auto glyph = [](const char *name, const char *body) {
-        ui::Icon::registerGlyph(name, std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" )"
-            R"(viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">)")
-            + body + "</svg>");
-    };
-    // Trazo grueso: con el grosor normal el lápiz se ve demasiado fino junto a la lupa.
-    glyph("editor-pencil", R"(<path stroke-width="1.7" d="M2.2 13.8l.7-3.3L11.4 2a1.5 1.5 0 0 1 2.1 0l.5.5a1.5 1.5 0 0 1 0 2.1L5.5 13.1zM9.9 3.5l2.6 2.6"/>)");
-    glyph("editor-up", R"(<path stroke-width="1.5" d="M8 13.5v-11M3.5 7 8 2.5 12.5 7"/>)");
-    glyph("editor-down", R"(<path stroke-width="1.5" d="M8 2.5v11M3.5 9 8 13.5 12.5 9"/>)");
-    glyph("editor-more", R"(<path stroke-width="2.6" d="M8 3h.01M8 8h.01M8 13h.01"/>)");
-    glyph("editor-close", R"(<path stroke-width="1.5" d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>)");
-}
-
 /// Los caracteres con significado en una expresión regular, precedidos de «\».
 std::string literal(const std::string &text)
 {
@@ -66,7 +48,7 @@ std::string literal(const std::string &text)
 FindBar::FindBar(editor::EditorEngine &engine, CodeCanvas &canvas)
     : m_engine(engine), m_canvas(canvas)
 {
-    registerGlyphs();
+    registerEditorGlyphs();
     setName("editor:find");
     setLayoutHints({.fillWidth = true});
 

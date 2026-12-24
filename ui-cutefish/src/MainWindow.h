@@ -100,9 +100,14 @@ private:
     void detachTab(int index, ui::PointF position);
     void answerDialog(int choice);
     void post(std::function<void()> task);
+    class PaletteHost;
     void addShortcuts(ui::Window &window);
     /// Abre, ajusta o quita la ventana emergente según el estado de la paleta.
     void placePalette();
+    void openPaletteWindow(std::unique_ptr<PaletteHost> host, cutefish::ui::SizeF size);
+    void reopenPalette();
+    void shapePalette();
+    void movePaletteWindow(cutefish::ui::SizeF size);
     void dropPalettePopup();
 
     FileActions &m_files;
@@ -129,7 +134,6 @@ private:
     FilePalette *m_palette = nullptr;
     /// La paleta mientras está cerrada; abierta, es hija de m_popupHost.
     std::unique_ptr<FilePalette> m_paletteHome;
-    class PaletteHost;
     PaletteHost *m_popupHost = nullptr;
     Frame *m_frame = nullptr;
     Header *m_header = nullptr;

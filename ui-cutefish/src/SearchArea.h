@@ -13,6 +13,9 @@ class Label;
 class ScrollView;
 }
 
+/// Los dibujos propios de la barra y los paneles.
+void registerEditorGlyphs();
+
 /// Botón de un dibujo: sin fondo hasta que el puntero está encima. No toma el foco.
 class GlyphButton final : public cutefish::ui::View {
 public:
@@ -79,6 +82,8 @@ public:
     void setText(const std::string &text);
     /// Toma el foco con todo seleccionado.
     void focus();
+    /// Sin cambiar la selección.
+    void restoreFocus();
     bool hasInputFocus() const;
     /// Vacío oculta el recuento.
     void setCount(const std::string &count);

@@ -210,7 +210,7 @@ private:
     void restartBlink();
     void changed();
     void reveal();
-    void center(editor::TextPosition position);
+    void center(editor::TextPosition position, double fraction = 0.5);
     /// Una tarea para después que se anula si la vista ya no existe.
     void post(std::function<void()> task);
 

@@ -427,7 +427,8 @@ void CodeCanvas::preview(std::optional<editor::TextPosition> position)
         requestLayout();
     }
     requestPaint();
-    center(*position);
+    // Más arriba que el centro, para que «Ir a línea» no la tape.
+    center(*position, 0.2);
 }
 
 void CodeCanvas::endPreview(bool restoreScroll)
@@ -473,12 +474,12 @@ void CodeCanvas::jumpTo(editor::TextPosition position)
         onStateChanged();
 }
 
-void CodeCanvas::center(editor::TextPosition position)
+void CodeCanvas::center(editor::TextPosition position, double fraction)
 {
     m_widest = std::max(m_widest, lineLayout(position.line, modeOf(*this)).width());
     requestLayout();
     // Después de que el ScrollView conozca el tamaño nuevo.
-    post([this, position, document = m_documentGeneration, preview = ++m_previewGeneration] {
+    post([this, position, fraction, document = m_documentGeneration, preview = ++m_previewGeneration] {
         if (document != m_documentGeneration || preview != m_previewGeneration)
             return;
         const ui::RectF at = caretRect(position);
@@ -486,7 +487,7 @@ void CodeCanvas::center(editor::TextPosition position)
         const double bottom = std::max(0.0, sizeHint().height - viewport.height);
         // En horizontal se vuelve al principio salvo que el destino quede fuera.
         m_scroll.setScrollPosition({std::max(0.0, at.x + at.width + insetX - viewport.width),
-                                    std::clamp(at.y + at.height / 2 - viewport.height / 2, 0.0, bottom)});
+                                    std::clamp(at.y + at.height / 2 - viewport.height * fraction, 0.0, bottom)});
         requestPaint();
     });
 }

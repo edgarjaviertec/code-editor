@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace ui = cutefish::ui;
 using cutefish::i18n::tr;
@@ -27,6 +28,26 @@ bool clicked(const ui::View &view, const ui::PointerEvent &event)
     return view.isEnabled() && event.button == ui::MouseButton::Left && view.localRect().contains(event.position);
 }
 
+}
+
+void registerEditorGlyphs()
+{
+    static bool done = false;
+    if (std::exchange(done, true))
+        return;
+    const auto glyph = [](const char *name, const char *body) {
+        ui::Icon::registerGlyph(name, std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" )"
+            R"(viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">)")
+            + body + "</svg>");
+    };
+    // Trazo grueso: con el grosor normal el lápiz se ve demasiado fino junto a la lupa.
+    glyph("editor-pencil", R"(<path stroke-width="1.7" d="M2.2 13.8l.7-3.3L11.4 2a1.5 1.5 0 0 1 2.1 0l.5.5a1.5 1.5 0 0 1 0 2.1L5.5 13.1zM9.9 3.5l2.6 2.6"/>)");
+    glyph("editor-up", R"(<path stroke-width="1.5" d="M8 13.5v-11M3.5 7 8 2.5 12.5 7"/>)");
+    glyph("editor-down", R"(<path stroke-width="1.5" d="M8 2.5v11M3.5 9 8 13.5 12.5 9"/>)");
+    glyph("editor-more", R"(<path stroke-width="2.6" d="M8 3h.01M8 8h.01M8 13h.01"/>)");
+    glyph("editor-folder", R"(<path stroke-width="1.3" d="M1.5 12.5v-9a1 1 0 0 1 1-1h3.3l1.5 2h6.2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/>)");
+    glyph("editor-chevron", R"(<path stroke-width="2" d="M3.5 6 8 10.5 12.5 6"/>)");
+    glyph("editor-close", R"(<path stroke-width="1.5" d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>)");
 }
 
 GlyphButton::GlyphButton(const std::string &glyph, double glyphSize, const std::string &tip)
@@ -190,14 +211,33 @@ public:
     explicit Clear(std::function<void()> action)
         : m_action(std::move(action))
     {
-        m_icon = addChild<ui::Icon>("clear", kGlyph);
-        setToolTip(tr("Clear"));
+        m_icon = addChild<ui::Icon>("editor-close", 10);
     }
     bool acceptsPointer() const override { return true; }
     ui::SizeF sizeHint() const override { return {20, 20}; }
 
 protected:
-    void layout() override { m_icon->setGeometry({3, 3, kGlyph, kGlyph}); }
+    void layout() override
+    {
+        m_icon->setColor(ui::Theme::current().disabledText);
+        m_icon->setGeometry({5, 5, 10, 10});
+    }
+    void paint(ui::Painter &painter) override
+    {
+        if (m_hovered)
+            painter.drawRoundedRect(localRect(), {localRect().height / 2, 0, ui::Corners::Circular},
+                                    ui::Theme::current().text.withAlpha(0.1));
+    }
+    void pointerEnter() override
+    {
+        m_hovered = true;
+        requestPaint();
+    }
+    void pointerLeave() override
+    {
+        m_hovered = false;
+        requestPaint();
+    }
     void pointerPress(const ui::PointerEvent &) override {}
     void pointerRelease(const ui::PointerEvent &event) override
     {
@@ -208,10 +248,12 @@ protected:
 private:
     ui::Icon *m_icon;
     std::function<void()> m_action;
+    bool m_hovered = false;
 };
 
 SearchArea::SearchArea(const std::string &glyph, const std::string &placeholder)
 {
+    registerEditorGlyphs();
     m_icon = addChild<ui::Icon>(glyph, kGlyph);
     m_scroll = addChild<ui::ScrollView>();
     m_scroll->setScrollDirections(true, true);
@@ -248,6 +290,11 @@ const std::string &SearchArea::text() const
 void SearchArea::setText(const std::string &text)
 {
     m_editor->setText(text);
+}
+
+void SearchArea::restoreFocus()
+{
+    m_editor->setFocus();
 }
 
 void SearchArea::focus()

@@ -340,9 +340,6 @@ msgstr "Carpetas"
 msgid "Refresh"
 msgstr "Actualizar"
 
-msgid "Remove from Project"
-msgstr "Quitar del proyecto"
-
 msgid "Ln {line}, col {column}"
 msgstr "Lín. {line}, col. {column}"
 
@@ -401,17 +398,11 @@ msgstr[1] "en {n} archivos"
 msgid "Mask"
 msgstr "Máscara"
 
-msgid "Clear Filters"
-msgstr "Limpiar filtros"
-
 msgid "Choose Folder"
 msgstr "Elegir carpeta"
 
 msgid "Whole Words"
 msgstr "Palabra completa"
-
-msgid "mask {mask}"
-msgstr "máscara {mask}"
 
 msgid "That folder does not exist"
 msgstr "Esa carpeta no existe"
@@ -422,23 +413,11 @@ msgstr "Expresión regular no válida"
 msgid "Find in This Folder…"
 msgstr "Buscar en esta carpeta…"
 
-msgid "Open Folders"
-msgstr "Carpetas abiertas"
-
-msgid "Folder"
-msgstr "Carpeta"
-
-msgid "Search in:"
-msgstr "Buscar en:"
-
 msgid "More"
 msgstr "Más"
 
 msgid "Close"
 msgstr "Cerrar"
-
-msgid "Clear"
-msgstr "Borrar"
 
 msgid "{position} of {count}"
 msgstr "{position} de {count}"
@@ -454,3 +433,51 @@ msgstr "Buscar anterior"
 
 msgid "Select All Occurrences"
 msgstr "Seleccionar todas las apariciones"
+
+msgid "Remove Folder"
+msgstr "Quitar carpeta"
+
+msgid "All Folders"
+msgstr "Todas"
+
+msgid "One Folder"
+msgstr "Una carpeta"
+
+msgid "Choose Mask"
+msgstr "Elegir máscara"
+
+msgid "No extensions"
+msgstr "Sin extensiones"
+
+msgid "Match case"
+msgstr "Mayúsculas"
+
+msgid "Words"
+msgstr "Palabras"
+
+msgid "Regex"
+msgstr "Regex"
+
+msgid "File mask"
+msgstr "Máscara"
+
+msgid "Nothing found."
+msgstr "No se encontró nada."
+
+msgid "Search options used:"
+msgstr "Opciones de búsqueda usadas:"
+
+msgid "Search option used: {name}"
+msgstr "Opción de búsqueda usada: {name}"
+
+msgid "Clear option"
+msgstr "Quitar opción"
+
+msgid "Clear all options"
+msgstr "Quitar todas las opciones"
+
+msgid "Go to Line:Column"
+msgstr "Ir a línea:columna"
+
+msgid "Line and column"
+msgstr "Línea y columna"

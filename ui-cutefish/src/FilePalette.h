@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace cutefish::ui {
+class Button;
 class Label;
 class ListView;
 }
@@ -44,6 +45,8 @@ public:
     const std::vector<ContentMatch> &contentMatches() const { return m_matches; }
     std::string query() const;
     bool isLineMode() const { return m_lineMode; }
+    /// «Ir a línea», con su ventana propia y más estrecha.
+    bool isLineDialog() const { return m_lineOnly; }
     void close(bool restoreFocus = true);
     void moveSelection(int delta);
     /// Abre el archivo seleccionado; sin carpetas, ofrece agregar una.
@@ -59,6 +62,10 @@ public:
     const std::string &status() const;
     /// Alto que pide el contenido, sin pasar de `available`: se muestran menos filas, hasta 3.
     double preferredHeight(double available) const;
+    /// El alto con que se centra la ventana: el mismo para archivos y para su contenido.
+    double fullHeight(double available) const;
+    /// El teclado vuelve al campo, o a la vista previa, sin tocar la selección.
+    void restoreFocus(bool preview);
     /// Del borde del panel al campo y a la selección: 8 a la vista, más el grosor del borde.
     double edge() const;
 
@@ -131,19 +138,18 @@ private:
     void acceptContent();
     void optionsChanged();
     void layoutContent();
+    void layoutLine();
+    /// Las máscaras que ofrece el desplegable: las extensiones de donde se va a buscar.
+    void loadExtensions();
+    /// La carpeta abierta que contiene el archivo activo; si ninguna, la primera.
+    std::string proposedDirectory() const;
+    /// La zona de «sin resultados» o de un error, con su aviso; sin «title» vuelve la lista.
+    void showEmpty(const std::string &title);
     void schedulePreview();
     void loadPreview();
     void showPreview(editor::DocumentId document, const ContentMatch &match);
     void dropPreview();
     std::string placeOf(const ContentMatch &match) const;
-    struct Shape {
-        std::size_t rows;
-        int lines;
-        bool footer;
-    };
-    /// Cuántas filas y líneas de vista previa caben. Con poco alto se muestran menos filas, con la lista
-    /// desplazable, para que la vista previa conserve 3 líneas; después se quita el contador.
-    Shape shape(double available) const;
     double zoom() const { return onZoom ? onZoom() : 1; }
     double contentRowHeight() const;
     double fixedContentHeight() const;
@@ -154,7 +160,12 @@ private:
     ContentPreview *m_preview = nullptr;
     /// Los filtros que la ventana recuerda.
     ContentOptions m_options;
-    double m_available = 1000;
+    cutefish::ui::Label *m_emptyTitle = nullptr;
+    cutefish::ui::Label *m_emptyHeading = nullptr;
+    cutefish::ui::Label *m_emptyDetail = nullptr;
+    bool m_empty = false;
+    cutefish::base::Job m_extensionsJob;
+    std::string m_extensionsKey;
     int m_previewTimer = -1;
     /// Anula una carga en vuelo.
     std::uint64_t m_previewToken = 0;
@@ -188,6 +199,10 @@ private:
     bool m_lineMode = false;
     /// Abierta como «Ir a línea»: borrar el «:» no la convierte en la paleta de archivos.
     bool m_lineOnly = false;
+    cutefish::ui::Label *m_lineTitle = nullptr;
+    cutefish::ui::Label *m_lineCaption = nullptr;
+    cutefish::ui::Button *m_lineCancel = nullptr;
+    cutefish::ui::Button *m_lineAccept = nullptr;
     std::string m_lineQuery;
     /// La entrada con que se abrió «Ir a línea»; dejarla igual no mueve nada.
     std::string m_currentLine;

@@ -15,6 +15,7 @@
 #include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
+#include "ui/path.h"
 #include "ui/button.h"
 #include "ui/color_provider.h"
 #include "ui/drag.h"
@@ -54,12 +55,25 @@ constexpr const char *tabMimeType = "application/x-code-editor-tab";
 // El toolkit solo nombra F1 y F4; las teclas de función son consecutivas.
 static constexpr uint32_t kF3 = ui::key::F1 + 2;
 
+/// La ventana del panel es tan alta como el panel más grande, para que todos salgan a la misma altura; lo que
+/// sobra debajo es transparente y un clic ahí lo cierra.
 class MainWindow::PaletteHost : public ui::View {
+public:
+    double height = 0;
+    std::function<void()> onClickOutside;
+
+    bool acceptsPointer() const override { return true; }
+
 protected:
     void layout() override
     {
         for (const auto &child : children())
-            child->setGeometry(localRect());
+            child->setGeometry({0, 0, localRect().width, height});
+    }
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        if (event.position.y > height && onClickOutside)
+            onClickOutside();
     }
 };
 
@@ -450,6 +464,11 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
             m_palette->close(false);
     };
 
+    m_window.onActiveChanged = [this] {
+        if (m_window.isActive() && m_popup && m_palette->isOpen())
+            post([this] { reopenPalette(); });
+    };
+
     addShortcuts(m_window);
     buildMenu();
 }
@@ -496,7 +515,7 @@ void MainWindow::addShortcuts(ui::Window &window)
 void MainWindow::placePalette()
 {
     if (!m_palette->isOpen()) {
-        // Más tarde: se puede estar cerrando desde una tecla de la propia ventana emergente.
+        // Más tarde: se puede estar cerrando desde una tecla de la propia ventana del panel.
         if (m_popup)
             post([this] {
                 if (!m_palette->isOpen())
@@ -506,32 +525,77 @@ void MainWindow::placePalette()
     }
     constexpr double kMargin = 8;
     const ui::SizeF screen = m_window.availableSize();
-    const double width = std::min(600.0, screen.width - 2 * kMargin);
-    ui::PopupPlacement placement;
-    // Centrada en la ventana y bajo la cabecera; si no cabe en la pantalla, el compositor la desliza.
-    placement.anchorRect = {m_window.size().width / 2 - 0.5, Frame::kHeader + kMargin, 1, 1};
-    placement.anchor = ui::PopupAnchor::Top;
-    placement.gravity = ui::PopupAnchor::Bottom;
-    placement.flipX = false;
-    placement.flipY = false;
-    const bool opening = !m_popup;
-    if (opening) {
-        m_popup = ui::Window::createPopup(&m_window, placement, true);
-        m_popup->setBackgroundColor(ui::Color{0, 0, 0, 0});
+    const double available = screen.height - 2 * kMargin;
+    const double height = m_palette->preferredHeight(available);
+    const double wide = m_palette->isLineDialog() ? 340.0 : 600.0;
+    const ui::SizeF size{std::min(wide, screen.width - 2 * kMargin),
+                         std::max(height, m_palette->fullHeight(available))};
+    if (!m_popup) {
         auto host = std::make_unique<PaletteHost>();
-        m_popupHost = host.get();
-        m_popupHost->addChild(std::move(m_paletteHome));
-        m_popup->setContentView(std::move(host));
-        m_popup->onCloseRequested = [this] { m_palette->close(false); };
-        addShortcuts(*m_popup);
+        host->addChild(std::move(m_paletteHome));
+        openPaletteWindow(std::move(host), size);
+    } else if (m_popup->size().width != size.width) {
+        // Otra clase de panel: una ventana nueva, para que salga centrada.
+        movePaletteWindow(size);
+    } else {
+        m_popup->resize(size);
     }
-    const ui::SizeF size{width, m_palette->preferredHeight(screen.height - 2 * kMargin)};
-    m_popup->resize(size);
-    if (opening)
-        m_popup->show();
-    else
-        m_popup->setPopupPlacement(placement);
+    m_popupHost->height = height;
+    shapePalette();
     m_popupHost->requestLayout();
+}
+
+/// El filo y la sombra siguen al panel y no a la ventana.
+void MainWindow::shapePalette()
+{
+    ui::Path body;
+    const double radius = ui::Theme::current().mediumRadius * 1.5;
+    body.addRoundedRect({0, 0, m_popup->size().width, m_popupHost->height}, radius, radius);
+    m_popup->setBodyShape(body);
+}
+
+/// Una ventana hija y no una emergente: esa la cierra el compositor al cambiar de aplicación. Él la centra
+/// sobre el editor.
+void MainWindow::openPaletteWindow(std::unique_ptr<PaletteHost> host, ui::SizeF size)
+{
+    m_popup = std::make_unique<ui::Window>();
+    m_popup->setTitle(EDITOR_DISPLAY_NAME);
+    m_popup->setTransientParent(&m_window, false);
+    m_popup->setSkipTaskbar(true);
+    m_popup->setUserResizable(false);
+    m_popup->setBackgroundColor(ui::Color{0, 0, 0, 0});
+    m_popupHost = host.get();
+    m_popupHost->onClickOutside = [this] { m_palette->close(); };
+    m_popup->setContentView(std::move(host));
+    m_popup->onCloseRequested = [this] { m_palette->close(false); };
+    addShortcuts(*m_popup);
+    m_popup->resize(size);
+    m_popup->show();
+}
+
+/// Al volver a la aplicación, el compositor da el teclado al editor y no lo cede a una ventana ya abierta:
+/// el panel pasa a una nueva.
+void MainWindow::reopenPalette()
+{
+    if (!m_popup || !m_palette->isOpen())
+        return;
+    const bool previewing = m_palette->focusedPreview().has_value();
+    movePaletteWindow(m_popup->size());
+    m_palette->restoreFocus(previewing);
+}
+
+/// La vieja se destruye después: puede ser la que está atendiendo el evento, y sin ella antes de abrir la
+/// nueva el editor volvería a activarse.
+void MainWindow::movePaletteWindow(ui::SizeF size)
+{
+    auto host = std::make_unique<PaletteHost>();
+    host->height = m_popupHost->height;
+    host->addChild(m_popupHost->takeChild(m_palette));
+    m_popup->hide();
+    std::shared_ptr<ui::Window> old = std::move(m_popup);
+    openPaletteWindow(std::move(host), size);
+    shapePalette();
+    post([old] {});
 }
 
 void MainWindow::dropPalettePopup()

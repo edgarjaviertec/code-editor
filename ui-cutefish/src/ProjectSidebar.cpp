@@ -366,6 +366,6 @@ void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF po
     });
     m_menu->addItem(tr("Refresh"), [this, id] { refreshFolder(id); });
     if (found->depth == 0)
-        m_menu->addItem(tr("Remove from Project"), [this, id] { removeRoot(id); });
+        m_menu->addItem(tr("Remove Folder"), [this, id] { removeRoot(id); });
     m_menu->popup(window(), source.mapToWindow(position));
 }

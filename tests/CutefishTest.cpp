@@ -1056,7 +1056,10 @@ TEST_F(CutefishTest, PaletteWindowGrowsWithItsResults)
     driver->typeKey('p', ui::ControlModifier);
     ASSERT_TRUE(Driver::waitFor([&] { return window.palette().hits().size() == 3; }));
     ASSERT_NE(window.paletteWindow(), nullptr);
-    EXPECT_EQ(window.paletteWindow()->size().height, std::round(window.palette().preferredHeight(1000)));
+    drive(*window.paletteWindow())->layout();
+    // La ventana es la del panel lleno, para que todos salgan a la misma altura.
+    EXPECT_EQ(window.paletteWindow()->size().height, std::round(window.palette().fullHeight(1000)));
+    EXPECT_DOUBLE_EQ(window.palette().geometry().height, window.palette().preferredHeight(1000));
     driver->typeKey(ui::key::Escape);
     EXPECT_TRUE(Driver::waitFor([&] { return window.paletteWindow() == nullptr; }));
     fs::remove_all(folder);
@@ -1104,14 +1107,16 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     ASSERT_NE(field, nullptr);
     EXPECT_EQ(field->text(), "2:1");
     EXPECT_EQ(field->selectedText(), "2:1");
+    // El teclado lo tiene la ventana del panel.
+    const auto press = [&](uint32_t key) { drive(*window.paletteWindow())->typeKey(key); };
     EXPECT_FALSE(canvas->previewPosition());
-    driver->typeKey(ui::key::Return);
+    press(ui::key::Return);
     settle();
     EXPECT_EQ(document.selections(), selections) << "Enter sin cambios no quita cursores";
     driver->typeKey('g', ui::ControlModifier);
     settle();
     const auto type = [&](const std::string &keys) {
-        ui::TestInput::typeText(window.window(), keys);
+        ui::TestInput::typeText(*window.paletteWindow(), keys);
         settle();
     };
     type("150:3");
@@ -1119,7 +1124,7 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     EXPECT_EQ(*canvas->previewPosition(), (editor::TextPosition{149, 3})) << "la «í» ocupa dos bytes";
     EXPECT_GT(scroll->scrollPosition().y, origin.y);
     EXPECT_EQ(document.selections(), selections);
-    driver->typeKey(ui::key::Escape);
+    press(ui::key::Escape);
     settle();
     EXPECT_FALSE(palette->isOpen());
     EXPECT_FALSE(canvas->previewPosition());
@@ -1129,16 +1134,16 @@ TEST_F(CutefishTest, GoToLinePreviewsAndRestores)
     driver->typeKey('g', ui::ControlModifier);
     settle();
     type("999");
-    driver->typeKey(ui::key::Return);
+    press(ui::key::Return);
     EXPECT_TRUE(palette->isOpen()) << "una línea que no existe no se acepta";
     EXPECT_EQ(palette->status(), "That line does not exist");
-    driver->typeKey(ui::key::Escape);
+    press(ui::key::Escape);
 
     // La columna 2 cae dentro del grafema «é»: queda antes de él.
     driver->typeKey('g', ui::ControlModifier);
     settle();
     type("201:2");
-    driver->typeKey(ui::key::Return);
+    press(ui::key::Return);
     settle();
     EXPECT_FALSE(palette->isOpen());
     ASSERT_EQ(document.selections().items.size(), 1u);
@@ -1481,8 +1486,8 @@ TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
     EXPECT_EQ(edited.front(), previewed);
     EXPECT_TRUE(palette->preview().edited(target));
     EXPECT_TRUE(engine.document(previewed)->modified());
-    EXPECT_LT(palette->preferredHeight(244), palette->preferredHeight(1000));
-    EXPECT_LE(palette->preferredHeight(244), 244);
+    // Cinco filas y cinco líneas siempre, como en macOS.
+    EXPECT_DOUBLE_EQ(palette->preferredHeight(244), palette->preferredHeight(1000));
 
     palette->open();
     EXPECT_FALSE(palette->isContentMode());
