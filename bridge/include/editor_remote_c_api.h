@@ -1,0 +1,68 @@
+#pragma once
+
+/* Servidores guardados y prueba de conexión, para interfaces que no usan C++. */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { CE_SFTP = 0, CE_FTPS = 1, CE_FTP = 2 };
+/* Lo que impide guardar un perfil. */
+enum { CE_PROFILE_OK = 0, CE_PROFILE_NAME = 1, CE_PROFILE_HOST = 2, CE_PROFILE_USER = 3, CE_PROFILE_PORT = 4,
+       CE_PROFILE_TEXT = 5 };
+enum { CE_SAVE_OK = 0, CE_SAVE_FAILED = 1, CE_SAVE_PASSWORD_FAILED = 2 /* El perfil sí se guardó. */ };
+enum { CE_REMOTE_OK = 0, CE_REMOTE_NOT_FOUND, CE_REMOTE_DENIED, CE_REMOTE_EXISTS, CE_REMOTE_LOGIN,
+       CE_REMOTE_CERTIFICATE, CE_REMOTE_ENCRYPTION, CE_REMOTE_UNKNOWN_HOST, CE_REMOTE_CHANGED_HOST,
+       CE_REMOTE_NETWORK, CE_REMOTE_CANCELLED, CE_REMOTE_INVALID_NAME, CE_REMOTE_UNSUPPORTED, CE_REMOTE_FAILED };
+
+/* Las cadenas son UTF-8 y ninguna puede ser NULL. */
+typedef struct {
+    const char *id;
+    const char *name;
+    int protocol;
+    const char *host;
+    int port; /* 0: el del protocolo. */
+    const char *user;
+    const char *path;
+    const char *fingerprint;
+    int passive;
+    int remember;
+} CEServerProfile;
+
+typedef struct CEServers CEServers;
+typedef struct CEServerTest CEServerTest;
+
+/* Las contraseñas recordadas van cifradas a passwords_file. NULL si falta memoria. Se usa desde un solo hilo.
+   No se usa el Llavero de macOS: sin firma de Apple pide permiso tras cada compilación. */
+CEServers *ce_servers_open(const char *profiles_file, const char *passwords_file);
+void ce_servers_free(CEServers *servers);
+/* 0 si el archivo de perfiles existe y no se pudo leer. */
+int ce_servers_readable(const CEServers *servers);
+int ce_servers_count(const CEServers *servers);
+/* out es prestado: vence al guardar o eliminar. Devuelve 0 si no hay tal índice. */
+int ce_servers_get(const CEServers *servers, int index, CEServerProfile *out);
+int ce_server_problem(const CEServerProfile *profile);
+/* Con id vacío crea uno. id_out recibe el identificador. Una contraseña vacía olvida
+   la que hubiera; NULL la deja como está, salvo que el perfil ya no la recuerde. */
+int ce_servers_save(CEServers *servers, const CEServerProfile *profile, const char *password, char *id_out,
+                    int id_size);
+int ce_servers_remove(CEServers *servers, const char *id);
+/* La recordada o la de esta sesión; NULL si no hay. Vence en la siguiente llamada. */
+const char *ce_servers_password(CEServers *servers, const char *id);
+int ce_server_default_port(int protocol);
+
+/* Copia el perfil y la contraseña. */
+CEServerTest *ce_server_test_new(const CEServerProfile *profile, const char *password);
+/* Bloquea: se llama desde otro hilo. Devuelve CE_REMOTE_OK o el fallo. */
+int ce_server_test_run(CEServerTest *test);
+/* Desde cualquier hilo mientras run sigue. */
+void ce_server_test_cancel(CEServerTest *test);
+/* Tras run. connected: 1 si el fallo es de la carpeta y no del acceso. */
+int ce_server_test_connected(const CEServerTest *test);
+const char *ce_server_test_fingerprint(const CEServerTest *test);
+const char *ce_server_test_detail(const CEServerTest *test);
+void ce_server_test_free(CEServerTest *test);
+
+#ifdef __cplusplus
+}
+#endif

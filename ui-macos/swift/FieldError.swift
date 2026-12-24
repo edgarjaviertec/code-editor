@@ -2,15 +2,18 @@ import AppKit
 
 /// Borde rojo y globo con el motivo para cualquier vista.
 /// Aparece y se quita al momento; `delay` permite esperar a que se deje de escribir. El globo va arriba; con
-/// `below`, debajo, para los campos pegados al borde superior de la ventana.
+/// `below`, debajo, para los campos pegados al borde superior de la ventana. Con `warning` va en amarillo:
+/// avisa de algo que no impide seguir.
 enum FieldError {
     private static var states: [ObjectIdentifier: State] = [:]
 
-    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0, below: Bool = false) {
+    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0, below: Bool = false,
+                     warning: Bool = false) {
         let key = ObjectIdentifier(control)
         let state = states[key] ?? State(control)
         states[key] = state
         state.below = below
+        state.colors = warning ? amber : error
         state.schedule(message, after: delay)
     }
 
@@ -23,7 +26,19 @@ enum FieldError {
         states.removeValue(forKey: ObjectIdentifier(control))?.remove()
     }
 
-    private static let red = NSColor(srgbRed: 224 / 255, green: 82 / 255, blue: 82 / 255, alpha: 1)
+    private struct Colors {
+        /// Borde del campo, fondo, borde y texto del globo.
+        let field, fill, edge, text: NSColor
+    }
+
+    private static func rgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
+    }
+
+    private static let error = Colors(field: rgb(224, 82, 82), fill: rgb(255, 242, 243),
+                                      edge: rgb(237, 155, 163), text: rgb(60, 30, 30))
+    private static let amber = Colors(field: rgb(214, 158, 0), fill: rgb(255, 248, 220),
+                                      edge: rgb(232, 196, 84), text: rgb(70, 52, 0))
     private static let gap: CGFloat = 8
 
     private final class Border: NSView {
@@ -34,6 +49,7 @@ enum FieldError {
         private weak var control: NSView?
         private var pending: Timer?
         var below = false
+        var colors = FieldError.error
         private(set) var message = ""
         private var border: Border?
         private var panel: NSPanel?
@@ -68,7 +84,7 @@ enum FieldError {
 
             let border = Border()
             border.wantsLayer = true
-            border.layer?.borderColor = FieldError.red.cgColor
+            border.layer?.borderColor = colors.field.cgColor
             border.layer?.borderWidth = 1
             border.layer?.cornerRadius = 5
             control.addSubview(border)
@@ -84,13 +100,13 @@ enum FieldError {
             panel.hidesOnDeactivate = false
             let box = NSView()
             box.wantsLayer = true
-            box.layer?.backgroundColor = NSColor(srgbRed: 1, green: 242 / 255, blue: 243 / 255, alpha: 1).cgColor
-            box.layer?.borderColor = NSColor(srgbRed: 237 / 255, green: 155 / 255, blue: 163 / 255, alpha: 1).cgColor
+            box.layer?.backgroundColor = colors.fill.cgColor
+            box.layer?.borderColor = colors.edge.cgColor
             box.layer?.borderWidth = 1
             box.layer?.cornerRadius = 6
             let label = NSTextField(wrappingLabelWithString: "")
             label.font = .systemFont(ofSize: 12)
-            label.textColor = NSColor(srgbRed: 60 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1)
+            label.textColor = colors.text
             label.isSelectable = false
             box.addSubview(label)
             panel.contentView = box

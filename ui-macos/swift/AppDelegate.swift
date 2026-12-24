@@ -4,6 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindow?
     private var startupURLs: [URL] = []
     private var finishedLaunching = false
+    private var servers: ServersWindow?
 
     // El motor debe existir antes de que Finder pida abrir archivos.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -143,6 +144,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.toggleSidebar()
     }
 
+    @objc func manageServers(_ sender: Any?) {
+        guard servers == nil, let window = NSApp.mainWindow, window.attachedSheet == nil,
+              let store = ServerStore() else { return }
+        let next = ServersWindow(store: store)
+        next.onClose = { [weak self] in self?.servers = nil }
+        servers = next
+        next.present(on: window)
+    }
+
     @objc func openDocument(_ sender: Any?) {
         mainWindow?.files.choose()
     }
@@ -198,6 +208,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(file, localized("New Window"), #selector(newWindow(_:)), "n")
         add(file, localized("Open…"), #selector(openDocument(_:)), "o")
         add(file, localized("Open Folder…"), #selector(addFolder(_:)), "")
+        let remoteItem = NSMenuItem(title: "FTP/SFTP", action: nil, keyEquivalent: "")
+        remoteItem.submenu = NSMenu(title: "FTP/SFTP")
+        add(remoteItem.submenu!, localized("Manage Servers…"), #selector(manageServers(_:)), "")
+        file.addItem(remoteItem)
         file.addItem(.separator())
         add(file, localized("Save"), #selector(saveDocument(_:)), "s")
         add(file, localized("Save As…"), #selector(saveDocumentAs(_:)), "s", [.command, .shift])

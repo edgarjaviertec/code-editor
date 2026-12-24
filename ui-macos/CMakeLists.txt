@@ -25,6 +25,8 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/Controls.swift
     swift/ContentPreview.swift
     swift/SurroundField.swift
+    swift/Servers.swift
+    swift/ServersWindow.swift
     swift/RowMap.swift
     swift/ViewLine.swift
     swift/FindBar.swift
@@ -65,4 +67,4 @@ endforeach()
 target_compile_options(code_editor_mac PRIVATE
     "SHELL:-import-objc-header \"${bridging_header}\"")
 # c++ es el runtime que necesitan las bibliotecas del motor.
-target_link_libraries(code_editor_mac PRIVATE editor_c_api c++)
+target_link_libraries(code_editor_mac PRIVATE editor_c_api editor_remote_c_api c++)

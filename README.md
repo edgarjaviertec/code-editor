@@ -98,12 +98,15 @@ ctest --test-dir build/core --output-on-failure --no-tests=error
 
 ## Transporte SFTP, FTPS y FTP
 
-El módulo de `net/` todavía no está conectado a las aplicaciones; se compila aparte con
-`-DEDITOR_BUILD_REMOTE=ON`. Requiere libcurl, libssh2 1.11 y OpenSSL (en Devuan: `libcurl4-openssl-dev`,
+Las aplicaciones incluyen el módulo de `net/`, así que compilarlas requiere libcurl, libssh2 1.11 y OpenSSL (en Devuan: `libcurl4-openssl-dev`,
 `libssh2-1-dev` y `libssl-dev`). En Mac se usa la libcurl del sistema, que no trae SFTP, y se enlazan
 estáticas libssh2 y OpenSSL desde un prefijo propio indicado en `CMAKE_PREFIX_PATH`. libssh2 1.11.1
 tiene fallos de seguridad corregidos después de publicarse: usa una copia con esos parches, como la de
-Debian.
+Debian. Por ahora solo la aplicación de macOS tiene la ventana de servidores (Archivo → FTP/SFTP);
+las contraseñas que se piden recordar se guardan cifradas, con una clave ligada al equipo. Eso protege
+copias y respaldos del archivo, no frente a un programa que corra con tu usuario.
+
+Para compilar y probar solo el transporte:
 
 ```sh
 cmake -S . -B build/net -G Ninja -DEDITOR_UI=none -DEDITOR_BUILD_REMOTE=ON -DBUILD_TESTING=ON

@@ -404,6 +404,156 @@ func drawFieldBox(_ bounds: NSRect, enabled: Bool = true, focused: Bool = false,
     box.stroke()
 }
 
+/// El campo de contraseñas, con el marco y el foco de los demás.
+final class SecretField: NSSecureTextField {
+    override class var cellClass: AnyClass? {
+        get { SecretFieldCell.self }
+        set {}
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        font = .systemFont(ofSize: NSFont.systemFontSize)
+        (cell as? NSTextFieldCell)?.isScrollable = true
+        (cell as? NSTextFieldCell)?.usesSingleLineMode = true
+        (cell as? NSTextFieldCell)?.isEditable = true
+        (cell as? NSTextFieldCell)?.isSelectable = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("El campo se crea solo desde código") }
+
+    override func becomeFirstResponder() -> Bool {
+        defer { needsDisplay = true }
+        return super.becomeFirstResponder()
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        needsDisplay = true
+    }
+}
+
+private final class SecretFieldCell: NSSecureTextFieldCell {
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        drawFieldBox(cellFrame, enabled: isEnabled,
+                     focused: (controlView as? NSTextField)?.currentEditor() != nil
+                         && controlView.window?.isKeyWindow == true)
+        drawInterior(withFrame: cellFrame, in: controlView)
+    }
+
+    // El texto y su editor, centrados y separados del borde como en los otros campos.
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        // «cellSize» devuelve aquí el alto entero: se mide la línea de la fuente.
+        let height = ceil(font.map { $0.ascender - $0.descender + $0.leading } ?? 16)
+        return NSRect(x: rect.minX + 5, y: rect.minY + ((rect.height - height) / 2).rounded(),
+                      width: max(0, rect.width - 10), height: height)
+    }
+
+    // Al escribir, el sistema no pregunta por «drawingRect»: sin esto el texto sube.
+    override func edit(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: drawingRect(forBounds: rect), in: view, editor: editor, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int,
+                         length: Int) {
+        super.select(withFrame: drawingRect(forBounds: rect), in: view, editor: editor, delegate: delegate,
+                     start: start, length: length)
+    }
+}
+
+/// Un desplegable con el marco y la flecha del campo de la máscara: se elige, no se escribe.
+final class SelectField: NSControl {
+    private let arrow: DropButton
+    var items: [String] = [] {
+        didSet { needsDisplay = true }
+    }
+    var selectedIndex = 0 {
+        didSet {
+            needsDisplay = true
+            setAccessibilityValue(title)
+        }
+    }
+    private var title: String { items.indices.contains(selectedIndex) ? items[selectedIndex] : "" }
+
+    init(label: String) {
+        arrow = DropButton(label: label)
+        super.init(frame: .zero)
+        focusRingType = .none
+        addSubview(arrow)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popUpButton)
+        setAccessibilityLabel(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("El desplegable se crea solo desde código") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    // Toda la caja abre la lista, también sobre la flecha.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return true
+    }
+
+    override func layout() {
+        super.layout()
+        // Donde la pone el campo de búsqueda entre sus botones.
+        arrow.frame = NSRect(x: bounds.maxX - 26, y: 1, width: 22, height: bounds.height - 2)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawFieldBox(bounds, focused: window?.firstResponder === self && window?.isKeyWindow == true)
+        let text = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.labelColor])
+        text.draw(at: NSPoint(x: 10, y: ((bounds.height - text.size().height) / 2).rounded()))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        open()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Espacio y flecha abajo.
+        if [49, 125].contains(event.keyCode) { return open() }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        open()
+        return true
+    }
+
+    private func open() {
+        let menu = NSMenu()
+        for (index, item) in items.enumerated() {
+            let entry = menu.addItem(withTitle: item, action: #selector(choose(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.tag = index
+            entry.state = index == selectedIndex ? .on : .off
+        }
+        menu.minimumWidth = bounds.width
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+    }
+
+    @objc private func choose(_ item: NSMenuItem) {
+        guard item.tag != selectedIndex else { return }
+        selectedIndex = item.tag
+        sendAction(action, to: target)
+    }
+}
+
 /// El texto no pasa por debajo de lo que el campo lleva dentro.
 private final class SearchFieldCell: NSSearchFieldCell {
     var reserved: CGFloat = 0

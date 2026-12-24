@@ -24,6 +24,11 @@ elseif(ui STREQUAL "appkit" AND NOT APPLE)
     message(FATAL_ERROR "La interfaz AppKit solo se compila en macOS")
 endif()
 
+# Las interfaces llevan el transporte; la opción queda para compilarlo sin ellas.
+if(NOT ui STREQUAL "none")
+    set(EDITOR_BUILD_REMOTE ON)
+endif()
+
 include(cmake/Product.cmake)
 
 # Sin salida declarada, se ejecuta en cada compilación.
