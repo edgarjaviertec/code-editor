@@ -33,9 +33,8 @@ double fontHeight(ui::TextLayoutMode mode, double zoom)
     return ui::FontMetrics(editorFont(zoom), mode.scale, mode.hinted).heightF();
 }
 
-std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpan> spans)
+std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpan> spans, const EditorTheme &theme)
 {
-    const EditorTheme theme = EditorTheme::current();
     std::vector<ui::TextFormatRange> formats;
     formats.reserve(spans.size());
     for (const auto &span : spans) {
@@ -51,15 +50,17 @@ std::vector<ui::TextFormatRange> syntaxFormats(std::span<const editor::SyntaxSpa
 }
 
 CodeLayout::CodeLayout(std::string text, ui::TextLayoutMode mode, double zoom,
-                       std::span<const editor::SyntaxSpan> spans, std::optional<ui::Color> color, int tabSize)
+                       std::span<const editor::SyntaxSpan> spans, std::optional<ui::Color> color, int tabSize,
+                       std::optional<bool> dark)
     : m_layout(std::move(text), editorFont(zoom), mode.scale, mode.hinted)
 {
     // Sin ajuste de línea, como text-editor: cambia el reparto de los avances.
     m_layout.setWrap(ui::TextLayout::Wrap::None);
     m_layout.setTabStopDistance(tabSize * digitWidth(mode, zoom));
-    m_layout.setDefaultColor(color.value_or(EditorTheme::current().text));
+    const EditorTheme theme = dark ? EditorTheme::of(*dark) : EditorTheme::current();
+    m_layout.setDefaultColor(color.value_or(theme.text));
     if (!spans.empty())
-        m_layout.setFormats(syntaxFormats(spans));
+        m_layout.setFormats(syntaxFormats(spans, theme));
     lay(m_layout, lineInset(mode, zoom));
 }
 

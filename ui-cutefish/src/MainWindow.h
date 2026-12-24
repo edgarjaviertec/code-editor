@@ -58,6 +58,8 @@ public:
     void changeFormat(std::function<void(editor::Document &)> action);
     void chooseFolder();
     void openFind(bool replace = false);
+    void findStep(bool backwards);
+    void selectAllOccurrences();
     void openPalette();
     void openLinePalette();
     void openContentSearch(const std::string &directory = {});
@@ -107,7 +109,7 @@ private:
     editor::WindowId m_id;
     editor::DocumentId m_current = 0;
     /// Los documentos en el orden de la barra.
-    std::string selectedLineText() const;
+    std::string selectedText() const;
     /// Con el cursor en la vista previa, «Guardar» es de su archivo y no de la pestaña.
     void saveFocused(bool as);
     /// La carpeta señalada en la barra lateral, si fue lo último que se usó.

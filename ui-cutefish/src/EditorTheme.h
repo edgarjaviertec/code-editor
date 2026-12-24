@@ -21,13 +21,15 @@ struct EditorTheme {
     ui::Color selection;
     /// La franja de la fila donde está el cursor principal.
     ui::Color currentLine;
-    /// El fondo de las coincidencias de «Buscar en archivos».
+    /// El fondo de las coincidencias de «Buscar en archivos»: opaco y claro en los dos temas, así que el texto que
+    /// va encima usa los colores del claro.
     ui::Color matchMark;
     /// Uno por estilo semántico del motor (`editor::SyntaxStyle`); el cero es el texto.
     ui::Color styles[15];
 
     /// El tema de ahora, con el color de acento para la selección.
     static EditorTheme current();
+    static EditorTheme of(bool dark);
     /// El fondo del área de texto, que también toma la ventana.
     static ui::Color windowBackground(bool dark);
 };

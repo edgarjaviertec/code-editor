@@ -24,6 +24,8 @@ class ListView;
 /// Goto Anything: un campo y la lista de archivos de las carpetas de la ventana. El índice
 /// se recorre en segundo plano, de un tramo en un tramo, y se reutiliza mientras las raíces
 /// sigan vigentes.
+class SearchArea;
+
 class FilePalette final : public cutefish::ui::View {
 public:
     explicit FilePalette(editor::Workspace &workspace);
@@ -62,7 +64,7 @@ public:
 
     std::function<void(const std::string &path)> onOpenFile;
     std::function<void()> onAddFolder;
-    /// El texto elegido en el documento; vacío si no hay o abarca varias líneas.
+    /// El texto elegido en el documento; vacío si no hay.
     std::function<std::string()> onSelectedText;
     /// Los documentos modificados, para buscar en ellos en vez de en el disco.
     std::function<std::vector<editor::UnsavedText>()> onUnsavedTexts;
@@ -193,6 +195,8 @@ private:
     int m_selected = -1;
     std::string m_status;
     Field *m_field = nullptr;
+    /// El campo de «Buscar en archivos».
+    SearchArea *m_contentField = nullptr;
     cutefish::ui::Label *m_statusLabel = nullptr;
     cutefish::ui::ListView *m_list = nullptr;
 };

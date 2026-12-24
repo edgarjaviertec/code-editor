@@ -15,9 +15,10 @@ namespace ui = cutefish::ui;
 /// Las columnas son bytes UTF-8.
 class CodeLayout {
 public:
-    /// Sin `color`, el del texto del tema. `tabSize` es el ancho de una tabulación en dígitos.
+    /// Sin `color`, el del texto del tema; `dark` fuerza los colores de un tema. `tabSize` es el ancho de una tabulación en dígitos.
     CodeLayout(std::string text, ui::TextLayoutMode mode, double zoom = 1, std::span<const editor::SyntaxSpan> spans = {},
-               std::optional<ui::Color> color = {}, int tabSize = 4);
+               std::optional<ui::Color> color = {}, int tabSize = 4,
+               std::optional<bool> dark = {});
 
     /// Alto de una fila: 1,4 veces el de la fuente, como en text-editor de Cutefish.
     static double lineHeight(ui::TextLayoutMode mode, double zoom = 1);

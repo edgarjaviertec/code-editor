@@ -51,6 +51,9 @@ constexpr const char *tabMimeType = "application/x-code-editor-tab";
 }
 
 /// El contenido de la ventana emergente de la paleta.
+// El toolkit solo nombra F1 y F4; las teclas de función son consecutivas.
+static constexpr uint32_t kF3 = ui::key::F1 + 2;
+
 class MainWindow::PaletteHost : public ui::View {
 protected:
     void layout() override
@@ -308,7 +311,9 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_canvas->setLayoutHints({.fillWidth = true, .fillHeight = true});
     // Marca la pestaña como modificada y pone al día el título.
     m_canvas->onChange = [this] { sync(); };
+    // La barra va sobre el texto: necesita el lienzo para crearse, así que este se pasa debajo después.
     m_findBar = editing->addChild<FindBar>(m_files.engine(), *m_canvas);
+    editing->raiseChild(scroll);
     m_status = editing->addChild<StatusBar>();
     m_status->setLayoutHints({.fillWidth = true});
     m_status->onZoomClicked = [this] { m_canvas->resetZoom(); };
@@ -332,7 +337,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_palette->setVisible(false);
     m_palette->onRelayout = [this] { placePalette(); };
     m_palette->onRestoreFocus = [this] { m_canvas->setFocus(); };
-    m_palette->onSelectedText = [this] { return selectedLineText(); };
+    m_palette->onSelectedText = [this] { return selectedText(); };
     m_palette->onZoom = [this] { return m_canvas->zoom(); };
     m_palette->onCurrentPath = [this] {
         const editor::Document *document = m_files.engine().document(m_current);
@@ -464,6 +469,9 @@ void MainWindow::addShortcuts(ui::Window &window)
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'o', [this] { chooseFolder(); });
     shortcut(ui::ControlModifier, 'f', [this] { openFind(); });
     shortcut(ui::ControlModifier, 'r', [this] { openFind(true); });
+    shortcut(0, kF3, [this] { findStep(false); });
+    shortcut(ui::ShiftModifier, kF3, [this] { findStep(true); });
+    shortcut(ui::ControlModifier | ui::AltModifier | ui::ShiftModifier, 'j', [this] { selectAllOccurrences(); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'f', [this] { openContentSearch(); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
@@ -602,6 +610,10 @@ void MainWindow::buildMenu()
     editing->addSeparator();
     add(editing, tr("Find…"), [this] { openFind(); }, "f", control);
     add(editing, tr("Replace…"), [this] { openFind(true); }, "r", control);
+    add(editing, tr("Find Next"), [this] { findStep(false); }, "F3");
+    add(editing, tr("Find Previous"), [this] { findStep(true); }, "F3", ui::ShiftModifier);
+    add(editing, tr("Select All Occurrences"), [this] { selectAllOccurrences(); }, "j",
+        control | ui::AltModifier | ui::ShiftModifier);
     add(editing, tr("Find in Files…"), [this] { openContentSearch(); }, "f", control | ui::ShiftModifier);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
     add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
@@ -678,23 +690,28 @@ void MainWindow::openFind(bool replace)
     m_findBar->open(replace);
 }
 
+void MainWindow::findStep(bool backwards)
+{
+    m_palette->close(false);
+    m_findBar->step(backwards);
+}
+
+void MainWindow::selectAllOccurrences()
+{
+    m_palette->close(false);
+    m_findBar->selectAllOccurrences();
+}
+
 void MainWindow::openPalette()
 {
     m_findBar->close();
     m_palette->open();
 }
 
-std::string MainWindow::selectedLineText() const
+std::string MainWindow::selectedText() const
 {
     const editor::Document *document = m_files.engine().document(m_current);
-    if (!document)
-        return {};
-    const editor::Selections &all = document->selections();
-    const editor::Selection &one = all.items[all.primary];
-    if (one.cursor.line != one.anchor.line || one.cursor.column == one.anchor.column)
-        return {};
-    const auto [from, to] = std::minmax(one.cursor.column, one.anchor.column);
-    return document->buffer().line(one.cursor.line).substr(from, to - from);
+    return document ? document->buffer().text(document->primaryRange()) : std::string();
 }
 
 void MainWindow::openContentSearch(const std::string &directory)

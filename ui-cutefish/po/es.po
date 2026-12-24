@@ -100,41 +100,17 @@ msgstr "Buscar"
 msgid "Replace"
 msgstr "Reemplazar"
 
-msgid "Contains"
-msgstr "Contiene"
-
-msgid "Whole Word"
-msgstr "Palabra completa"
-
-msgid "Starts With"
-msgstr "Empieza por"
-
-msgid "Ends With"
-msgstr "Termina en"
-
 msgid "Regular Expression"
 msgstr "Expresión regular"
 
 msgid "Match Case"
 msgstr "Distinguir mayúsculas"
 
-msgid "Find in selection only"
-msgstr "Buscar solo en la selección"
-
 msgid "Previous Match"
 msgstr "Coincidencia anterior"
 
 msgid "Next Match"
 msgstr "Coincidencia siguiente"
-
-msgid "Find All"
-msgstr "Buscar todas"
-
-msgid "Select all matches"
-msgstr "Seleccionar todas las coincidencias"
-
-msgid "Done"
-msgstr "Listo"
 
 msgid "Replace the match"
 msgstr "Reemplazar la coincidencia"
@@ -147,9 +123,6 @@ msgstr "Reemplazar todas las coincidencias"
 
 msgid "The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."
 msgstr "La expresión tarda demasiado en evaluarse. Simplifícala; evita repeticiones anidadas como (a+)+."
-
-msgid "The document changed. Reopen the search."
-msgstr "El documento cambió. Vuelve a abrir la búsqueda."
 
 msgid "Invalid pattern"
 msgstr "Patrón inválido"
@@ -457,3 +430,27 @@ msgstr "Carpeta"
 
 msgid "Search in:"
 msgstr "Buscar en:"
+
+msgid "More"
+msgstr "Más"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "{position} of {count}"
+msgstr "{position} de {count}"
+
+msgid "Regular expressions can't span lines"
+msgstr "Las expresiones regulares no cruzan líneas"
+
+msgid "Find Next"
+msgstr "Buscar siguiente"
+
+msgid "Find Previous"
+msgstr "Buscar anterior"
+
+msgid "Select All Occurrences"
+msgstr "Seleccionar todas las apariciones"

@@ -150,12 +150,12 @@ int CodeCanvas::visibleStart(int line) const
     return document() && m_preedit.empty() ? document()->viewStart(line) : line;
 }
 
-CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale) const
+CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale, std::optional<bool> dark) const
 {
     const auto *current = document();
     if (current && !current->folds().empty() && m_preedit.empty()) {
         const editor::ViewLine view = editor::viewLine(*current, displayIndex);
-        return CodeLayout(view.text, scale, m_zoom, view.spans, {}, tabSize());
+        return CodeLayout(view.text, scale, m_zoom, view.spans, {}, tabSize(), dark);
     }
     const auto s = selection();
     const auto start = startOf(s);
@@ -166,7 +166,7 @@ CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale) co
     // La línea compuesta usa texto provisional y no comparte intervalos con el búfer.
     const auto spans = current && (!composing || displayIndex != start.line)
         ? current->syntaxSpans(index) : std::span<const editor::SyntaxSpan>();
-    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans, {}, tabSize());
+    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans, {}, tabSize(), dark);
 }
 
 editor::TextPosition CodeCanvas::caret() const
@@ -650,10 +650,16 @@ void CodeCanvas::paint(ui::Painter &painter)
                 currentRowTop = y;
                 painter.fillRect({0, y, geometry().width, height}, theme.currentLine);
             }
+            std::vector<ui::RectF> marked;
             if (const auto found = m_marks.find(i); found != m_marks.end() && view.markers.empty()) {
                 for (const Mark &mark : found->second) {
-                    if (mark.to <= length && text.compare(mark.from, mark.to - mark.from, mark.bytes) == 0)
-                        box(mark.from, mark.to, y + 2, height - 4, theme.matchMark);
+                    if (mark.to > length || text.compare(mark.from, mark.to - mark.from, mark.bytes) != 0)
+                        continue;
+                    box(mark.from, mark.to, y + 2, height - 4, theme.matchMark);
+                    const int low = std::max(mark.from, start);
+                    const int high = std::min(mark.to, end);
+                    if (low < high)
+                        marked.push_back({x(low), y + 2, x(std::min(high, length)) - x(low), height - 4});
                 }
             }
             for (auto index = current; index < after; ++index) {
@@ -696,6 +702,16 @@ void CodeCanvas::paint(ui::Painter &painter)
                 painter.clip({from, y, (isLast ? geometry().width : x(end)) - from, height});
                 layout.draw(painter, {dx, y});
                 painter.restore();
+            }
+            // La marca es clara también en oscuro: encima, el mismo texto con los colores del tema claro.
+            if (!marked.empty()) {
+                auto ink = lineLayout(i, scale, false);
+                for (const ui::RectF &rect : marked) {
+                    painter.save();
+                    painter.clip(rect);
+                    ink.draw(painter, {dx, y});
+                    painter.restore();
+                }
             }
             if (!m_preedit.empty() && i == composedStart.line)
                 box(composedStart.column, composedStart.column + static_cast<int>(m_preedit.size()), y + height - 2, 1, theme.text);

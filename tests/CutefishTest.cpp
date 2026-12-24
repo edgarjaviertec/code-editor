@@ -17,7 +17,6 @@
 #include "ui/keys.h"
 #include "ui/label.h"
 #include "ui/list_view.h"
-#include "ui/row_combo_box.h"
 #include "ui/image.h"
 #include "ui/test_driver.h"
 #include "ui/text_field.h"
@@ -571,7 +570,7 @@ TEST_F(CutefishTest, RendersSecondaryWithPrimaryOffscreen)
     EXPECT_GT(changed, 20);
 }
 
-TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
+TEST_F(CutefishTest, FindBarPrefillsStepsAndSelectsAll)
 {
     MainWindow &window = files.newWindow();
     window.show();
@@ -580,45 +579,82 @@ TEST_F(CutefishTest, FindBarKeepsScopeAndRestoresFocus)
     ASSERT_NE(canvas, nullptr);
     auto &document = *engine.document(window.currentDocument());
     ASSERT_TRUE(document.insertText("apple banana apple\ncherry apple"));
-    document.setSelections({{{{1, 12}, {0, 6}}}, 0});
+    document.setSelections({{{{0, 5}, {0, 0}}}, 0});
     canvas->setFocus();
     driver->typeKey('f', ui::ControlModifier);
     ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
     driver->layout();
     auto *bar = driver->find<FindBar>("editor:find");
     ASSERT_NE(bar, nullptr);
-    driver->typeText("apple");
-    ASSERT_TRUE(driver->click("editor:findInSelection"));
-    ASSERT_TRUE(driver->click("editor:findQuery"));
+    // Lo seleccionado es lo que se busca y la barra va sobre el texto.
+    EXPECT_LT(bar->geometry().y, canvas->parent()->geometry().y);
     driver->typeKey(ui::key::Return);
     EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 13}));
     driver->typeKey(ui::key::Return, ui::ShiftModifier);
-    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{1, 7}));
-    ASSERT_TRUE(driver->click("editor:findAll"));
-    EXPECT_FALSE(bar->isVisible());
-    EXPECT_TRUE(canvas->hasFocus());
-    ASSERT_EQ(document.selections().items.size(), 2u);
-    driver->typeText("X");
-    EXPECT_EQ(document.buffer().line(0), "apple banana X");
-    EXPECT_EQ(document.buffer().line(1), "cherry X");
-    driver->typeKey('z', ui::ControlModifier);
-    EXPECT_EQ(document.selections().items.size(), 2u);
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 0}));
 
-    driver->typeKey('f', ui::ControlModifier);
-    ASSERT_TRUE(Driver::waitFor([&] { return bar->isVisible(); }));
-    driver->layout();
-    driver->typeText("(");
-    auto *mode = driver->find<ui::RowComboBox>("editor:findMode");
-    ASSERT_NE(mode, nullptr);
-    mode->setCurrentIndex(4);
-    const auto before = document.selections();
-    ASSERT_TRUE(driver->click("editor:findAll"));
-    EXPECT_EQ(document.selections(), before);
-    auto *status = driver->find<ui::Label>("editor:findStatus");
-    ASSERT_NE(status, nullptr);
-    EXPECT_EQ(status->text(), "Invalid pattern");
     driver->typeKey(ui::key::Escape);
     EXPECT_FALSE(bar->isVisible());
+    EXPECT_TRUE(canvas->hasFocus());
+    // F3 la muestra y salta sin sacar el cursor del código.
+    driver->typeKey(ui::key::F1 + 2);
+    ASSERT_TRUE(Driver::waitFor([&] { return document.primaryRange().start == editor::TextPosition{0, 13}; }));
+    EXPECT_TRUE(bar->isVisible());
+    EXPECT_TRUE(canvas->hasFocus());
+
+    driver->typeKey('j', ui::ControlModifier | ui::AltModifier | ui::ShiftModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return document.selections().items.size() == 3; }));
+    EXPECT_FALSE(bar->isVisible());
+    driver->typeText("X");
+    EXPECT_EQ(document.buffer().line(0), "X banana X");
+    EXPECT_EQ(document.buffer().line(1), "cherry X");
+}
+
+TEST_F(CutefishTest, FindBarGrowsWithSeveralLinesAndRejectsThemAsRegex)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("one\ntwo\none\ntwo"));
+    document.setSelections({{{{0, 0}, {0, 0}}}, 0});
+    canvas->setFocus();
+    driver->typeKey('f', ui::ControlModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
+    driver->layout();
+    auto *bar = driver->find<FindBar>("editor:find");
+    ASSERT_NE(bar, nullptr);
+    const double one = bar->geometry().height;
+    driver->typeText("one");
+    driver->typeKey(ui::key::Return, ui::AltModifier);
+    driver->typeText("two");
+    driver->layout();
+    EXPECT_GT(bar->geometry().height, one);
+    driver->typeKey(ui::key::Return);
+    EXPECT_EQ(document.primaryRange().start, (editor::TextPosition{0, 0}));
+    EXPECT_EQ(document.primaryRange().end, (editor::TextPosition{1, 3}));
+    ASSERT_TRUE(driver->click("editor:findRegex"));
+    auto *status = driver->find<ui::Label>("editor:findStatus");
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->text(), "Regular expressions can't span lines");
+}
+
+TEST_F(CutefishTest, FindInFilesStartsWithTheSeveralLinesSelected)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    auto &document = *engine.document(window.currentDocument());
+    ASSERT_TRUE(document.insertText("one\ntwo\nthree"));
+    document.setSelections({{{{1, 3}, {0, 0}}}, 0});
+    canvas->setFocus();
+    driver->typeKey('f', ui::ControlModifier | ui::ShiftModifier);
+    ASSERT_TRUE(Driver::waitFor([&] { return window.palette().isOpen(); }));
+    EXPECT_EQ(window.palette().query(), "one\ntwo");
 }
 
 TEST_F(CutefishTest, FindBarSaysWhenASearchIsTooCostly)
@@ -635,13 +671,11 @@ TEST_F(CutefishTest, FindBarSaysWhenASearchIsTooCostly)
     ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
     driver->layout();
     driver->typeText("(a+)+$");
-    auto *mode = driver->find<ui::RowComboBox>("editor:findMode");
-    ASSERT_NE(mode, nullptr);
-    mode->setCurrentIndex(4);
+    ASSERT_TRUE(driver->click("editor:findRegex"));
     auto *status = driver->find<ui::Label>("editor:findStatus");
     ASSERT_NE(status, nullptr);
     const auto before = document.selections();
-    ASSERT_TRUE(driver->click("editor:findAll"));
+    ASSERT_TRUE(driver->click("editor:findNext"));
     EXPECT_EQ(document.selections(), before);
     EXPECT_EQ(status->text(), "Costly expression");
 }
@@ -660,13 +694,11 @@ TEST_F(CutefishTest, FindBarCountFollowsEditsMadeWhileItIsOpen)
     ASSERT_TRUE(Driver::waitFor([&] { return driver->shows("editor:find"); }));
     driver->layout();
     driver->typeText("foo");
-    auto *status = driver->find<ui::Label>("editor:findStatus");
-    ASSERT_NE(status, nullptr);
-    ASSERT_TRUE(Driver::waitFor([&] { return status->text() == "2 matches"; }));
+    ASSERT_TRUE(Driver::waitFor([&] { return driver->showsText("2 matches"); }));
     // Se edita el texto con la barra abierta y la consulta intacta.
     canvas->setFocus();
     driver->typeText(" foo");
-    EXPECT_TRUE(Driver::waitFor([&] { return status->text() == "3 matches"; }));
+    EXPECT_TRUE(Driver::waitFor([&] { return driver->showsText("3 matches"); }));
 }
 
 TEST_F(CutefishTest, ReplaceFromBarIsOneUndoStep)

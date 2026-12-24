@@ -1,6 +1,7 @@
 #include "FilePalette.h"
 
 #include "CodeLayout.h"
+#include "SearchArea.h"
 #include "EditorTheme.h"
 #include "base/i18n.h"
 #include "base/event_loop.h"
@@ -240,8 +241,7 @@ private:
         const double top = (geometry().height - line) / 2;
         painter.save();
         painter.clip({x, 0, std::max(0.0, m_folder->geometry().x - 10 - x), geometry().height});
-        // Sobre la selección la marca es opaca, para que siga siendo amarilla.
-        const ui::Color mark = selected ? ui::Color::rgb(0x99741C) : theme.matchMark;
+        std::vector<ui::RectF> marked;
         for (const auto &[start, end] : row.ranges) {
             const int from = std::max(start - row.snippetStart - skip, 0);
             const int to = std::min(end - row.snippetStart - skip, shown);
@@ -249,9 +249,25 @@ private:
                 continue;
             const double left = code.cursorToX(prefix.size() + from);
             const double right = code.cursorToX(prefix.size() + to);
-            painter.fillRect({x + left, top + 2, right - left, line - 4}, mark);
+            marked.push_back({x + left, top + 2, right - left, line - 4});
+            painter.fillRect(marked.back(), theme.matchMark);
         }
         code.draw(painter, {x, top});
+        // La marca es clara también en oscuro y en la fila elegida: encima, los colores del tema claro.
+        std::vector<editor::SyntaxSpan> all;
+        for (editor::SyntaxSpan span : row.spans) {
+            const int from = std::max(span.start - row.snippetStart - skip, 0);
+            const int to = std::min(span.start + span.length - row.snippetStart - skip, shown);
+            if (from < to)
+                all.push_back({static_cast<int>(prefix.size()) + from, to - from, span.style});
+        }
+        CodeLayout ink(prefix + row.snippet.substr(skip), mode, zoom, all, {}, 4, false);
+        for (const ui::RectF &rect : marked) {
+            painter.save();
+            painter.clip(rect);
+            ink.draw(painter, {x, top});
+            painter.restore();
+        }
         painter.restore();
     }
 
@@ -301,7 +317,29 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     setName("editor:palette");
     m_field = addChild<Field>(*this);
     m_field->setName("editor:paletteQuery");
-    m_field->onTextChanged = [this] { updateQuery(m_field->text()); };
+    m_field->onTextChanged = [this] {
+        // En «Buscar en archivos» escribe el otro campo.
+        if (!m_contentMode)
+            updateQuery(m_field->text());
+    };
+
+    // Varias líneas, como lo que se puede seleccionar en el texto. Sin borde de foco, como el otro campo.
+    m_contentField = addChild<SearchArea>("search", tr("Find in Files"));
+    m_contentField->setFocusBorder(false);
+    m_contentField->setEditorName("editor:paletteContent");
+    m_contentField->setVisible(false);
+    m_contentField->onTextChanged = [this] {
+        if (m_contentMode)
+            updateQuery(m_contentField->text());
+    };
+    m_contentField->onKey = [this](const ui::KeyEvent &event) {
+        // Alt+Intro añade una línea: lo hace el propio campo.
+        return !(event.modifiers & ui::AltModifier) && handleKey(event);
+    };
+    m_contentField->onHeightChange = [this] {
+        requestLayout();
+        relayout();
+    };
 
     m_list = addChild<ui::ListView>();
     m_list->setName("editor:paletteList");
@@ -534,7 +572,10 @@ void FilePalette::focusField()
 {
     if (onRelayout)
         onRelayout();
-    m_field->setFocus();
+    if (m_contentMode)
+        m_contentField->focus();
+    else
+        m_field->setFocus();
 }
 
 void FilePalette::close(bool restoreFocus)
@@ -718,7 +759,7 @@ void FilePalette::showHits(std::vector<editor::FileHit> hits)
 
 std::string FilePalette::query() const
 {
-    return m_field->text();
+    return m_contentMode ? m_contentField->text() : m_field->text();
 }
 
 void FilePalette::openContent(std::optional<std::string> query, std::string notice, std::string directory)
@@ -741,14 +782,20 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_controls->setVisible(true);
     m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
     m_contentMode = true;
-    m_field->setHint(tr("Find in Files"));
+    m_field->setVisible(false);
+    m_contentField->setVisible(true);
     setVisible(true);
     if (onRelayout)
         onRelayout();
     // Ya colocada: el alto de fila depende de la escala de su ventana.
     m_list->setRowHeight(contentRowHeight());
     const std::string text = selection.empty() ? m_lastQuery : selection;
-    m_field->setText(text);
+    // Una expresión regular no cruza líneas: con varias seleccionadas se busca el texto tal cual.
+    if (selection.find('\n') != std::string::npos && m_options.regex) {
+        m_options.regex = false;
+        m_controls->show(m_options);
+    }
+    m_contentField->setText(text);
     cancelTimer();
     m_restore = text == m_lastQuery && !m_lastPath.empty();
     m_notice = std::move(notice);
@@ -758,7 +805,6 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_list->setRowCount(rowCount());
     select(0);
     focusField();
-    m_field->select(0, text.size());
     startContentSearch();
     relayout();
 }
@@ -767,7 +813,7 @@ void FilePalette::leaveContentMode()
 {
     if (!m_contentMode)
         return;
-    m_lastQuery = m_field->text();
+    m_lastQuery = m_contentField->text();
     m_lastPath.clear();
     if (m_selected >= 0 && m_selected < static_cast<int>(m_matches.size())) {
         m_lastPath = m_matches[m_selected].path;
@@ -785,15 +831,16 @@ void FilePalette::leaveContentMode()
     m_restore = false;
     m_notice.clear();
     m_contentMode = false;
-    m_field->setHint(tr("Go to File"));
+    m_contentField->setVisible(false);
+    m_field->setVisible(true);
     m_list->setRowHeight(kRow);
     m_list->setRowCount(0);
 }
 
 void FilePalette::scheduleContentSearch(const std::string &query)
 {
-    if (m_field->text() != query) {
-        m_field->setText(query);
+    if (m_contentField->text() != query) {
+        m_contentField->setText(query);
         cancelTimer();
     }
     m_restore = false;
@@ -817,7 +864,7 @@ void FilePalette::startContentSearch()
     m_controls->clearButton->setVisible(false);
     if (m_offersFolder)
         return;
-    const std::string text = m_field->text();
+    const std::string text = m_contentField->text();
     const ContentOptions options = m_controls->options();
     m_contentRevision = m_workspace.revision();
     const auto fail = [this](const std::string &message) {
@@ -940,7 +987,7 @@ void FilePalette::acceptContent()
     if (m_stale || m_selected < 0 || m_selected >= static_cast<int>(m_matches.size()))
         return;
     const ContentMatch match = m_matches[m_selected];
-    const std::string text = m_field->text();
+    const std::string text = m_contentField->text();
     const bool edited = m_preview->edited(match.path);
     close();
     if (onOpenMatch)
@@ -968,7 +1015,7 @@ void FilePalette::optionsChanged()
     m_offersFolder = m_workspace.roots().empty() && !m_options.inDirectory;
     m_list->setRowCount(rowCount());
     m_list->reload();
-    scheduleContentSearch(m_field->text());
+    scheduleContentSearch(m_contentField->text());
     requestLayout();
     relayout();
 }
@@ -1000,7 +1047,7 @@ std::optional<editor::DocumentId> FilePalette::focusedPreview() const
 
 double FilePalette::fixedContentHeight() const
 {
-    return edge() + m_field->sizeHint().height + kGap + kScopeRow + kGap
+    return edge() + m_contentField->preferredHeight() + kGap + kScopeRow + kGap
         + (m_controls->options().inDirectory ? kDirectoryRow + kGap : 0);
 }
 
@@ -1023,7 +1070,8 @@ FilePalette::Shape FilePalette::shape(double available) const
 void FilePalette::layoutContent()
 {
     const double width = geometry().width;
-    const double field = m_field->sizeHint().height;
+    const double field = SearchArea::kHeight;
+    const double fieldHeight = m_contentField->preferredHeight();
     ContentControls &c = *m_controls;
 
     // Cc, W y .* a la derecha del campo: dentro taparían su botón de borrar.
@@ -1032,10 +1080,10 @@ void FilePalette::layoutContent()
         right -= 28;
         pill->setGeometry({right, edge() + (field - 22) / 2, 28, 22});
     }
-    m_field->setGeometry({edge(), edge(), std::max(0.0, right - 6 - edge()), field});
+    m_contentField->setGeometry({edge(), edge(), std::max(0.0, right - 6 - edge()), fieldHeight});
 
     // Ámbito a la izquierda y máscara a la derecha.
-    double top = edge() + field + kGap;
+    double top = edge() + fieldHeight + kGap;
     const bool narrow = width < 500;
     const ui::SizeF label = c.scopeLabel->sizeHint();
     c.scopeLabel->setVisible(!narrow);
