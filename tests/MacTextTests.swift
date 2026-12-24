@@ -67,6 +67,14 @@ struct MacTextTests {
         check(sidebar.outline.numberOfRows == 6, "dos secciones")
         check(sidebar.outline.selectedRow == 2, "la activa queda marcada")
 
+        // El archivo activo se marca también en el árbol, sin desplegar su carpeta.
+        let saved = folder.appendingPathComponent("A/ñ.txt").path
+        sidebar.documents = [OpenDocument(id: 3, title: "ñ.txt", modified: false, active: true, path: saved)]
+        check(sidebar.outline.selectedRowIndexes.count == 1, "plegada: solo en archivos abiertos")
+        sidebar.activate(project.rows[0].id)
+        check(wait { project.rows.count == 4 } && sidebar.outline.selectedRowIndexes.count == 2,
+              "al desplegar aparece marcado: \(sidebar.outline.selectedRowIndexes)")
+
         // Separar una pestaña: el proyecto se queda donde había más, o donde no es clave.
         let split = ProjectWorkspace.assignWindows([(owners: [1], isKey: true), (owners: [1], isKey: false)],
                                                    hasRoots: { _ in true })

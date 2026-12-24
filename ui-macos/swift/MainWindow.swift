@@ -175,7 +175,8 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         for (id, window) in windows {
             split(of: id)?.sidebar.documents = (window.tabbedWindows ?? [window]).compactMap { tab in
                 document(of: tab).map {
-                    OpenDocument(id: $0, title: tab.title, modified: tab.isDocumentEdited, active: $0 == id)
+                    OpenDocument(id: $0, title: tab.title, modified: tab.isDocumentEdited, active: $0 == id,
+                                 path: tab.representedURL?.path)
                 }
             }
         }
@@ -567,6 +568,8 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
 
     func windowDidBecomeKey(_ notification: Notification) {
         if let window = notification.object as? NSWindow, let id = document(of: window) {
+            // La hoja o la paleta devuelven el teclado a la misma pestaña: ahí la marca se queda.
+            if lastActive != id { split(of: id)?.sidebar.clearFolderMark() }
             lastActive = id
         }
         // Al cambiar de pestaña, la vista previa de «Ir a línea» se cancela en la de origen.

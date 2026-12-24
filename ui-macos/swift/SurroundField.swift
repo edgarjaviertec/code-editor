@@ -1,8 +1,8 @@
 import AppKit
 
 /// El campo flotante de «Envolver con… → Emmet»: se pone rojo mientras la abreviatura no sirve.
-final class SurroundField: NSViewController, NSTextFieldDelegate {
-    private let field = NSTextField()
+final class SurroundField: NSViewController, NSSearchFieldDelegate {
+    private let field = SearchField.plain()
     private let check: (String) -> WrapStatus
     private let accept: (String) -> Void
     private let cancel: () -> Void
@@ -19,17 +19,15 @@ final class SurroundField: NSViewController, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() {
-        // El anillo de foco sobresale del campo: con 10 entre las cajas se ven 8 alrededor.
-        let margin: CGFloat = 10
+        let margin: CGFloat = 8
         view = NSView()
         field.placeholderString = localized("Abbreviation")
         field.delegate = self
-        field.drawsBackground = true
-        field.backgroundColor = .textBackgroundColor
         field.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(field)
         NSLayoutConstraint.activate([
             field.widthAnchor.constraint(equalToConstant: 260),
+            field.heightAnchor.constraint(equalToConstant: 28),
             field.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: margin),
             field.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -margin),
             field.topAnchor.constraint(equalTo: view.topAnchor, constant: margin),
@@ -45,11 +43,7 @@ final class SurroundField: NSViewController, NSTextFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         let valid = check(field.stringValue) == .ok
-        let color = valid ? .textBackgroundColor
-            : NSColor.textBackgroundColor.blended(withFraction: 0.25, of: .systemRed) ?? .systemRed
-        field.backgroundColor = color
-        // Mientras se escribe, quien pinta el fondo es el editor del campo.
-        (field.currentEditor() as? NSTextView)?.backgroundColor = color
+        field.tint = valid ? nil : NSColor.textBackgroundColor.blended(withFraction: 0.25, of: .systemRed)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

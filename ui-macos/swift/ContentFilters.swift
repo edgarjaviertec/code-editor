@@ -55,13 +55,13 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
     let projectButton = PillButton(localized("All Folders"))
     let directoryButton = PillButton(localized("One Folder"))
     let maskCheck = NSButton(checkboxWithTitle: localized("Mask"), target: nil, action: nil)
-    let maskField = ContentControls.field()
+    let maskField = SearchField.plain()
     let maskArrow = DropButton(label: localized("Choose Mask"))
     /// Las máscaras que ofrece la flecha.
     var maskItems: [String] = []
-    let directoryField = ContentControls.field()
+    let directoryField = SearchField.plain()
     let chooseButton = IconButton(IconButton.symbol("folder", size: 12), tip: localized("Choose Folder"))
-    let clearButton = NSButton(title: localized("Clear all options"), target: nil, action: nil)
+    let clearButton = LinkButton(title: localized("Clear all options"), target: nil, action: nil)
 
     private(set) var options = ContentOptions()
     var onChange: (() -> Void)?
@@ -99,17 +99,6 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
         maskField.placeholderString = "*.php,!*.min.js"
         maskField.setAccessibilityLabel(localized("Mask"))
         directoryField.setAccessibilityLabel(localized("Folder"))
-    }
-
-    /// Un campo de búsqueda sin lupa ni ×: así su borde es idéntico al del campo principal.
-    private static func field() -> SearchField {
-        let field = SearchField()
-        (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
-        (field.cell as? NSSearchFieldCell)?.sendsWholeSearchString = true
-        field.showsClear = false
-        field.focusRingType = .none
-        field.font = .systemFont(ofSize: NSFont.systemFontSize)
-        return field
     }
 
     func setClearTitle(_ title: String) {

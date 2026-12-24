@@ -302,6 +302,32 @@ final class SearchField: NSSearchField {
         didSet { needsLayout = true }
     }
 
+    /// Relleno distinto del habitual, para avisar de que lo escrito no sirve.
+    var tint: NSColor? {
+        didSet { needsDisplay = true }
+    }
+
+    /// Sin lupa ni ×: el mismo campo de una línea para máscaras, rutas y abreviaturas.
+    static func plain() -> SearchField {
+        let field = SearchField()
+        (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+        (field.cell as? NSSearchFieldCell)?.sendsWholeSearchString = true
+        field.showsClear = false
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+        return field
+    }
+
+    // El borde de foco es parte del marco: hay que repintarlo al entrar y al salir.
+    override func becomeFirstResponder() -> Bool {
+        defer { needsDisplay = true }
+        return super.becomeFirstResponder()
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        needsDisplay = true
+    }
+
     override var isEnabled: Bool {
         didSet { needsLayout = true }
     }
@@ -314,6 +340,8 @@ final class SearchField: NSSearchField {
         (cell as? NSSearchFieldCell)?.usesSingleLineMode = true
         counter.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         counter.textColor = countColor
+        // El anillo del sistema: el foco se marca en el borde del campo.
+        focusRingType = .none
         clear.target = self
         clear.action = #selector(clearText)
         clear.isHidden = true
@@ -364,13 +392,15 @@ final class SearchField: NSSearchField {
 }
 
 /// El marco de todos los campos de texto de la app. Apagado queda sin relleno, del color de lo que lo rodea.
-func drawFieldBox(_ bounds: NSRect, enabled: Bool = true) {
+/// El foco solo cambia el color del borde: un anillo por fuera invadiría los márgenes.
+func drawFieldBox(_ bounds: NSRect, enabled: Bool = true, focused: Bool = false,
+                  fill: NSColor = .textBackgroundColor) {
     let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
     if enabled {
-        NSColor.textBackgroundColor.setFill()
+        fill.setFill()
         box.fill()
     }
-    NSColor.labelColor.withAlphaComponent(0.16).setStroke()
+    (focused ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.16)).setStroke()
     box.stroke()
 }
 
@@ -380,7 +410,10 @@ private final class SearchFieldCell: NSSearchFieldCell {
 
     // El marco del sistema trae un fondo más claro que el de los demás campos.
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
-        drawFieldBox(cellFrame, enabled: isEnabled)
+        let field = controlView as? SearchField
+        drawFieldBox(cellFrame, enabled: isEnabled,
+                     focused: field?.currentEditor() != nil && controlView.window?.isKeyWindow == true,
+                     fill: field?.tint ?? .textBackgroundColor)
         drawInterior(withFrame: cellFrame, in: controlView)
     }
 
@@ -454,10 +487,17 @@ final class PillButton: ArrowButton {
     }
 }
 
-/// La flecha de la máscara: un cuadro de acento de 20 pt con un galón blanco; gris si está apagada.
+/// Un botón que es un enlace: el puntero de mano dice que se puede pulsar.
+final class LinkButton: NSButton {
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+}
+
+/// La flecha de la máscara: un galón plano separado del texto por una línea.
 final class DropButton: ArrowButton {
     convenience init(label: String) {
-        self.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        self.init(frame: NSRect(x: 0, y: 0, width: 22, height: 24))
         isBordered = false
         refusesFirstResponder = true
         title = ""
@@ -465,15 +505,16 @@ final class DropButton: ArrowButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (isEnabled ? NSColor.controlAccentColor : .tertiaryLabelColor).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+        NSColor.labelColor.withAlphaComponent(0.16).setFill()
+        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill(using: .sourceOver)
         let down: CGFloat = isFlipped ? 1 : -1
+        let middle = bounds.midX + 2
         let chevron = NSBezierPath()
-        chevron.move(to: NSPoint(x: bounds.midX - 3.5, y: bounds.midY - 1.5 * down))
-        chevron.line(to: NSPoint(x: bounds.midX, y: bounds.midY + 2 * down))
-        chevron.line(to: NSPoint(x: bounds.midX + 3.5, y: bounds.midY - 1.5 * down))
+        chevron.move(to: NSPoint(x: middle - 3.5, y: bounds.midY - 1.5 * down))
+        chevron.line(to: NSPoint(x: middle, y: bounds.midY + 2 * down))
+        chevron.line(to: NSPoint(x: middle + 3.5, y: bounds.midY - 1.5 * down))
         chevron.lineWidth = 1.5
-        NSColor.white.setStroke()
+        (isEnabled ? NSColor.secondaryLabelColor : .tertiaryLabelColor).setStroke()
         chevron.stroke()
     }
 }
@@ -534,10 +575,6 @@ final class SearchArea: NSView, NSTextViewDelegate {
     }
 
     override var isFlipped: Bool { true }
-    override var focusRingType: NSFocusRingType {
-        didSet { needsDisplay = true }
-    }
-
     var preferredHeight: CGFloat {
         let lines = min(SearchArea.visibleLines, max(1, text.string.components(separatedBy: "\n").count))
         return 28 + CGFloat(lines - 1) * SearchArea.lineHeight
@@ -657,14 +694,7 @@ final class SearchArea: NSView, NSTextViewDelegate {
     var isFocused: Bool { window?.firstResponder === text }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawFieldBox(bounds)
-        // El anillo nativo se dibuja por fuera de la vista que tiene el foco, que aquí es el texto: va por dentro.
-        if isFocused && focusRingType != .none && window?.isKeyWindow == true {
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 5, yRadius: 5)
-            ring.lineWidth = 3
-            NSColor.keyboardFocusIndicatorColor.setStroke()
-            ring.stroke()
-        }
+        drawFieldBox(bounds, focused: isFocused && window?.isKeyWindow == true)
     }
 }
 
@@ -681,7 +711,7 @@ private final class PlaceholderTextView: NSTextView {
             .font: font, .foregroundColor: NSColor.placeholderTextColor])
     }
 
-    // El anillo de foco lo dibuja el campo, por fuera.
+    // El borde de foco lo dibuja el campo, que es quien tiene el marco.
     override func becomeFirstResponder() -> Bool {
         defer { enclosingScrollView?.superview?.needsDisplay = true }
         return super.becomeFirstResponder()

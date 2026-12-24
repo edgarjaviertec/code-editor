@@ -230,7 +230,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         var link: EmptyLink?
     }
     private(set) var emptyState: EmptyState?
-    private(set) lazy var folderLink = NSButton(title: "", target: self, action: #selector(followFolderLink))
+    private(set) lazy var folderLink = LinkButton(title: "", target: self, action: #selector(followFolderLink))
     private let headerTitle = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
     /// El aviso que cuenta antes de reemplazar todo, mientras está abierto.
@@ -287,8 +287,9 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// Buscar en el contenido cuesta más que filtrar nombres.
     private static let contentDebounce: TimeInterval = 0.15
     private static let scopeHeight: CGFloat = 28
-    /// La franja del título, el recuento y la máscara.
-    static let headerHeight: CGFloat = 36
+    /// El título, el recuento y la máscara, con su margen de arriba.
+    static let headerHeight = marginY + maskHeight
+    private static let maskHeight: CGFloat = 26
     private static let footerHeight: CGFloat = 32
     /// Aire sobre y bajo los botones del pie, medido hasta su borde visible y no hasta su marco.
     private static let footerPadding: CGFloat = 8
@@ -303,10 +304,6 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     override func draw(_ dirtyRect: NSRect) {
         StatusBar.background.setFill()
         bounds.fill()
-        guard isContentMode else { return }
-        NSColor.labelColor.withAlphaComponent(0.05).setFill()
-        NSRect(x: 0, y: bounds.height - FilePalette.headerHeight, width: bounds.width, height: FilePalette.headerHeight)
-            .fill(using: .sourceOver)
     }
 
     init(canvas: CodeCanvasView) {
@@ -1344,11 +1341,10 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// Título, recuento y spinner a la izquierda; la máscara a la derecha.
     private func layoutHeader() {
         let width = bounds.width, margin = FilePalette.marginX
-        let middle = bounds.height - FilePalette.headerHeight / 2
+        let middle = bounds.height - FilePalette.marginY - FilePalette.maskHeight / 2
         let maskWidth: CGFloat = width < 500 ? 100 : 160
-        let maskHeight: CGFloat = 26
-        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: (middle - maskHeight / 2).rounded(),
-                                          width: maskWidth, height: maskHeight)
+        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: (middle - FilePalette.maskHeight / 2).rounded(),
+                                          width: maskWidth, height: FilePalette.maskHeight)
         let check = controls.maskCheck.intrinsicContentSize
         controls.maskCheck.frame = NSRect(x: controls.maskField.frame.minX - check.width - 8,
                                           y: (middle - check.height / 2).rounded(), width: check.width,

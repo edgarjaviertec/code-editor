@@ -7,6 +7,21 @@ struct OpenDocument: Equatable {
     let modified: Bool
     /// El de la pestaña que se está viendo.
     let active: Bool
+    /// Vacío si aún no se ha guardado.
+    var path: String? = nil
+}
+
+/// Un símbolo del color del texto. Como plantilla, la barra lateral le pondría el de acento o lo atenuaría.
+private func textColored(_ name: String, _ description: String) -> NSImage {
+    let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description)!
+    let image = NSImage(size: symbol.size, flipped: false) { area in
+        symbol.draw(in: area)
+        NSColor.labelColor.set()
+        area.fill(using: .sourceIn)
+        return true
+    }
+    image.accessibilityDescription = description
+    return image
 }
 
 /// NSOutlineView identifica sus filas por referencia: hay un objeto por fila.
@@ -43,8 +58,13 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     var searchFolder: ((String) -> Void)?
     var documents: [OpenDocument] = [] {
         // Se asigna en cada tecla: solo se recarga si algo cambió.
-        didSet { if documents != oldValue { refreshRows() } }
+        didSet {
+            if documents.first(where: \.active)?.id != oldValue.first(where: \.active)?.id { markedFolder = nil }
+            if documents != oldValue { refreshRows() }
+        }
     }
+    /// La carpeta pulsada; sin ella, el árbol marca el archivo activo.
+    private var markedFolder: UInt64?
     var project: ProjectWorkspace? {
         didSet { refreshRows() }
     }
@@ -73,6 +93,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         outline.indentationPerLevel = 12
         // El foco se queda en el texto al usar el árbol.
         outline.refusesFirstResponder = true
+        // Dos marcas: la de «Archivos abiertos» y la del árbol.
+        outline.allowsMultipleSelection = true
         outline.dataSource = self
         outline.delegate = self
         outline.target = self
@@ -190,14 +212,34 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         sections = [openSection, folderSection].filter { !$0.children.isEmpty }
     }
 
-    /// La selección marca la pestaña activa, no la última fila pulsada.
+    /// Marca la pestaña activa en «Archivos abiertos» y, en el árbol, la carpeta pulsada o ese mismo archivo.
+    /// No despliega nada: una fila oculta se marca cuando se abre su carpeta.
     private func selectActive() {
-        guard let active = documents.first(where: \.active), let item = documentItems[active.id] else {
-            outline.deselectAll(nil)
-            return
+        let active = documents.first(where: \.active)
+        let marked = markedFolder.flatMap { items[$0] } ?? active?.path.flatMap(fileItem)
+        let rows = [active.flatMap { documentItems[$0.id] }, marked]
+            .compactMap { $0.map(outline.row(forItem:)) }
+            .filter { $0 >= 0 }
+        outline.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+    }
+
+    /// Al volver a la pestaña, el árbol marca otra vez su archivo.
+    func clearFolderMark() {
+        guard markedFolder != nil else { return }
+        markedFolder = nil
+        selectActive()
+    }
+
+    private func fileItem(_ path: String) -> Item? {
+        // El documento trae la ruta sin enlaces y el árbol la de la raíz tal como se abrió.
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
+        return items.values.first {
+            guard let row = $0.node, !row.directory,
+                  row.name.precomposedStringWithCanonicalMapping == name else { return false }
+            return row.url.resolvingSymlinksInPath().path.precomposedStringWithCanonicalMapping
+                == url.path.precomposedStringWithCanonicalMapping
         }
-        let row = outline.row(forItem: item)
-        if row >= 0 { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
     }
 
     private func expand(_ list: [Item]) {
@@ -225,13 +267,17 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     @objc private func clickAction() {
         switch clickedItem?.kind {
         case .document(let document):
+            markedFolder = nil
             selectDocument?(document.id)
+            selectActive()
         case .node(let row):
             project?.sidebarFolder = (row.directory ? row.url : row.url.deletingLastPathComponent()).path
-            activate(row.id)
+            // La carpeta solo se selecciona: se despliega con su triángulo.
+            markedFolder = row.directory ? row.id : nil
+            if !row.directory { activate(row.id) }
             selectActive()
         default:
-            break
+            selectActive()
         }
     }
 
@@ -304,8 +350,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
                 ?? makeCell(identifier)
             cell.textField?.stringValue = row.name + (row.error.isEmpty ? "" : "  ⚠︎")
-            cell.imageView?.image = NSImage(systemSymbolName: row.directory ? "folder" : "doc.text",
-                                            accessibilityDescription: row.directory ? localized("Folder") : localized("File"))
+            cell.imageView?.image = textColored(row.directory ? "folder" : "doc.text",
+                                                row.directory ? localized("Folder") : localized("File"))
             cell.toolTip = row.error.isEmpty ? row.url.path : row.error
             return cell
         }
@@ -394,7 +440,7 @@ private final class DocumentCell: NSTableCellView {
         close.action = #selector(closeAction)
         close.refusesFirstResponder = true
         close.setAccessibilityLabel(localized("Close file"))
-        let image = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: localized("File"))!)
+        let image = NSImageView(image: textColored("doc.text", localized("File")))
         let text = NSTextField(labelWithString: "")
         text.lineBreakMode = .byTruncatingMiddle
         for view in [close, image, text] {
