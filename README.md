@@ -3,6 +3,10 @@
 Editor de código con motor C++20 común e interfaces nativas (AppKit y Cutefish). El nombre es
 provisional.
 
+Es un proyecto personal. Está probado en macOS Monterey (Intel) y en Devuan 6 con Cutefish. En otras
+distribuciones con Cutefish, como Debian o Ubuntu, no está probado. Si lo usas en alguna, abre un
+*issue* y cuenta cómo te fue.
+
 *macOS (AppKit).*
 
 ![Code Editor en macOS](docs/images/macos.png)
