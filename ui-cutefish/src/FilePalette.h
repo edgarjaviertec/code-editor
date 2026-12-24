@@ -3,6 +3,7 @@
 #include "ContentFilters.h"
 #include "ContentPreview.h"
 #include "ContentSearch.h"
+#include "editor/Searcher.hpp"
 #include "base/thread_pool.h"
 #include "editor/Document.hpp"
 #include "editor/FileIndex.hpp"
@@ -18,6 +19,7 @@
 
 namespace cutefish::ui {
 class Button;
+class DialogButton;
 class Label;
 class ListView;
 }
@@ -36,7 +38,13 @@ public:
     /// «Ir a línea»: el campo con la posición del cursor y sin lista; no necesita carpetas ni índice.
     void openLine();
     /// «Buscar en archivos». Sin `query`, el texto seleccionado o la consulta anterior.
-    void openContent(std::optional<std::string> query = {}, std::string notice = {}, std::string directory = {});
+    void openContent(std::optional<std::string> query = {}, std::string notice = {}, std::string directory = {},
+                     bool replace = false);
+    bool isReplaceMode() const { return m_replaceMode; }
+    void setReplacement(const std::string &text);
+    void replaceSelected();
+    /// Pide confirmación y reemplaza en todos los archivos encontrados.
+    void replaceAll();
     ContentControls &controls() { return *m_controls; }
     ContentPreview &preview() const { return *m_preview; }
     /// El documento de la vista previa, si el cursor está en ella.
@@ -64,8 +72,10 @@ public:
     double preferredHeight(double available) const;
     /// El alto con que se centra la ventana: el mismo para archivos y para su contenido.
     double fullHeight(double available) const;
-    /// El teclado vuelve al campo, o a la vista previa, sin tocar la selección.
-    void restoreFocus(bool preview);
+    enum class Focus { Query, Replace, Preview };
+    Focus focusedPart() const;
+    /// El teclado vuelve a donde estaba, sin tocar la selección.
+    void restoreFocus(Focus part);
     /// Del borde del panel al campo y a la selección: 8 a la vista, más el grosor del borde.
     double edge() const;
 
@@ -75,6 +85,18 @@ public:
     std::function<std::string()> onSelectedText;
     /// Los documentos modificados, para buscar en ellos en vez de en el disco.
     std::function<std::vector<editor::UnsavedText>()> onUnsavedTexts;
+    struct ReplaceOrder {
+        std::vector<std::filesystem::path> files;
+        std::string query;
+        std::string text;
+        editor::Searcher::Options options;
+        std::optional<ContentMatch> only;
+        editor::DocumentId previewed = 0;
+    };
+    std::function<void(ReplaceOrder, std::function<void(std::size_t, std::vector<std::filesystem::path>)>)> onReplace;
+    /// Pregunta antes de reemplazar todo; llama a «accept» solo si se confirma.
+    std::function<void(const std::string &question, std::function<void()> accept)> onConfirmReplace;
+    std::function<void(const std::string &title, const std::string &text)> onReport;
     /// «edited»: se escribió en ese archivo desde la vista previa.
     std::function<void(const ContentMatch &match, const std::string &query, bool edited)> onOpenMatch;
     /// Carga el archivo en el motor sin darle pestaña y lo entrega a «done»; 0 si no pudo. Si al terminar
@@ -164,6 +186,20 @@ private:
     cutefish::ui::Label *m_emptyHeading = nullptr;
     cutefish::ui::Label *m_emptyDetail = nullptr;
     bool m_empty = false;
+    void replace(std::optional<ContentMatch> only);
+    void updateReplaceButtons();
+    ReplaceOrder replaceOrder(std::optional<ContentMatch> only) const;
+
+    bool m_replaceMode = false;
+    bool m_replacing = false;
+    /// La búsqueda terminó: hasta entonces no se sabe en qué archivos reemplazar.
+    bool m_searched = false;
+    std::size_t m_found = 0;
+    /// La fila que se reemplazó: la elección se queda en ese sitio.
+    int m_pendingRow = -1;
+    SearchArea *m_replaceField = nullptr;
+    cutefish::ui::DialogButton *m_replaceButton = nullptr;
+    cutefish::ui::DialogButton *m_replaceAllButton = nullptr;
     cutefish::base::Job m_extensionsJob;
     std::string m_extensionsKey;
     int m_previewTimer = -1;

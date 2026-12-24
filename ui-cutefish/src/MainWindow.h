@@ -62,7 +62,7 @@ public:
     void selectAllOccurrences();
     void openPalette();
     void openLinePalette();
-    void openContentSearch(const std::string &directory = {});
+    void openContentSearch(const std::string &directory = {}, bool replace = false);
     /// Antes de destruir la ventana: la paleta devuelve el documento de su vista previa.
     void closePalette();
     FilePalette &palette() { return *m_palette; }

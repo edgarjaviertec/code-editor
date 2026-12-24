@@ -1494,3 +1494,42 @@ TEST_F(CutefishTest, FilePaletteFindsTextInFiles)
     palette->close();
     fs::remove_all(folder);
 }
+
+TEST_F(CutefishTest, ReplaceInFilesLeavesUnsavedTabsAndSaveAllWritesThem)
+{
+    std::string pattern = (fs::temp_directory_path() / "cutefish-replace-XXXXXX").string();
+    ASSERT_NE(mkdtemp(pattern.data()), nullptr);
+    const fs::path folder(pattern);
+    std::ofstream(folder / "uno.txt") << "viejo y viejo\n";
+    std::ofstream(folder / "dos.txt") << "algo viejo\n";
+    const auto disk = [&](const char *name) {
+        std::ifstream in(folder / name);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    MainWindow &window = files.newWindow();
+    window.show();
+    window.addFolder(folder.string());
+    auto &palette = window.palette();
+    window.openContentSearch({}, true);
+    palette.updateQuery("viejo");
+    palette.setReplacement("nuevo");
+    ASSERT_TRUE(Driver::waitFor([&] { return palette.status().find("3 matches") != std::string::npos; }));
+    ASSERT_TRUE(palette.isReplaceMode());
+
+    // Una coincidencia: la primera de la fila elegida, sin tocar el disco.
+    palette.replaceSelected();
+    ASSERT_TRUE(Driver::waitFor([&] { return palette.status().find("2 matches") != std::string::npos; }));
+    EXPECT_EQ(engine.unsavedTexts().size(), 1u);
+
+    palette.onConfirmReplace = [](const std::string &, std::function<void()> accept) { accept(); };
+    palette.replaceAll();
+    ASSERT_TRUE(Driver::waitFor([&] { return !palette.isOpen(); }));
+    EXPECT_EQ(engine.unsavedTexts().size(), 2u);
+    EXPECT_EQ(disk("uno.txt"), "viejo y viejo\n");
+
+    files.saveAll(window);
+    ASSERT_TRUE(Driver::waitFor([&] { return engine.unsavedTexts().empty(); }));
+    EXPECT_EQ(disk("uno.txt"), "nuevo y nuevo\n");
+    EXPECT_EQ(disk("dos.txt"), "algo nuevo\n");
+    fs::remove_all(folder);
+}

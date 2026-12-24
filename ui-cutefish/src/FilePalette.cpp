@@ -5,6 +5,7 @@
 #include "EditorTheme.h"
 #include "base/i18n.h"
 #include "ui/button.h"
+#include "ui/dialog_window.h"
 #include "base/event_loop.h"
 #include "base/thread_pool.h"
 #include "editor/FileSearch.hpp"
@@ -70,6 +71,9 @@ constexpr double kEmptyZone = 140;
 constexpr std::size_t kContentRows = 5;
 constexpr int kPreviewLines = 5;
 constexpr double kFooter = 32;
+// Con los botones de reemplazar: 8 arriba y abajo de ellos.
+constexpr double kReplaceButton = 28;
+constexpr double kReplaceFooter = kReplaceButton + 16;
 // Sin contador debajo: el aire que separa la lista de la vista previa y el final del panel.
 constexpr double kTightGap = 4;
 constexpr std::chrono::milliseconds kPreviewDelay{80};
@@ -340,12 +344,41 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     };
     m_contentField->onKey = [this](const ui::KeyEvent &event) {
         // Alt+Intro añade una línea: lo hace el propio campo.
+        if (m_replaceMode && event.key == ui::key::Tab) {
+            m_replaceField->focus();
+            return true;
+        }
         return !(event.modifiers & ui::AltModifier) && handleKey(event);
     };
-    m_contentField->onHeightChange = [this] {
+    m_replaceField = addChild<SearchArea>("editor-pencil", tr("Replace"));
+    m_replaceField->setFocusBorder(false);
+    m_replaceField->setEditorName("editor:paletteReplace");
+    m_replaceField->setVisible(false);
+    m_replaceField->onKey = [this](const ui::KeyEvent &event) {
+        if (event.key == ui::key::Tab) {
+            m_contentField->focus();
+            return true;
+        }
+        if (event.modifiers & ui::AltModifier)
+            return false;
+        if (event.key == ui::key::Return || event.key == ui::key::KeypadEnter) {
+            replaceSelected();
+            return true;
+        }
+        return handleKey(event);
+    };
+    m_replaceField->onHeightChange = m_contentField->onHeightChange = [this] {
         requestLayout();
         relayout();
     };
+    m_replaceAllButton = addChild<ui::DialogButton>(tr("Replace All"), false);
+    m_replaceAllButton->setName("editor:paletteReplaceAll");
+    m_replaceAllButton->onClicked = [this] { replaceAll(); };
+    m_replaceButton = addChild<ui::DialogButton>(tr("Replace"), true);
+    m_replaceButton->setName("editor:paletteReplaceOne");
+    m_replaceButton->onClicked = [this] { replaceSelected(); };
+    m_replaceAllButton->setVisible(false);
+    m_replaceButton->setVisible(false);
 
     m_list = addChild<ui::ListView>();
     m_list->setName("editor:paletteList");
@@ -437,18 +470,20 @@ double FilePalette::preferredHeight(double available) const
     const double scale = window() ? window()->scale() : 1.0;
     if (m_contentMode) {
         const std::size_t shown = std::min(rowCount(), kContentRows);
-        const bool footer = !m_status.empty();
+        // Al reemplazar el pie está siempre: lleva los botones.
+        const bool footer = m_replaceMode || !m_status.empty();
+        const double foot = m_replaceMode ? kReplaceFooter : kFooter;
         double total = fixedContentHeight();
         if (m_empty) {
-            total += kEmptyZone;
+            total += kEmptyZone + (m_replaceMode ? foot : 0);
         } else if (shown == 0) {
             // El aire de abajo ya lo pone la última fila de controles.
-            total += footer ? kFooter : 0;
+            total += footer ? foot : 0;
         } else {
             total += static_cast<double>(shown) * contentRowHeight();
             if (!m_offersFolder)
                 total += (footer ? kGap : kTightGap) + ContentPreview::kHeader + kPreviewLines * contentRowHeight();
-            total += footer ? kFooter : kTightGap;
+            total += footer ? foot : kTightGap;
         }
         return std::round(total * scale) / scale;
     }
@@ -619,14 +654,24 @@ double FilePalette::fullHeight(double available) const
         return preferredHeight(available);
     const double scale = window() ? window()->textLayoutMode().scale : 1.0;
     const double total = edge() + SearchArea::kHeight + kGap + kScopeRow + kGap + kDirectoryRow + kGap
-        + (kContentRows + kPreviewLines) * contentRowHeight() + kGap + ContentPreview::kHeader + kFooter;
+        + (kContentRows + kPreviewLines) * contentRowHeight() + kGap + ContentPreview::kHeader + kFooter
+        + (m_replaceMode ? SearchArea::kHeight + kGap + kReplaceFooter - kFooter : 0);
     return std::round(total * scale) / scale;
 }
 
-void FilePalette::restoreFocus(bool preview)
+FilePalette::Focus FilePalette::focusedPart() const
 {
-    if (preview)
+    if (focusedPreview())
+        return Focus::Preview;
+    return m_replaceMode && m_replaceField->hasInputFocus() ? Focus::Replace : Focus::Query;
+}
+
+void FilePalette::restoreFocus(Focus part)
+{
+    if (part == Focus::Preview)
         m_preview->canvas()->setFocus();
+    else if (part == Focus::Replace)
+        m_replaceField->restoreFocus();
     else if (m_contentMode)
         m_contentField->restoreFocus();
     else
@@ -825,7 +870,8 @@ std::string FilePalette::query() const
     return m_contentMode ? m_contentField->text() : m_field->text();
 }
 
-void FilePalette::openContent(std::optional<std::string> query, std::string notice, std::string directory)
+void FilePalette::openContent(std::optional<std::string> query, std::string notice, std::string directory,
+                              bool replace)
 {
     cancelTimer();
     const std::string selection = query ? *query : onSelectedText ? onSelectedText() : std::string();
@@ -851,6 +897,11 @@ void FilePalette::openContent(std::optional<std::string> query, std::string noti
     m_contentMode = true;
     m_field->setVisible(false);
     m_contentField->setVisible(true);
+    m_replaceMode = replace;
+    m_replaceField->setVisible(replace);
+    m_replaceButton->setVisible(replace);
+    m_replaceAllButton->setVisible(replace);
+    updateReplaceButtons();
     setVisible(true);
     if (onRelayout)
         onRelayout();
@@ -957,6 +1008,11 @@ void FilePalette::leaveContentMode()
     m_options = m_controls->options();
     m_controls->setVisible(false);
     showEmpty("");
+    m_replaceMode = false;
+    m_pendingRow = -1;
+    m_replaceField->setVisible(false);
+    m_replaceButton->setVisible(false);
+    m_replaceAllButton->setVisible(false);
     dropPreview();
     m_preview->setVisible(false);
     m_matches.clear();
@@ -980,6 +1036,8 @@ void FilePalette::scheduleContentSearch(const std::string &query)
     m_restore = false;
     m_notice.clear();
     m_stale = true;
+    m_searched = false;
+    updateReplaceButtons();
     m_content.reset();
     // Sin texto no hay nada que esperar.
     if (query.empty()) {
@@ -995,6 +1053,8 @@ void FilePalette::scheduleContentSearch(const std::string &query)
 void FilePalette::startContentSearch()
 {
     m_content.reset();
+    m_searched = false;
+    updateReplaceButtons();
     if (m_offersFolder)
         return;
     const std::string text = m_contentField->text();
@@ -1048,6 +1108,10 @@ void FilePalette::startContentSearch()
         std::string counted = done || totals.matches > 0 ? contentSummary(totals) : std::string(tr("Searching…"));
         m_status = m_notice.empty() ? counted : m_notice + " · " + counted;
         m_statusLabel->setText(m_status);
+        if (done) {
+            m_searched = true;
+            m_found = totals.matches;
+        }
         if (*fresh) {
             if (!done && found.empty())
                 return;
@@ -1058,6 +1122,7 @@ void FilePalette::startContentSearch()
             const std::size_t from = m_matches.size();
             showMatches(std::move(found), from);
         }
+        updateReplaceButtons();
         relayout();
     });
     if (!m_content->valid()) {
@@ -1075,7 +1140,10 @@ void FilePalette::showMatches(std::vector<ContentMatch> matches, std::size_t fro
     if (from == 0) {
         m_matches = std::move(matches);
         m_stale = false;
-        m_selected = m_matches.empty() ? -1 : 0;
+        const int last = static_cast<int>(m_matches.size()) - 1;
+        m_selected = m_matches.empty() ? -1 : std::clamp(m_pendingRow, 0, last);
+        if (!m_matches.empty())
+            m_pendingRow = -1;
     } else {
         std::move(matches.begin(), matches.end(), std::back_inserter(m_matches));
     }
@@ -1094,6 +1162,82 @@ void FilePalette::showMatches(std::vector<ContentMatch> matches, std::size_t fro
     if (from == 0 || restored)
         schedulePreview();
     relayout();
+}
+
+void FilePalette::setReplacement(const std::string &text)
+{
+    m_replaceField->setText(text);
+}
+
+void FilePalette::updateReplaceButtons()
+{
+    const bool ready = m_replaceMode && !m_replacing && !m_stale && m_searched && m_found > 0;
+    m_replaceAllButton->setEnabled(ready);
+    m_replaceButton->setEnabled(ready && !m_matches.empty());
+}
+
+FilePalette::ReplaceOrder FilePalette::replaceOrder(std::optional<ContentMatch> only) const
+{
+    const ContentOptions &used = m_controls->options();
+    ReplaceOrder order;
+    order.files = only ? std::vector<std::filesystem::path>{only->path} : m_content->files();
+    order.query = m_contentField->text();
+    order.text = m_replaceField->text();
+    order.options = {used.caseSensitive, used.wholeWords, used.regex};
+    order.only = std::move(only);
+    order.previewed = m_preview->document();
+    return order;
+}
+
+void FilePalette::replaceSelected()
+{
+    if (!m_replaceButton->isEnabled() || m_selected < 0 || m_selected >= static_cast<int>(m_matches.size()))
+        return;
+    m_pendingRow = m_selected;
+    replace(m_matches[m_selected]);
+}
+
+void FilePalette::replaceAll()
+{
+    if (!m_replaceAllButton->isEnabled() || !m_content || !onConfirmReplace)
+        return;
+    const std::size_t files = m_content->files().size();
+    const std::string question = i18n::format(tr("Replace {matches} in {files}?"),
+        {{"matches", i18n::trn("1 match", "{n} matches", m_found)}, {"files", i18n::trn("1 file", "{n} files", files)}});
+    onConfirmReplace(question, [this] {
+        if (m_replaceAllButton->isEnabled())
+            replace({});
+    });
+}
+
+void FilePalette::replace(std::optional<ContentMatch> only)
+{
+    if (!onReplace || !m_content)
+        return;
+    const bool all = !only;
+    ReplaceOrder order = replaceOrder(std::move(only));
+    m_replacing = true;
+    updateReplaceButtons();
+    onReplace(std::move(order), [this, all](std::size_t count, std::vector<std::filesystem::path> failed) {
+        m_replacing = false;
+        if (!failed.empty() && onReport) {
+            std::string list;
+            for (std::size_t i = 0; i < std::min<std::size_t>(failed.size(), 10); ++i)
+                list += failed[i].string() + "\n";
+            onReport(tr("Could not replace in some files"), list);
+        }
+        if (!isOpen() || !m_replaceMode) {
+            updateReplaceButtons();
+            return;
+        }
+        // Todo cambiado: no queda nada que mostrar. Con fallos, la búsqueda dice en cuáles sigue.
+        if (all && failed.empty() && count > 0) {
+            close();
+            return;
+        }
+        dropPreview();
+        startContentSearch();
+    });
 }
 
 void FilePalette::acceptContent()
@@ -1169,6 +1313,7 @@ std::optional<editor::DocumentId> FilePalette::focusedPreview() const
 double FilePalette::fixedContentHeight() const
 {
     return edge() + m_contentField->preferredHeight() + kGap + kScopeRow + kGap
+        + (m_replaceMode ? m_replaceField->preferredHeight() + kGap : 0)
         + (m_controls->options().inDirectory ? kDirectoryRow + kGap : 0);
 }
 
@@ -1179,8 +1324,20 @@ void FilePalette::layoutContent()
     ContentControls &c = *m_controls;
     m_contentField->setGeometry({edge(), edge(), std::max(0.0, width - 2 * edge()), fieldHeight});
 
-    // Ámbito a la izquierda y máscara a la derecha.
     double top = edge() + fieldHeight + kGap;
+    if (m_replaceMode) {
+        const double replaceHeight = m_replaceField->preferredHeight();
+        m_replaceField->setGeometry({edge(), top, std::max(0.0, width - 2 * edge()), replaceHeight});
+        top += replaceHeight + kGap;
+    }
+    double buttonsLeft = width - edge();
+    for (ui::DialogButton *button : {m_replaceButton, m_replaceAllButton}) {
+        const double wide = button->sizeHint().width;
+        buttonsLeft -= wide;
+        button->setGeometry({buttonsLeft, geometry().height - 8 - kReplaceButton, wide, kReplaceButton});
+        buttonsLeft -= 8;
+    }
+    // Ámbito a la izquierda y máscara a la derecha.
     double left = edge();
     for (Pill *pill : {c.projectButton, c.directoryButton}) {
         const double wide = pill->sizeHint().width;
@@ -1201,6 +1358,7 @@ void FilePalette::layoutContent()
         top += kDirectoryRow + kGap;
     }
 
+    const double statusRight = m_replaceMode ? buttonsLeft : width - edge() - kTextPadding;
     if (m_empty) {
         m_list->setVisible(false);
         m_preview->setVisible(false);
@@ -1230,14 +1388,15 @@ void FilePalette::layoutContent()
     if (m_selected >= 0 && height > 0)
         m_list->scrollToRow(static_cast<std::size_t>(m_selected));
 
-    const bool footer = !m_status.empty();
+    const bool footer = m_replaceMode || !m_status.empty();
+    const double foot = m_replaceMode ? kReplaceFooter : kFooter;
     const double text = m_statusLabel->sizeHint().height;
-    m_statusLabel->setVisible(footer);
-    m_statusLabel->setGeometry({edge() + kTextPadding, geometry().height - 16 - text / 2,
-                                std::max(0.0, width - 2 * (edge() + kTextPadding)), text});
+    m_statusLabel->setVisible(!m_status.empty());
+    m_statusLabel->setGeometry({edge() + kTextPadding, geometry().height - foot / 2 - text / 2,
+                                std::max(0.0, statusRight - edge() - kTextPadding), text});
     m_statusLabel->setColor(ui::Theme::current().disabledText);
 
-    const double bottom = footer ? kFooter : kTightGap;
+    const double bottom = footer ? foot : kTightGap;
     const double previewTop = top + height + (footer ? kGap : kTightGap);
     m_preview->setVisible(height > 0 && !m_offersFolder);
     m_preview->setGeometry({1, previewTop, std::max(0.0, width - 2),

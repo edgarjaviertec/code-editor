@@ -1,12 +1,15 @@
 #pragma once
 
 #include "CodeCanvas.h"
+#include "ContentSearch.h"
 #include "base/thread_pool.h"
 #include "editor/EditorEngine.hpp"
+#include "editor/Searcher.hpp"
 
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
@@ -54,12 +57,31 @@ public:
     /// Se escribió en la vista previa: el documento pasa a estar entre los abiertos, sin cambiar de pestaña.
     void previewEdited(editor::DocumentId id, MainWindow &host);
     void save(editor::DocumentId id, Done done = {});
+    /// Las pestañas con cambios de «window», una tras otra; se para en la primera que no quede guardada.
+    void saveAll(const MainWindow &window);
+
+    struct Replacement {
+        std::vector<std::filesystem::path> files;
+        std::string query;
+        std::string text;
+        editor::Searcher::Options options;
+        /// Solo esta coincidencia, si sigue donde se encontró; sin ella, todas.
+        std::optional<ContentMatch> only;
+        /// Documento que la vista previa está enseñando: no se cierra aunque no cambie.
+        editor::DocumentId previewed = 0;
+    };
+    using Replaced = std::function<void(std::size_t count, std::vector<std::filesystem::path> failed)>;
+    /// Cada archivo queda cambiado y sin guardar, en una pestaña de «host».
+    void replaceInFiles(Replacement replacement, editor::WindowId host, Replaced done);
     void saveAs(editor::DocumentId id, Done done = {});
     void closeDocument(editor::DocumentId id);
     void closeWindow(editor::WindowId id);
     void quit();
 
 private:
+    void savePending(std::vector<editor::DocumentId> pending);
+    struct Replacing;
+    void replaceNext(std::shared_ptr<Replacing> state);
     void write(editor::DocumentId id, const std::string &path, bool overwrite, Done done);
     void run(editor::FileRequest request, std::function<void(editor::FileResult)> then);
     bool isBlank(editor::DocumentId id) const;

@@ -388,6 +388,19 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     };
     m_sidebar->onSearchFolder = [this](const std::string &path) { openContentSearch(path); };
     m_palette->onUnsavedTexts = [this] { return m_files.engine().unsavedTexts(); };
+    m_palette->onReplace = [this](FilePalette::ReplaceOrder order, FileActions::Replaced done) {
+        m_files.replaceInFiles({std::move(order.files), std::move(order.query), std::move(order.text), order.options,
+                                std::move(order.only), order.previewed},
+                               m_id, std::move(done));
+    };
+    m_palette->onConfirmReplace = [this](const std::string &question, std::function<void()> accept) {
+        ask(question, tr("The files open in tabs with unsaved changes."), {tr("Cancel"), tr("Replace All")},
+            [accept = std::move(accept)](int choice) {
+                if (choice == 1)
+                    accept();
+            });
+    };
+    m_palette->onReport = [this](const std::string &title, const std::string &text) { report(title, text); };
     m_palette->onOpenMatch = [this](const ContentMatch &match, const std::string &query, bool edited) {
         // Más tarde: abrir puede cambiar la ventana desde la que se acepta.
         post([this, match, query, edited] {
@@ -465,7 +478,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     };
 
     m_window.onActiveChanged = [this] {
-        if (m_window.isActive() && m_popup && m_palette->isOpen())
+        if (m_window.isActive() && m_popup && m_palette->isOpen() && !m_dialog)
             post([this] { reopenPalette(); });
     };
 
@@ -492,6 +505,8 @@ void MainWindow::addShortcuts(ui::Window &window)
     shortcut(ui::ShiftModifier, kF3, [this] { findStep(true); });
     shortcut(ui::ControlModifier | ui::AltModifier | ui::ShiftModifier, 'j', [this] { selectAllOccurrences(); });
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'f', [this] { openContentSearch(); });
+    shortcut(ui::ControlModifier | ui::ShiftModifier, 'r', [this] { openContentSearch({}, true); });
+    shortcut(ui::ControlModifier | ui::AltModifier, 's', [this] { m_files.saveAll(*this); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
     shortcut(ui::ControlModifier | ui::AltModifier, 'j', [this] { m_canvas->surround(); });
@@ -579,9 +594,9 @@ void MainWindow::reopenPalette()
 {
     if (!m_popup || !m_palette->isOpen())
         return;
-    const bool previewing = m_palette->focusedPreview().has_value();
+    const FilePalette::Focus part = m_palette->focusedPart();
     movePaletteWindow(m_popup->size());
-    m_palette->restoreFocus(previewing);
+    m_palette->restoreFocus(part);
 }
 
 /// La vieja se destruye después: puede ser la que está atendiendo el evento, y sin ella antes de abrir la
@@ -660,6 +675,7 @@ void MainWindow::buildMenu()
     file->addSeparator();
     add(file, tr("Save"), [this] { saveFocused(false); }, "s", control);
     add(file, tr("Save As…"), [this] { saveFocused(true); }, "s", shift);
+    add(file, tr("Save All"), [this] { m_files.saveAll(*this); }, "s", control | ui::AltModifier);
     file->addSeparator();
     add(file, tr("Close Tab"), [this] { requestClose(m_current); }, "w", control);
 
@@ -679,6 +695,7 @@ void MainWindow::buildMenu()
     add(editing, tr("Select All Occurrences"), [this] { selectAllOccurrences(); }, "j",
         control | ui::AltModifier | ui::ShiftModifier);
     add(editing, tr("Find in Files…"), [this] { openContentSearch(); }, "f", control | ui::ShiftModifier);
+    add(editing, tr("Replace in Files…"), [this] { openContentSearch({}, true); }, "r", control | ui::ShiftModifier);
     add(editing, tr("Go to File…"), [this] { openPalette(); }, "p", control);
     add(editing, tr("Go to Line…"), [this] { openLinePalette(); }, "g", control);
     add(editing, tr("Surround With…"), [this] { m_canvas->surround(); }, "j", control | ui::AltModifier);
@@ -778,13 +795,13 @@ std::string MainWindow::selectedText() const
     return document ? document->buffer().text(document->primaryRange()) : std::string();
 }
 
-void MainWindow::openContentSearch(const std::string &directory)
+void MainWindow::openContentSearch(const std::string &directory, bool replace)
 {
     m_findBar->close();
     // Como en PhpStorm: si lo último fue la barra lateral, se busca en la carpeta que se señaló en ella.
     const std::string pointed = directory.empty() ? m_pointedFolder : directory;
     m_pointedFolder.clear();
-    m_palette->openContent({}, {}, pointed);
+    m_palette->openContent({}, {}, pointed, replace);
 }
 
 void MainWindow::closePalette()

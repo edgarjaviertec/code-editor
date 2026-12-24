@@ -224,6 +224,82 @@ void FileActions::save(editor::DocumentId id, Done done)
         write(id, document->file().path.string(), false, std::move(done));
 }
 
+void FileActions::saveAll(const MainWindow &window)
+{
+    std::vector<editor::DocumentId> pending;
+    for (editor::DocumentId id : m_engine.tabs().tabs(window.id()))
+        if (modified(id))
+            pending.push_back(id);
+    savePending(std::move(pending));
+}
+
+void FileActions::savePending(std::vector<editor::DocumentId> pending)
+{
+    if (pending.empty())
+        return;
+    const editor::DocumentId id = pending.front();
+    pending.erase(pending.begin());
+    save(id, [this, pending = std::move(pending)](bool saved) {
+        if (saved)
+            savePending(pending);
+    });
+}
+
+struct FileActions::Replacing {
+    Replacement request;
+    editor::WindowId host;
+    Replaced done;
+    std::size_t next = 0;
+    std::size_t count = 0;
+    std::vector<std::filesystem::path> failed;
+};
+
+void FileActions::replaceInFiles(Replacement replacement, editor::WindowId host, Replaced done)
+{
+    replaceNext(std::make_shared<Replacing>(Replacing{std::move(replacement), host, std::move(done), 0, 0, {}}));
+}
+
+void FileActions::replaceNext(std::shared_ptr<Replacing> state)
+{
+    if (state->next == state->request.files.size()) {
+        state->done(state->count, std::move(state->failed));
+        return;
+    }
+    const std::filesystem::path path = state->request.files[state->next++];
+    loadPreview(path, [] { return true; }, [this, state, path](editor::DocumentId id) {
+        MainWindow *host = window(state->host);
+        editor::Document *document = id ? m_engine.document(id) : nullptr;
+        std::size_t count = 0;
+        bool failed = !document || !host;
+        if (!failed) {
+            try {
+                const editor::Searcher search(state->request.query, state->request.options, {},
+                                              editor::Searcher::kInteractiveBudget);
+                if (const auto &only = state->request.only) {
+                    // Cambió desde la búsqueda: no se toca.
+                    failed = only->row.line >= document->buffer().lineCount()
+                        || !only->stillMatches(document->buffer().line(only->row.line));
+                    if (!failed)
+                        document->setSelections({{{{only->row.line, only->column()},
+                                                   {only->row.endLine, only->row.endColumn}}}, 0});
+                }
+                if (!failed)
+                    count = document->replaceMatches(search, state->request.text, !state->request.only, {});
+            } catch (const std::exception &) {
+                failed = true;
+            }
+        }
+        if (failed)
+            state->failed.push_back(path);
+        state->count += count;
+        if (count > 0)
+            previewEdited(id, *host);
+        else if (id && id != state->request.previewed)
+            releasePreview(id);
+        replaceNext(state);
+    });
+}
+
 void FileActions::saveAs(editor::DocumentId id, Done done)
 {
     MainWindow *host = windowOf(id);

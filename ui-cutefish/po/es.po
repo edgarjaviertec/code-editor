@@ -481,3 +481,18 @@ msgstr "Ir a línea:columna"
 
 msgid "Line and column"
 msgstr "Línea y columna"
+
+msgid "Save All"
+msgstr "Guardar todo"
+
+msgid "Replace in Files…"
+msgstr "Reemplazar en archivos…"
+
+msgid "Replace {matches} in {files}?"
+msgstr "¿Reemplazar {matches} en {files}?"
+
+msgid "The files open in tabs with unsaved changes."
+msgstr "Los archivos se abren en pestañas con los cambios sin guardar."
+
+msgid "Could not replace in some files"
+msgstr "No se pudo reemplazar en algunos archivos"

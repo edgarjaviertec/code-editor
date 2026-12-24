@@ -48,10 +48,13 @@ public:
 
     bool valid() const { return m_search->valid(); }
     void start() { step(false); }
+    /// Los archivos con coincidencias hasta ahora, también los que ya no tienen sitio para filas.
+    const std::vector<std::filesystem::path> &files() const { return m_files; }
 
 private:
     struct Result {
         std::vector<ContentMatch> rows;
+        std::vector<std::filesystem::path> files;
         editor::ContentTotals totals;
         bool done = false;
     };
@@ -62,6 +65,7 @@ private:
     /// Lo comparte el tramo en vuelo, que puede acabar después de destruido este objeto.
     std::shared_ptr<editor::FileSearch> m_search;
     Batch m_onBatch;
+    std::vector<std::filesystem::path> m_files;
     cutefish::base::Job m_job;
     /// La entrega puede destruir esta búsqueda para empezar otra.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

@@ -47,9 +47,11 @@ void ContentSearch::step(bool delivered)
             Result result;
             do {
                 result.done = search->advance(1);
-                for (editor::ContentFile &file : search->take())
+                for (editor::ContentFile &file : search->take()) {
+                    result.files.push_back(file.path);
                     for (editor::ContentRow &row : file.rows)
                         result.rows.push_back({file.path, file.relative, std::move(row)});
+                }
             } while (!result.done && !cancelled->load() && (delivered || result.rows.empty())
                      && std::chrono::steady_clock::now() - start < kBatch);
             result.totals = search->totals();
@@ -61,6 +63,7 @@ void ContentSearch::step(bool delivered)
             const auto alive = m_alive;
             // Copia: la entrega puede destruir este objeto y, con él, la función que se está ejecutando.
             const Batch deliver = m_onBatch;
+            m_files.insert(m_files.end(), result.files.begin(), result.files.end());
             deliver(std::move(result.rows), result.totals, done);
             if (*alive && !done)
                 step(any);
