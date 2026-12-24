@@ -149,10 +149,8 @@ final class ContentRowView: NSView {
     func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let theme = EditorTheme.current(dark: dark)
-        // Sobre el color de acento la marca va opaca, en amarillo pastel, y conserva los colores de sintaxis.
-        let mark = selected ? ContentRowView.solid(theme.matchMark, dark: dark) : theme.matchMark
-        // Colores fijos: dentro de la fila elegida, los del sistema se volverían blancos sobre el amarillo.
-        let plain = dark ? NSColor(white: 0.92, alpha: 1) : NSColor(white: 0.1, alpha: 1)
+        // La marca es clara en los dos temas. Colores fijos: en la fila elegida, los del sistema se volverían blancos.
+        let ink = EditorTheme.light
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -179,10 +177,10 @@ final class ContentRowView: NSView {
             let style = spans.first { $0.range.contains(from) }?.style ?? 0
             let color = style > 0 && style < theme.styles.count ? theme.styles[style] : NSColor.labelColor
             let marked = marks.contains { $0.contains(from) }
-            let syntax = style > 0 && style < theme.styles.count ? color : plain
+            let inked = style > 0 && style < ink.styles.count ? ink.styles[style] : ink.text
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: selected ? (marked ? syntax : .white) : color, .paragraphStyle: paragraph]
-            if marked { attributes[.backgroundColor] = mark }
+                .font: font, .foregroundColor: marked ? inked : selected ? .white : color, .paragraphStyle: paragraph]
+            if marked { attributes[.backgroundColor] = theme.matchMark }
             let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
             text.append(NSAttributedString(string: piece, attributes: attributes))
         }
@@ -192,16 +190,6 @@ final class ContentRowView: NSView {
         place.textColor = selected ? NSColor.white.withAlphaComponent(0.8) : .secondaryLabelColor
         setAccessibilityLabel("\(place.stringValue) \(text.string)")
         needsLayout = true
-    }
-
-    /// El color de la marca ya mezclado con el fondo del editor: sin transparencia.
-    private static func solid(_ color: NSColor, dark: Bool) -> NSColor {
-        let base: CGFloat = dark ? 0.12 : 1
-        guard let rgb = color.usingColorSpace(.sRGB) else { return color }
-        let alpha = rgb.alphaComponent
-        func mix(_ value: CGFloat) -> CGFloat { value * alpha + base * (1 - alpha) }
-        return NSColor(srgbRed: mix(rgb.redComponent), green: mix(rgb.greenComponent), blue: mix(rgb.blueComponent),
-                       alpha: 1)
     }
 
     override func layout() {

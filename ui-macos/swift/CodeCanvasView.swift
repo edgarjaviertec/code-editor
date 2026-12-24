@@ -345,10 +345,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         }, text: String(decoding: content, as: UTF8.self))
     }
 
-    private func layout(_ view: ViewLine) -> TextLayout {
+    /// «dark» fuerza los colores de un tema.
+    private func layout(_ view: ViewLine, dark: Bool? = nil) -> TextLayout {
         // El texto provisional del IME aún no tiene coordenadas en el motor.
         if composing && view.first == selection.start.line {
-            return TextLayout(view.text, style: style, darkAppearance: isDark)
+            return TextLayout(view.text, style: style, darkAppearance: dark ?? isDark)
         }
         let line = composing && view.first > selection.start.line
             ? view.first + selection.end.line - selection.start.line : view.first
@@ -374,7 +375,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 }
             }
         }
-        return TextLayout(view.text, style: style, spans: spans, darkAppearance: isDark)
+        return TextLayout(view.text, style: style, spans: spans, darkAppearance: dark ?? isDark)
     }
 
     /// El marcador se pinta con el color de los comentarios.
@@ -593,6 +594,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     theme.currentLine.setFill()
                     NSRect(x: 0, y: rowTop, width: bounds.width, height: height).fill()
                 }
+                let highlights = NSBezierPath()
                 for mark in matchMarks[index] ?? [] {
                     let bytes = line.text.utf8
                     guard view.pieces.isEmpty, mark.range.upperBound <= bytes.count,
@@ -601,6 +603,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                                          height: height - 4) else { continue }
                     theme.matchMark.setFill()
                     NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+                    highlights.appendRect(rect)
                 }
                 for selected in low..<scanned {
                     let item = displayedSelection(at: selected)
@@ -636,6 +639,13 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     NSGraphicsContext.saveGraphicsState()
                     NSRect(x: left, y: rowTop, width: (isLast ? bounds.width : x(end)) - left, height: height).clip()
                     line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                // La marca es clara también en oscuro: encima, el mismo texto con los colores del tema claro.
+                if !highlights.isEmpty && isDark {
+                    NSGraphicsContext.saveGraphicsState()
+                    highlights.addClip()
+                    layout(view, dark: false).draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
                     NSGraphicsContext.restoreGraphicsState()
                 }
                 if composing && index == selection.start.line,
