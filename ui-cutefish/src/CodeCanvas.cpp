@@ -150,12 +150,12 @@ int CodeCanvas::visibleStart(int line) const
     return document() && m_preedit.empty() ? document()->viewStart(line) : line;
 }
 
-CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale, std::optional<bool> dark) const
+CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale, std::optional<ui::Color> ink) const
 {
     const auto *current = document();
     if (current && !current->folds().empty() && m_preedit.empty()) {
         const editor::ViewLine view = editor::viewLine(*current, displayIndex);
-        return CodeLayout(view.text, scale, m_zoom, view.spans, {}, tabSize(), dark);
+        return CodeLayout(view.text, scale, m_zoom, ink ? decltype(view.spans){} : view.spans, ink, tabSize());
     }
     const auto s = selection();
     const auto start = startOf(s);
@@ -166,7 +166,7 @@ CodeLayout CodeCanvas::lineLayout(int displayIndex, ui::TextLayoutMode scale, st
     // La línea compuesta usa texto provisional y no comparte intervalos con el búfer.
     const auto spans = current && (!composing || displayIndex != start.line)
         ? current->syntaxSpans(index) : std::span<const editor::SyntaxSpan>();
-    return CodeLayout(displayLine(displayIndex), scale, m_zoom, spans, {}, tabSize(), dark);
+    return CodeLayout(displayLine(displayIndex), scale, m_zoom, ink ? decltype(spans){} : spans, ink, tabSize());
 }
 
 editor::TextPosition CodeCanvas::caret() const
@@ -704,9 +704,9 @@ void CodeCanvas::paint(ui::Painter &painter)
                 layout.draw(painter, {dx, y});
                 painter.restore();
             }
-            // La marca es clara también en oscuro: encima, el mismo texto con los colores del tema claro.
+            // Encima de la marca, el mismo texto de un solo color.
             if (!marked.empty()) {
-                auto ink = lineLayout(i, scale, false);
+                auto ink = lineLayout(i, scale, EditorTheme::matchInk());
                 for (const ui::RectF &rect : marked) {
                     painter.save();
                     painter.clip(rect);

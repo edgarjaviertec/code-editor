@@ -149,8 +149,6 @@ final class ContentRowView: NSView {
     func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let theme = EditorTheme.current(dark: dark)
-        // La marca es clara en los dos temas. Colores fijos: en la fila elegida, los del sistema se volverían blancos.
-        let ink = EditorTheme.light
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -177,9 +175,8 @@ final class ContentRowView: NSView {
             let style = spans.first { $0.range.contains(from) }?.style ?? 0
             let color = style > 0 && style < theme.styles.count ? theme.styles[style] : NSColor.labelColor
             let marked = marks.contains { $0.contains(from) }
-            let inked = style > 0 && style < ink.styles.count ? ink.styles[style] : ink.text
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: marked ? inked : selected ? .white : color, .paragraphStyle: paragraph]
+                .font: font, .foregroundColor: marked ? EditorTheme.matchInk : selected ? .white : color, .paragraphStyle: paragraph]
             if marked { attributes[.backgroundColor] = theme.matchMark }
             let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
             text.append(NSAttributedString(string: piece, attributes: attributes))

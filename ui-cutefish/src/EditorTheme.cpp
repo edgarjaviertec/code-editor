@@ -25,7 +25,7 @@ struct Palette {
 // One Light y One Dark, como los define su autor.
 constexpr Palette lightPalette{0xFFFFFF, 0x323238, 0xA0A1A7, 0xA626A4, 0x0184BC, 0x986801,
                                0x50A14F, 0x4078F2, 0xC18401, 0xE45649};
-constexpr Palette darkPalette{0x232325, 0xE6E6E6, 0x7F848E, 0xC678DD, 0x56B6C2, 0xD19A66,
+constexpr Palette darkPalette{0x232325, 0xE6E6E6, 0x9CA2AD, 0xC678DD, 0x56B6C2, 0xD19A66,
                               0x98C379, 0x61AFEF, 0xE5C07B, 0xE06C75};
 
 }
@@ -35,22 +35,23 @@ ui::Color EditorTheme::windowBackground(bool dark)
     return ui::Color::rgb((dark ? darkPalette : lightPalette).background);
 }
 
-EditorTheme EditorTheme::current()
+ui::Color EditorTheme::matchInk()
 {
-    return of(ui::Theme::current().darkMode);
+    return ui::Color::rgb(0x1e1f22);
 }
 
-EditorTheme EditorTheme::of(bool dark)
+EditorTheme EditorTheme::current()
 {
     const ui::Theme &system = ui::Theme::current();
+    const bool dark = system.darkMode;
     const Palette &p = dark ? darkPalette : lightPalette;
     EditorTheme t;
     t.background = ui::Color::rgb(p.background);
     t.text = ui::Color::rgb(p.text);
     t.gutterText = t.text.withAlpha(dark ? 0.35 : 0.4);
     t.currentLine = ui::Color::rgb(dark ? 0x303238 : 0xEBF2FD);
-    t.matchMark = ui::Color::rgb(0xffe28c);
-    t.selection = system.highlight.withAlpha(dark ? 0.4 : 0.25);
+    t.matchMark = ui::Color::rgb(dark ? 0xba9752 : 0xfee6b1);
+    t.selection = system.highlight.withAlpha(dark ? 0.22 : 0.25);
     // Mismo reparto de estilos que text-editor: Escape usa el tipo y Number la constante.
     t.styles[0] = t.text;
     t.styles[1] = ui::Color::rgb(p.keyword);

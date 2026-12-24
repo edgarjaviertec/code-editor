@@ -345,11 +345,10 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         }, text: String(decoding: content, as: UTF8.self))
     }
 
-    /// «dark» fuerza los colores de un tema.
-    private func layout(_ view: ViewLine, dark: Bool? = nil) -> TextLayout {
+    private func layout(_ view: ViewLine) -> TextLayout {
         // El texto provisional del IME aún no tiene coordenadas en el motor.
         if composing && view.first == selection.start.line {
-            return TextLayout(view.text, style: style, darkAppearance: dark ?? isDark)
+            return TextLayout(view.text, style: style, darkAppearance: isDark)
         }
         let line = composing && view.first > selection.start.line
             ? view.first + selection.end.line - selection.start.line : view.first
@@ -375,7 +374,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 }
             }
         }
-        return TextLayout(view.text, style: style, spans: spans, darkAppearance: dark ?? isDark)
+        return TextLayout(view.text, style: style, spans: spans, darkAppearance: isDark)
     }
 
     /// El marcador se pinta con el color de los comentarios.
@@ -397,6 +396,10 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private var isDark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
     private var theme: EditorTheme { EditorTheme.current(dark: isDark) }
+    /// En oscuro el color de selección del sistema es tan claro que el texto apenas se lee encima.
+    private var selectionColor: NSColor {
+        isDark ? NSColor.controlAccentColor.withAlphaComponent(0.22) : .selectedTextBackgroundColor
+    }
 
     /// Dónde se dibuja el cursor: dentro de la composición si la hay.
     private var caret: TextPosition {
@@ -613,8 +616,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     if from >= end || (to < from) { continue }
                     // Un hueco al final de la línea marca que el salto entra en la selección.
                     let right = to < end ? x(to) : isLast ? x(length) + 6 : x(end)
-                    (focused ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor)
-                        .setFill()
+                    (focused ? selectionColor : NSColor.unemphasizedSelectedTextBackgroundColor).setFill()
                     NSRect(x: x(from), y: rowTop, width: right - x(from), height: height).fill()
                 }
                 for marker in view.markers {
@@ -641,11 +643,11 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
                     NSGraphicsContext.restoreGraphicsState()
                 }
-                // La marca es clara también en oscuro: encima, el mismo texto con los colores del tema claro.
-                if !highlights.isEmpty && isDark {
+                // Encima de la marca, el mismo texto de un solo color.
+                if !highlights.isEmpty {
                     NSGraphicsContext.saveGraphicsState()
                     highlights.addClip()
-                    layout(view, dark: false).draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
+                    TextLayout(line.text, color: EditorTheme.matchInk, style: style).draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
                     NSGraphicsContext.restoreGraphicsState()
                 }
                 if composing && index == selection.start.line,

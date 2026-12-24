@@ -266,15 +266,8 @@ private:
             painter.fillRect(marked.back(), theme.matchMark);
         }
         code.draw(painter, {x, top});
-        // La marca es clara también en oscuro y en la fila elegida: encima, los colores del tema claro.
-        std::vector<editor::SyntaxSpan> all;
-        for (editor::SyntaxSpan span : row.spans) {
-            const int from = std::max(span.start - row.snippetStart - skip, 0);
-            const int to = std::min(span.start + span.length - row.snippetStart - skip, shown);
-            if (from < to)
-                all.push_back({static_cast<int>(prefix.size()) + from, to - from, span.style});
-        }
-        CodeLayout ink(prefix + row.snippet.substr(skip), mode, zoom, all, {}, 4, false);
+        // Encima de la marca, el mismo texto de un solo color.
+        CodeLayout ink(prefix + row.snippet.substr(skip), mode, zoom, {}, EditorTheme::matchInk());
         for (const ui::RectF &rect : marked) {
             painter.save();
             painter.clip(rect);

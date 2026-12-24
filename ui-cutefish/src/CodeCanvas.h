@@ -162,7 +162,7 @@ private:
     /// La línea como se ve, con la composición en curso.
     std::string displayLine(int index) const;
     int displayLineCount() const;
-    CodeLayout lineLayout(int displayIndex, ui::TextLayoutMode mode, std::optional<bool> dark = {}) const;
+    CodeLayout lineLayout(int displayIndex, ui::TextLayoutMode mode, std::optional<cutefish::ui::Color> ink = {}) const;
     editor::TextPosition caret() const;
     ui::RectF caretRect(editor::TextPosition position) const;
 
