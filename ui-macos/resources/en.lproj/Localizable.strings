@@ -130,7 +130,6 @@
 "Searching…" = "Searching…";
 "in 1 file" = "in 1 file";
 "in %ld files" = "in %ld files";
-"showing %ld of %ld lines" = "showing %ld of %ld lines";
 "partial" = "partial";
 "Clear" = "Clear";
 "The file changed" = "The file changed";
@@ -169,3 +168,13 @@
 "Replace %@ in %@?" = "Replace %@ in %@?";
 "The files open in tabs with unsaved changes." = "The files open in tabs with unsaved changes.";
 "Could not replace in some files" = "Could not replace in some files";
+"Search" = "Search";
+"Replace in Files" = "Replace in Files";
+"Type search query to find in files" = "Type search query to find in files";
+"No folder selected" = "No folder selected";
+"Choose Folder…" = "Choose Folder…";
+"%ld+ matches" = "%ld+ matches";
+"in %ld+ files" = "in %ld+ files";
+"Counting matches" = "Counting matches";
+"%@ so far…" = "%@ so far…";
+"All matches, not only the %ld listed." = "All matches, not only the %ld listed.";

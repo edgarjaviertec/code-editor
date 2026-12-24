@@ -1,11 +1,9 @@
 #include "editor/FileSearch.hpp"
 
 #include "editor/FileIO.hpp"
-#include "editor/TextCodec.hpp"
 #include "editor/Workspace.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <map>
 
 #include <fnmatch.h>
@@ -18,7 +16,6 @@ namespace {
 /// Tramo que se conserva de una línea larga y cuánto de él precede a la primera coincidencia.
 constexpr std::size_t kSnippetBytes = 240;
 constexpr std::size_t kSnippetLead = 60;
-constexpr std::size_t kSniffBytes = 8192;
 
 bool keyOf(const fs::path &path, std::pair<std::uint64_t, std::uint64_t> &key)
 {
@@ -55,15 +52,6 @@ bool isWithin(const fs::path &path, const fs::path &root)
 }
 
 /// Mira solo el principio para no cargar entero un binario grande. Un archivo ilegible no cuenta como binario.
-bool looksBinary(const fs::path &path)
-{
-    std::ifstream file(path, std::ios::binary);
-    std::string head(kSniffBytes, '\0');
-    file.read(head.data(), static_cast<std::streamsize>(head.size()));
-    head.resize(static_cast<std::size_t>(file.gcount()));
-    return head.find('\0') != std::string::npos && !TextCodec::detect(head).starts_with("UTF-16");
-}
-
 ContentRow rowFor(const std::string &text, int line, const std::vector<TextRange> &matches)
 {
     std::size_t start = 0;
@@ -130,6 +118,7 @@ std::vector<std::string> fileExtensions(const std::vector<fs::path> &roots, cons
 
 FileSearch::FileSearch(Request request, std::shared_ptr<const std::atomic_bool> cancelled)
     : m_roots(std::move(request.roots)), m_cancelled(std::move(cancelled)), m_maxRows(request.maxRows),
+      m_pauseAtMaxRows(request.pauseAtMaxRows),
       m_unsaved(std::move(request.unsaved))
 {
     for (std::size_t start = 0; start <= request.mask.size();) {
@@ -161,7 +150,7 @@ FileSearch::FileSearch(Request request, std::shared_ptr<const std::atomic_bool> 
 bool FileSearch::advance(std::size_t budget)
 {
     const auto stopped = [this] { return m_cancelled && m_cancelled->load(); };
-    for (std::size_t done = 0; done < budget && !stopped() && !complete(); ++done) {
+    for (std::size_t done = 0; done < budget && !stopped() && !complete() && !paused(); ++done) {
         // Los archivos de una carpeta van antes que sus subcarpetas: los resultados empiezan antes.
         if (!m_files.empty()) {
             const Pending file = std::move(m_files.front());
@@ -241,14 +230,16 @@ void FileSearch::searchFile(const Pending &file)
         searchText(file, *text);
         return;
     }
-    if (looksBinary(file.path)) {
-        ++m_totals.binary;
-        return;
-    }
-    const FileData data = FileIO::read(file.path, ec);
+    const FileData data = FileIO::read(file.path, ec, {}, true);
     if (ec) {
         ++(ec == FileError::Binary ? m_totals.binary : m_totals.unreadable);
         return;
+    }
+    try {
+        if (!m_searcher->mayContain(data.utf8))
+            return;
+    } catch (const SearchLimitExceeded &) {
+        // La búsqueda por líneas decide y, si hace falta, lo cuenta como costoso.
     }
     TextBuffer text;
     text.setText(data.utf8);

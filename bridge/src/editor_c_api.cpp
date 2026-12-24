@@ -1580,7 +1580,7 @@ CEPosition ce_skip_fold(const CEEngine *engine, CEDocument id, CEPosition positi
 CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine, CEBytes pattern, uint32_t flags,
                            CEBytes directory, CEBytes mask)
 {
-    constexpr uint32_t known = CE_FIND_CASE_SENSITIVE | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX;
+    constexpr uint32_t known = CE_FIND_CASE_SENSITIVE | CE_FIND_WHOLE_WORDS | CE_FIND_REGEX | CE_SEARCH_PAUSE_AT_LIMIT;
     if (!workspace || !engine || !pattern.data || !pattern.size || (flags & ~known))
         return nullptr;
     try {
@@ -1604,6 +1604,7 @@ CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine,
         request.options.caseSensitive = (flags & CE_FIND_CASE_SENSITIVE) != 0;
         request.options.wholeWords = (flags & CE_FIND_WHOLE_WORDS) != 0;
         request.options.regularExpression = (flags & CE_FIND_REGEX) != 0;
+        request.pauseAtMaxRows = (flags & CE_SEARCH_PAUSE_AT_LIMIT) != 0;
         request.unsaved = engine->engine.unsavedTexts();
         created->search = std::make_unique<editor::FileSearch>(std::move(request), created->cancelled);
         return created->search->valid() ? created.release() : nullptr;
@@ -1628,6 +1629,12 @@ void ce_search_cancel(CESearch *search)
 {
     if (search)
         search->cancelled->store(true);
+}
+
+void ce_search_resume(CESearch *search)
+{
+    if (search)
+        search->search->resume();
 }
 
 int ce_search_take(CESearch *search, size_t *count)
@@ -1693,7 +1700,7 @@ int ce_search_totals(const CESearch *search, CESearchTotals *out)
         return CE_INVALID_ARGUMENT;
     const editor::ContentTotals &totals = search->search->totals();
     *out = {totals.matches, totals.files, totals.lines, totals.rows,
-            totals.binary, totals.unreadable, totals.tooExpensive};
+            totals.binary, totals.unreadable, totals.tooExpensive, search->search->paused() ? 1 : 0};
     return CE_OK;
 }
 

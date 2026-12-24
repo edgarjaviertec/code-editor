@@ -86,6 +86,8 @@ public:
         std::size_t maxRows = kDefaultRows;
         /// Nombres de archivo separados por comas, con «*» y «?»; los que empiezan por «!» excluyen. Vacía, todos.
         std::string mask;
+        /// Al llenar «maxRows», «advance» deja de avanzar hasta «resume».
+        bool pauseAtMaxRows = false;
     };
 
     /// «cancelled» puede activarse desde cualquier hilo. No toca el disco salvo para identificar las raíces.
@@ -98,6 +100,10 @@ public:
     std::vector<ContentFile> take();
     const ContentTotals &totals() const { return m_totals; }
     bool complete() const { return m_folders.empty() && m_files.empty() && m_unsaved.empty(); }
+    /// Las filas están llenas y queda por recorrer: los totales son parciales.
+    bool paused() const { return m_pauseAtMaxRows && m_totals.rows >= m_maxRows && !complete(); }
+    /// Sigue hasta el final desde donde se paró, contando sin añadir filas.
+    void resume() { m_pauseAtMaxRows = false; }
 
 private:
     struct Pending {
@@ -119,6 +125,7 @@ private:
     std::shared_ptr<const std::atomic_bool> m_cancelled;
     std::unique_ptr<Searcher> m_searcher;
     std::size_t m_maxRows;
+    bool m_pauseAtMaxRows;
     std::vector<std::string> m_included;
     std::vector<std::string> m_excluded;
     std::deque<Pending> m_folders;

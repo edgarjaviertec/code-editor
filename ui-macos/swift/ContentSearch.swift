@@ -33,12 +33,16 @@ struct ContentSummary {
     var lines = 0
     var rows = 0
     var isPartial = false
+    /// Las filas están llenas y queda por recorrer: hay más de lo contado.
+    var isPaused = false
 
     var text: String {
         if matches == 0 { return localized("No results") }
-        var parts = [matches == 1 ? localized("1 match") : localized("%ld matches", matches),
-                     files == 1 ? localized("in 1 file") : localized("in %ld files", files)].joined(separator: " ")
-        if rows < lines { parts += " · " + localized("showing %ld of %ld lines", rows, lines) }
+        let found = isPaused ? counted("%ld+ matches", matches)
+            : matches == 1 ? localized("1 match") : counted("%ld matches", matches)
+        let places = isPaused ? counted("in %ld+ files", files)
+            : files == 1 ? localized("in 1 file") : counted("in %ld files", files)
+        var parts = found + " " + places
         if isPartial { parts += " · " + localized("partial") }
         return parts
     }
@@ -65,6 +69,25 @@ final class ContentSearch {
 
     func start() { step(delivered: false) }
 
+    /// Parada: con las filas llenas o porque se pidió. Se sigue con «resume».
+    private(set) var isPaused = false
+    /// Cada arranque tiene la suya: un tramo de antes entrega lo que halló, pero ya no encadena otro.
+    private var generation = 0
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        generation += 1
+        // En la cola: el motor no se toca desde dos hilos.
+        queue.async { [self] in ce_search_resume(handle) }
+        step(delivered: true)
+    }
+
+    func pause() {
+        generation += 1
+        isPaused = true
+    }
+
     func cancel() {
         cancelled = true
         onBatch = nil
@@ -73,27 +96,33 @@ final class ContentSearch {
 
     /// Un tramo por bloque: la cola retiene el objeto, así que el motor no se libera mientras lo usa.
     private func step(delivered: Bool) {
+        let mine = generation
         queue.async { [self] in
             let start = Date()
             var complete: Int32 = 0
             var code = Int32(CE_OK)
             var rows: [ContentMatch] = []
             var found: [URL] = []
+            var totals = CESearchTotals()
             repeat {
                 code = ce_search_advance(handle, 1, &complete)
                 rows += takeRows(files: &found)
-            } while code == Int32(CE_OK) && complete == 0
+                _ = ce_search_totals(handle, &totals)
+            } while code == Int32(CE_OK) && complete == 0 && totals.paused == 0
                 && (delivered || rows.isEmpty) && Date().timeIntervalSince(start) < ContentSearch.batch
-            var totals = CESearchTotals()
-            _ = ce_search_totals(handle, &totals)
             let summary = ContentSummary(matches: totals.matches, files: totals.files, lines: totals.lines,
-                                         rows: totals.rows, isPartial: totals.too_expensive > 0)
+                                         rows: totals.rows, isPartial: totals.too_expensive > 0,
+                                         isPaused: totals.paused != 0)
             let done = complete != 0 || code != Int32(CE_OK)
             DispatchQueue.main.async { [self] in
                 guard !cancelled else { return }
                 files += found
+                if mine == generation && summary.isPaused { isPaused = true }
+                if done { isPaused = false }
+                // Antes de avisar: quien escucha puede reanudar, y eso abre su propio tramo.
+                let again = !done && mine == generation && !summary.isPaused
                 onBatch?(rows, summary, done)
-                if !done { step(delivered: delivered || !rows.isEmpty) }
+                if again && mine == generation { step(delivered: delivered || !rows.isEmpty) }
             }
         }
     }

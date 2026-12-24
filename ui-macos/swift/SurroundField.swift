@@ -24,6 +24,8 @@ final class SurroundField: NSViewController, NSTextFieldDelegate {
         view = NSView()
         field.placeholderString = localized("Abbreviation")
         field.delegate = self
+        field.drawsBackground = true
+        field.backgroundColor = .textBackgroundColor
         field.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(field)
         NSLayoutConstraint.activate([

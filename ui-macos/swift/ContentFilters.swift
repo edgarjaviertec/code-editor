@@ -194,7 +194,7 @@ final class ContentControls: NSObject, NSSearchFieldDelegate {
         apply(next)
     }
 
-    private func choose() {
+    func choose() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true

@@ -363,9 +363,26 @@ final class SearchField: NSSearchField {
     }
 }
 
+/// El marco de todos los campos de texto de la app. Apagado queda sin relleno, del color de lo que lo rodea.
+func drawFieldBox(_ bounds: NSRect, enabled: Bool = true) {
+    let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+    if enabled {
+        NSColor.textBackgroundColor.setFill()
+        box.fill()
+    }
+    NSColor.labelColor.withAlphaComponent(0.16).setStroke()
+    box.stroke()
+}
+
 /// El texto no pasa por debajo de lo que el campo lleva dentro.
 private final class SearchFieldCell: NSSearchFieldCell {
     var reserved: CGFloat = 0
+
+    // El marco del sistema trae un fondo más claro que el de los demás campos.
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        drawFieldBox(cellFrame, enabled: isEnabled)
+        drawInterior(withFrame: cellFrame, in: controlView)
+    }
 
     /// Idempotente: AppKit puede pedir un rectángulo a partir del otro.
     private func clipped(_ area: NSRect, to bounds: NSRect) -> NSRect {
@@ -640,11 +657,7 @@ final class SearchArea: NSView, NSTextViewDelegate {
     var isFocused: Bool { window?.firstResponder === text }
 
     override func draw(_ dirtyRect: NSRect) {
-        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        NSColor.textBackgroundColor.setFill()
-        box.fill()
-        NSColor.labelColor.withAlphaComponent(0.16).setStroke()
-        box.stroke()
+        drawFieldBox(bounds)
         // El anillo nativo se dibuja por fuera de la vista que tiene el foco, que aquí es el texto: va por dentro.
         if isFocused && focusRingType != .none && window?.isKeyWindow == true {
             let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 5, yRadius: 5)

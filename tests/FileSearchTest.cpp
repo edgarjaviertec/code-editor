@@ -239,6 +239,51 @@ TEST(FileSearchTest, LimitsRowsButCountsEverything)
     EXPECT_EQ(outcome.totals.rows, 200u);
 }
 
+TEST(FileSearchTest, PausesWhenTheRowsAreFullAndResumesWithoutRepeating)
+{
+    Folder folder;
+    for (int file = 0; file < 5; ++file)
+        folder.add(std::to_string(file) + ".txt", "zeta\nzeta\n");
+    FileSearch::Request request;
+    request.roots = {folder.path};
+    request.pattern = "zeta";
+    request.maxRows = 4;
+    request.pauseAtMaxRows = true;
+    FileSearch search(std::move(request), std::make_shared<std::atomic_bool>(false));
+    EXPECT_FALSE(search.advance(1000));
+    EXPECT_TRUE(search.paused());
+    EXPECT_EQ(search.totals().matches, 4u);
+    EXPECT_EQ(search.totals().files, 2u);
+    search.resume();
+    EXPECT_TRUE(search.advance(1000));
+    EXPECT_FALSE(search.paused());
+    EXPECT_EQ(search.totals().matches, 10u);
+    EXPECT_EQ(search.totals().files, 5u);
+    EXPECT_EQ(search.totals().rows, 4u);
+}
+
+TEST(FileSearchTest, TheQuickDiscardKeepsCaseAndWordOptions)
+{
+    Folder folder;
+    folder.add("a.txt", "Árbol arbolado\n");
+    const auto matches = [&folder](const std::string &pattern, Searcher::Options options) {
+        FileSearch::Request request;
+        request.roots = {folder.path};
+        request.pattern = pattern;
+        request.options = options;
+        return run(std::move(request)).totals.matches;
+    };
+    Searcher::Options caseless, exact, words, regex;
+    exact.caseSensitive = true;
+    words.wholeWords = true;
+    regex.regularExpression = true;
+    EXPECT_EQ(matches("árbol", caseless), 1u);
+    EXPECT_EQ(matches("árbol", exact), 0u);
+    EXPECT_EQ(matches("ARBOLADO", words), 1u);
+    EXPECT_EQ(matches("arbol", words), 0u);
+    EXPECT_EQ(matches("^árbol", regex), 1u);
+}
+
 TEST(FileSearchTest, PrefersUnsavedTextAndSurvivesClosingTheTab)
 {
     Folder folder;

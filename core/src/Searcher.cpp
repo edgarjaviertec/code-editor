@@ -88,13 +88,26 @@ Searcher::Searcher(std::string_view pattern, Options options, std::function<bool
         if (wordStart || wordEnd)
             expression = (wordStart ? "(?<!\\w)(?:" : "(?:") + expression + (wordEnd ? ")(?!\\w)" : ")");
         m_expression.emplace(expression, options.caseSensitive);
+        if (!options.regularExpression)
+            m_probe.emplace(escape(m_pattern), options.caseSensitive);
     }
+    m_regularExpression = options.regularExpression;
     m_valid = !m_expression || m_expression->valid();
 }
 
 void Searcher::checkCancelled() const
 {
     checkLimits(true);
+}
+
+bool Searcher::mayContain(std::string_view text) const
+{
+    // Una expresión anclada con ^ o $ no da lo mismo sobre el archivo entero que línea a línea.
+    if (!m_valid || multiline() || m_regularExpression)
+        return true;
+    if (m_probe)
+        return m_probe->find(text, 0).has_value();
+    return text.find(m_pattern) != std::string_view::npos;
 }
 
 void Searcher::checkLimits(bool always) const

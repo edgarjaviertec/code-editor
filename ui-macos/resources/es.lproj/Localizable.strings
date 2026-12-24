@@ -130,7 +130,6 @@
 "Searching…" = "Buscando…";
 "in 1 file" = "en 1 archivo";
 "in %ld files" = "en %ld archivos";
-"showing %ld of %ld lines" = "se muestran %ld de %ld líneas";
 "partial" = "resultado parcial";
 "Clear" = "Borrar";
 "The file changed" = "El archivo cambió";
@@ -169,3 +168,13 @@
 "Replace %@ in %@?" = "¿Reemplazar %@ en %@?";
 "The files open in tabs with unsaved changes." = "Los archivos se abren en pestañas con los cambios sin guardar.";
 "Could not replace in some files" = "No se pudo reemplazar en algunos archivos";
+"Search" = "Buscar";
+"Replace in Files" = "Reemplazar en archivos";
+"Type search query to find in files" = "Escribe algo para buscar en los archivos";
+"No folder selected" = "No hay carpeta elegida";
+"Choose Folder…" = "Elegir carpeta…";
+"%ld+ matches" = "%ld+ coincidencias";
+"in %ld+ files" = "en %ld+ archivos";
+"Counting matches" = "Contando coincidencias";
+"%@ so far…" = "%@ por ahora…";
+"All matches, not only the %ld listed." = "Todas las coincidencias, no solo las %ld de la lista.";

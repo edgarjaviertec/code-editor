@@ -325,7 +325,8 @@ final class Engine {
             directory.withUnsafeBufferPointer { directory in
                 mask.withUnsafeBufferPointer { mask in
                     ce_search_create(workspace, handle, CEBytes(data: pattern.baseAddress, size: pattern.count),
-                                     options.flags, CEBytes(data: directory.baseAddress, size: directory.count),
+                                     options.flags | UInt32(CE_SEARCH_PAUSE_AT_LIMIT),
+                                     CEBytes(data: directory.baseAddress, size: directory.count),
                                      CEBytes(data: mask.baseAddress, size: mask.count))
                 }
             }

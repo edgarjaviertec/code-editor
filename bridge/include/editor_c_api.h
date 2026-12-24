@@ -125,7 +125,9 @@ int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
 enum {
     CE_FIND_BACKWARD = 1u << 0, CE_FIND_ALL = 1u << 1, CE_FIND_CASE_SENSITIVE = 1u << 2,
     CE_FIND_WHOLE_WORDS = 1u << 3, CE_FIND_REGEX = 1u << 4, CE_FIND_IN_SELECTION = 1u << 5,
-    CE_FIND_WORD_START = 1u << 6, CE_FIND_WORD_END = 1u << 7
+    CE_FIND_WORD_START = 1u << 6, CE_FIND_WORD_END = 1u << 7,
+    /* Solo para ce_search_create: parar al llenar las filas, hasta ce_search_resume. */
+    CE_SEARCH_PAUSE_AT_LIMIT = 1u << 8
 };
 typedef struct { CEPosition start; CEPosition end; } CERange;
 /* La pareja que toca el cursor principal sin selección: «ranges» recibe la apertura y el cierre (en una etiqueta,
@@ -265,6 +267,8 @@ typedef struct {
 typedef struct {
     size_t matches, files, lines, rows;
     size_t binary, unreadable, too_expensive;
+    /* 1 si se paró con las filas llenas y queda por recorrer. */
+    int paused;
 } CESearchTotals;
 /* path y error son prestadas: vencen al cambiar el árbol o al volver a pedir las filas.
    error está vacío salvo que fallara la última lectura de la carpeta. */
@@ -316,6 +320,8 @@ CESearch *ce_search_create(const CEWorkspace *workspace, const CEEngine *engine,
 /* Procesa hasta «budget» carpetas o archivos. CE_CANCELLED si se canceló. */
 int ce_search_advance(CESearch *search, size_t budget, int *complete);
 void ce_search_cancel(CESearch *search);
+/* Sigue una búsqueda parada, desde donde estaba. Desde el mismo hilo que ce_search_advance. */
+void ce_search_resume(CESearch *search);
 /* Prepara las filas halladas desde la llamada anterior; valen hasta la siguiente. */
 int ce_search_take(CESearch *search, size_t *count);
 int ce_search_row(const CESearch *search, size_t index, CESearchRow *out);

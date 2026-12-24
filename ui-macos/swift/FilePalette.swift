@@ -221,8 +221,20 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// Lo que muestra la lista, de mejor a peor.
     private(set) var matches: [FileMatch] = []
     private var offersFolder = false
-    /// Lo que se dice en lugar de la lista; los dos textos vacíos si el motivo ya está junto a su campo.
-    private var emptyState: (title: String, detail: String)?
+    /// Lo que se ofrece hacer bajo un mensaje.
+    enum EmptyLink { case clear, openFolder, chooseFolder }
+    /// Lo que se dice en lugar de la lista; los textos vacíos si el motivo ya está junto a su campo.
+    struct EmptyState {
+        var title = ""
+        var detail = ""
+        var link: EmptyLink?
+    }
+    private(set) var emptyState: EmptyState?
+    private(set) lazy var folderLink = NSButton(title: "", target: self, action: #selector(followFolderLink))
+    private let headerTitle = NSTextField(labelWithString: "")
+    private let spinner = NSProgressIndicator()
+    /// El aviso que cuenta antes de reemplazar todo, mientras está abierto.
+    private(set) var countingAlert: NSAlert?
     private let emptyTitle = NSTextField(labelWithString: "")
     private let emptyDetail = NSTextField(labelWithString: "")
     private let emptyHeading = NSTextField(labelWithString: localized("Search options used:"))
@@ -275,7 +287,8 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// Buscar en el contenido cuesta más que filtrar nombres.
     private static let contentDebounce: TimeInterval = 0.15
     private static let scopeHeight: CGFloat = 28
-    private static let directoryHeight: CGFloat = 28
+    /// La franja del título, el recuento y la máscara.
+    static let headerHeight: CGFloat = 36
     private static let footerHeight: CGFloat = 32
     /// Aire sobre y bajo los botones del pie, medido hasta su borde visible y no hasta su marco.
     private static let footerPadding: CGFloat = 8
@@ -290,6 +303,10 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     override func draw(_ dirtyRect: NSRect) {
         StatusBar.background.setFill()
         bounds.fill()
+        guard isContentMode else { return }
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        NSRect(x: 0, y: bounds.height - FilePalette.headerHeight, width: bounds.width, height: FilePalette.headerHeight)
+            .fill(using: .sourceOver)
     }
 
     init(canvas: CodeCanvasView) {
@@ -310,7 +327,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         field.delegate = self
         addSubview(field)
         contentField.focusRingType = .none
-        contentField.placeholderString = localized("Find in Files")
+        contentField.placeholderString = localized("Search")
         contentField.editor.setAccessibilityLabel(localized("Find in Files"))
         contentField.editor.setAccessibilityIdentifier("editor:paletteQuery")
         contentField.onChange = { [weak self] in
@@ -384,6 +401,17 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         emptyTitle.font = .systemFont(ofSize: NSFont.systemFontSize)
         emptyDetail.font = .systemFont(ofSize: NSFont.systemFontSize)
         emptyHeading.font = .systemFont(ofSize: NSFont.systemFontSize)
+        headerTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityLabel(localized("Searching…"))
+        folderLink.isBordered = false
+        folderLink.refusesFirstResponder = true
+        for view in [headerTitle, spinner, folderLink] as [NSView] {
+            view.isHidden = true
+            addSubview(view)
+        }
         // Los que van dentro de un campo ya son suyos.
         let loose = [controls.projectButton, controls.directoryButton, controls.maskCheck, controls.maskField,
                      controls.directoryField, controls.clearButton, preview, emptyTitle, emptyHeading, emptyDetail]
@@ -786,7 +814,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         lineOnly = false
         currentLine = ""
         matches = []
-        offersFolder = !project.hasRoots
+        offersFolder = false
         isContentMode = true
         isReplaceMode = replace
         isHidden = false
@@ -801,7 +829,6 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         }
         project.searchOptions = options
         controls.show(options)
-        offersFolder = !project.hasRoots && !options.inDirectory
         setContentField()
         let last = project.lastSearch
         // Las expresiones regulares no cruzan líneas: lo seleccionado se busca como texto.
@@ -813,7 +840,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         contentField.stringValue = selection ?? last?.query ?? ""
         if let last = last, last.query == contentField.stringValue, let url = last.url { wanted = (url, last.line) }
         reloadList()
-        status.stringValue = offersFolder ? localized("No folders open") : ""
+        status.stringValue = ""
         focusField()
         contentField.editor.selectAll(nil)
         self.notice = notice
@@ -832,11 +859,18 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         table.rowHeight = contentRowHeight
         table.setAccessibilityLabel(localized("Matches"))
         scroll.contentInsets.top = 0
+        headerTitle.stringValue = localized(isReplaceMode ? "Replace in Files" : "Find in Files")
+        headerTitle.isHidden = false
+        needsDisplay = true
         needsLayout = true
     }
 
     private func leaveContentMode() {
         guard isContentMode else { return }
+        dismissCounting()
+        setSearching(false)
+        for view in [headerTitle, folderLink] as [NSView] { view.isHidden = true }
+        needsDisplay = true
         rememberPosition()
         contentSearch?.cancel()
         contentSearch = nil
@@ -878,7 +912,6 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     private func optionsChanged() {
         guard let project = project, isContentMode else { return }
         project.searchOptions = controls.options
-        offersFolder = !project.hasRoots && !controls.options.inDirectory
         table.reloadData()
         relayoutWindow()
         needsLayout = true
@@ -926,18 +959,27 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         DispatchQueue.main.asyncAfter(deadline: .now() + FilePalette.contentDebounce, execute: work)
     }
 
+    private func setSearching(_ searching: Bool) {
+        spinner.isHidden = !searching
+        if searching { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        needsLayout = true
+    }
+
     private func startContentSearch() {
+        dismissCounting()
         contentSearch?.cancel()
         contentSearch = nil
         finished = nil
+        setSearching(false)
         updateReplaceButtons()
-        guard let project = project, !offersFolder else { return }
+        guard let project = project, isContentMode else { return }
         let query = contentField.stringValue
         let options = controls.options
         contentRevision = project.revision
         var isDirectory: ObjCBool = false
         // Sin carpeta escrita no hay dónde buscar, pero tampoco un error que señalar.
         let noDirectory = options.inDirectory && options.directory.isEmpty
+        let noRoots = !options.inDirectory && !project.hasRoots
         let badDirectory = options.inDirectory && !noDirectory
             && !(FileManager.default.fileExists(atPath: options.directoryPath, isDirectory: &isDirectory)
                  && isDirectory.boolValue)
@@ -945,41 +987,55 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         mark(options.hasMaskError ? localized("Separate masks with commas") : nil, on: controls.maskField)
         if badDirectory { return showFailure(localized("That folder does not exist"), on: nil) }
         if options.hasMaskError { return showFailure(localized("Separate masks with commas"), on: nil) }
-        guard !query.isEmpty, !noDirectory else {
+        let missing: EmptyLink? = noRoots ? .openFolder : noDirectory ? .chooseFolder : nil
+        guard !query.isEmpty, missing == nil else {
             FieldError.hide(on: contentField)
-            return showContent([], status: "")
+            let title = query.isEmpty ? localized("Type search query to find in files")
+                : noRoots ? localized("No folders open") : localized("No folder selected")
+            return showContent([], status: "", empty: EmptyState(title: title, link: missing))
         }
         guard let search = project.contentSearch(for: query, options: options) else {
             guard options.regex else {
                 FieldError.hide(on: contentField)
-                return showContent([], status: localized("No results"), empty: (localized("No results"), ""))
+                return showContent([], status: localized("No results"),
+                                   empty: EmptyState(title: localized("No results")))
             }
             return showFailure(localized(query.contains("\n") ? "Regular expressions can't span lines"
                                          : "Invalid regular expression"), on: contentField)
         }
         FieldError.hide(on: contentField)
         contentSearch = search
-        status.stringValue = localized("Searching…")
+        // Las filas anteriores y su recuento se quedan; sin ellas se dice que está buscando.
+        if contentMatches.isEmpty {
+            showContent([], status: "", empty: EmptyState(title: localized("Searching…")))
+        }
+        setSearching(true)
         var fresh = true
         search.onBatch = { [weak self] found, summary, done in
             guard let self = self, let project = self.project else { return }
             // Las carpetas cambiaron a media búsqueda: se repite.
             if project.revision != self.contentRevision { return self.startContentSearch() }
-            let counted = done || summary.matches > 0 ? summary.text : localized("Searching…")
+            let settled = done || summary.isPaused
+            if settled { self.setSearching(false) }
             // Sin resultados se nombra lo que puede haberlos quitado y se ofrece quitarlo.
-            var empty: (String, String)?
+            var empty: EmptyState?
             if done && summary.matches == 0 {
                 var title = localized("Nothing found.")
                 if summary.isPartial { title += " · " + localized("partial") }
-                empty = ([self.notice, title].compactMap { $0 }.joined(separator: " · "),
-                         self.controls.options.filterList)
+                let filters = self.controls.options.filterList
+                empty = EmptyState(title: [self.notice, title].compactMap { $0 }.joined(separator: " · "),
+                                   detail: filters, link: filters.isEmpty ? nil : .clear)
             }
+            let counted = summary.matches > 0 || done ? summary.text : ""
             let text = [self.notice, counted].compactMap { $0 }.joined(separator: " · ")
-            if done { self.finished = (search.files, summary.matches) }
-            defer { self.updateReplaceButtons() }
+            if settled { self.finished = (search.files, summary.matches) }
+            defer {
+                self.updateReplaceButtons()
+                self.updateCounting(summary, done: done)
+            }
             if fresh {
                 // Las filas anteriores se quedan hasta tener algo que poner: sin parpadeo al escribir.
-                guard done || !found.isEmpty else { return }
+                guard settled || !found.isEmpty else { return }
                 fresh = false
                 self.showContent(found, status: text, empty: empty)
             } else if let empty = empty {
@@ -994,14 +1050,18 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// Un error: la zona de resultados queda libre y el motivo va junto al campo que lo causa.
     private func showFailure(_ message: String, on view: NSView?) {
         if let view = view { mark(message, on: view) } else { FieldError.hide(on: contentField) }
-        showContent([], status: message, empty: ("", ""))
+        showContent([], status: message, empty: EmptyState())
     }
 
-    private func showContent(_ found: [ContentMatch], status text: String, empty: (String, String)? = nil) {
+    private func showContent(_ found: [ContentMatch], status text: String, empty: EmptyState? = nil) {
         emptyState = empty
-        controls.clearButton.isHidden = empty?.1.isEmpty ?? true
-        emptyTitle.stringValue = empty?.0 ?? ""
-        emptyDetail.stringValue = empty?.1 ?? ""
+        controls.clearButton.isHidden = empty?.link != .clear
+        folderLink.isHidden = empty?.link != .openFolder && empty?.link != .chooseFolder
+        folderLink.attributedTitle = NSAttributedString(
+            string: localized(empty?.link == .chooseFolder ? "Choose Folder…" : "Open Folder…"), attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.linkColor])
+        emptyTitle.stringValue = empty?.title ?? ""
+        emptyDetail.stringValue = empty?.detail ?? ""
         // Con una sola opción va todo en el encabezado, en singular.
         let single = controls.options.activeFilters.count == 1
         emptyHeading.stringValue = single ? localized("Search option used: %@", emptyDetail.stringValue)
@@ -1021,6 +1081,16 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         schedulePreview()
         relayoutWindow()
         needsLayout = true
+    }
+
+    @objc private func followFolderLink() {
+        switch emptyState?.link {
+        case .openFolder:
+            close(restoreFocus: true)
+            addFolder?()
+        case .chooseFolder: controls.choose()
+        default: break
+        }
     }
 
     private func appendContent(_ found: [ContentMatch], status text: String) {
@@ -1045,11 +1115,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     }
 
     private func acceptContent() {
-        if offersFolder {
-            close(restoreFocus: true)
-            addFolder?()
-            return
-        }
+        if emptyState?.link == .openFolder { return followFolderLink() }
         let row = table.selectedRow
         guard !isStale, contentMatches.indices.contains(row) else { return }
         let match = contentMatches[row]
@@ -1085,17 +1151,76 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     }
 
     @objc private func confirmReplaceAll() {
-        guard replaceAllButton.isEnabled, let found = finished, let window = window else { return }
-        let alert = NSAlert()
-        let matches = found.matches == 1 ? localized("1 match") : localized("%ld matches", found.matches)
-        let files = found.files.count == 1 ? localized("1 file") : localized("%ld files", found.files.count)
-        alert.messageText = localized("Replace %@ in %@?", matches, files)
-        alert.informativeText = localized("The files open in tabs with unsaved changes.")
-        alert.addButton(withTitle: localized("Replace All"))
-        alert.addButton(withTitle: localized("Cancel"))
+        guard replaceAllButton.isEnabled, let found = finished, let window = window, let project = project
+        else { return }
+        if let search = contentSearch, search.isPaused {
+            // Las carpetas cambiaron durante la pausa: lo contado ya no vale.
+            if project.revision != contentRevision { return startContentSearch() }
+            return countAndConfirm(search, in: window)
+        }
+        let alert = replaceAlert()
+        alert.messageText = replaceQuestion(matches: found.matches, files: found.files.count)
         alert.beginSheetModal(for: window) { [weak self] response in
             if response == .alertFirstButtonReturn { self?.replace(in: found.files, match: nil) }
         }
+    }
+
+    private func replaceAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.informativeText = localized("The files open in tabs with unsaved changes.")
+        alert.addButton(withTitle: localized("Replace All"))
+        alert.addButton(withTitle: localized("Cancel")).keyEquivalent = "\u{1b}"
+        return alert
+    }
+
+    private func replaceQuestion(matches: Int, files: Int) -> String {
+        let found = matches == 1 ? localized("1 match") : counted("%ld matches", matches)
+        let places = files == 1 ? localized("1 file") : counted("%ld files", files)
+        return localized("Replace %@ in %@?", found, places)
+    }
+
+    /// La búsqueda paró con las filas llenas: se sigue hasta el final, a la vista, antes de poder confirmar.
+    private func countAndConfirm(_ search: ContentSearch, in window: NSWindow) {
+        let alert = replaceAlert()
+        alert.messageText = localized("Counting matches")
+        let wheel = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
+        wheel.style = .spinning
+        wheel.controlSize = .small
+        wheel.startAnimation(nil)
+        alert.accessoryView = wheel
+        alert.buttons[0].isEnabled = false
+        countingAlert = alert
+        setSearching(true)
+        alert.beginSheetModal(for: window) { [weak self, weak search] response in
+            guard let self = self, self.countingAlert === alert else { return }
+            self.countingAlert = nil
+            guard let search = search else { return }
+            if response == .alertFirstButtonReturn { return self.replace(in: search.files, match: nil) }
+            // Cancelar solo detiene la cuenta.
+            search.pause()
+            self.setSearching(false)
+        }
+        search.resume()
+    }
+
+    private func updateCounting(_ summary: ContentSummary, done: Bool) {
+        guard let alert = countingAlert else { return }
+        let unsaved = localized("The files open in tabs with unsaved changes.")
+        if done {
+            alert.messageText = replaceQuestion(matches: summary.matches, files: summary.files)
+            alert.informativeText = counted("All matches, not only the %ld listed.", contentMatches.count) + "\n" + unsaved
+            alert.accessoryView = nil
+            alert.buttons[0].isEnabled = true
+        } else {
+            alert.informativeText = localized("%@ so far…", summary.text) + "\n" + unsaved
+        }
+        alert.layout()
+    }
+
+    private func dismissCounting() {
+        guard let alert = countingAlert else { return }
+        countingAlert = nil
+        alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel)
     }
 
     private func replace(in urls: [URL], match: ContentMatch?) {
@@ -1191,14 +1316,13 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
 
     /// Del borde superior a donde empieza la lista.
     private var fixedContentHeight: CGFloat {
-        FilePalette.marginY + contentField.preferredHeight + FilePalette.marginY + FilePalette.scopeHeight
+        FilePalette.headerHeight + FilePalette.marginY + contentField.preferredHeight + FilePalette.marginY + FilePalette.scopeHeight
             + (isReplaceMode ? FilePalette.marginY + replaceField.preferredHeight : 0)
             + FilePalette.marginY
-            + (controls.options.inDirectory ? FilePalette.directoryHeight + FilePalette.marginY : 0)
     }
 
-    /// Al reemplazar el pie está siempre: lleva los botones.
-    private var showsFooter: Bool { isReplaceMode || (emptyState == nil && !status.stringValue.isEmpty) }
+    /// El pie solo lleva los botones de reemplazar; el recuento va en la cabecera.
+    private var showsFooter: Bool { isReplaceMode }
     private var footerHeight: CGFloat {
         guard isReplaceMode else { return FilePalette.footerHeight }
         return replaceButton.alignmentRect(forFrame: NSRect(origin: .zero, size: replaceButton.fittingSize)).height
@@ -1212,17 +1336,45 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             return fixedContentHeight + (emptyState == nil ? footer : FilePalette.emptyHeight + (isReplaceMode ? footer : 0))
         }
         var height = fixedContentHeight + CGFloat(rows) * contentRowHeight
-        if !offersFolder {
-            height += (showsFooter ? FilePalette.marginY : FilePalette.tightGap)
-                + ContentPreviewView.headerHeight + CGFloat(FilePalette.previewLines) * contentRowHeight
-        }
+        height += (showsFooter ? FilePalette.marginY : FilePalette.tightGap)
+            + ContentPreviewView.headerHeight + CGFloat(FilePalette.previewLines) * contentRowHeight
         return height + (showsFooter ? footer : FilePalette.tightGap)
+    }
+
+    /// Título, recuento y spinner a la izquierda; la máscara a la derecha.
+    private func layoutHeader() {
+        let width = bounds.width, margin = FilePalette.marginX
+        let middle = bounds.height - FilePalette.headerHeight / 2
+        let maskWidth: CGFloat = width < 500 ? 100 : 160
+        let maskHeight: CGFloat = 26
+        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: (middle - maskHeight / 2).rounded(),
+                                          width: maskWidth, height: maskHeight)
+        let check = controls.maskCheck.intrinsicContentSize
+        controls.maskCheck.frame = NSRect(x: controls.maskField.frame.minX - check.width - 8,
+                                          y: (middle - check.height / 2).rounded(), width: check.width,
+                                          height: check.height)
+        headerTitle.sizeToFit()
+        headerTitle.frame.origin = NSPoint(x: 2 * margin, y: (middle - headerTitle.frame.height / 2).rounded())
+        // Sin resultados o con un error no hay nada que contar.
+        status.isHidden = emptyState != nil || status.stringValue.isEmpty
+        status.lineBreakMode = .byTruncatingTail
+        var left = headerTitle.frame.maxX + 10
+        let wheel: CGFloat = 16
+        let room = max(0, controls.maskCheck.frame.minX - 8 - left - (spinner.isHidden ? 0 : wheel + 6))
+        if !status.isHidden {
+            let textWidth = min(ceil(status.attributedStringValue.size().width) + 6, room)
+            status.frame = NSRect(x: left, y: (middle - 7).rounded(), width: textWidth, height: 14)
+            left += textWidth + 6
+        }
+        status.toolTip = !status.isHidden && status.attributedStringValue.size().width > status.frame.width - 4
+            ? status.stringValue : nil
+        spinner.frame = NSRect(x: left, y: (middle - wheel / 2).rounded(), width: wheel, height: wheel)
     }
 
     private func layoutContent() {
         let width = bounds.width, margin = FilePalette.marginX
         let fieldHeight = contentField.preferredHeight
-        var top = bounds.height - FilePalette.marginY - fieldHeight
+        var top = bounds.height - FilePalette.headerHeight - FilePalette.marginY - fieldHeight
         contentField.frame = NSRect(x: margin, y: top, width: width - 2 * margin, height: fieldHeight)
         replaceField.isHidden = !isReplaceMode
         if isReplaceMode {
@@ -1242,9 +1394,8 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             buttonsLeft -= 8
         }
 
-        // Ámbito a la izquierda y máscara a la derecha.
+        // El ámbito y, a su derecha, la carpeta elegida.
         top -= FilePalette.marginY + FilePalette.scopeHeight
-        let narrow = width < 500
         var left = margin
         for button in [controls.projectButton, controls.directoryButton] {
             let size = button.intrinsicContentSize
@@ -1252,26 +1403,19 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
                                   width: size.width, height: size.height)
             left += size.width + 4
         }
-        let maskWidth: CGFloat = narrow ? 100 : 160
-        controls.maskField.frame = NSRect(x: width - margin - maskWidth, y: top, width: maskWidth,
-                                          height: FilePalette.scopeHeight)
-        let check = controls.maskCheck.intrinsicContentSize
-        controls.maskCheck.frame = NSRect(x: controls.maskField.frame.minX - check.width - 8,
-                                          y: top + ((FilePalette.scopeHeight - check.height) / 2).rounded(),
-                                          width: check.width, height: check.height)
-
         let inDirectory = controls.options.inDirectory
         controls.directoryField.isHidden = !inDirectory
         controls.chooseButton.isHidden = !inDirectory
-        if inDirectory {
-            top -= FilePalette.marginY + FilePalette.directoryHeight
-            controls.directoryField.frame = NSRect(x: margin, y: top, width: width - 2 * margin,
-                                                   height: FilePalette.directoryHeight)
-        }
+        controls.directoryField.frame = NSRect(x: left + 4, y: top, width: max(0, width - margin - left - 4),
+                                               height: FilePalette.scopeHeight)
+        layoutHeader()
         for view in controls.toggles + [controls.projectButton, controls.directoryButton, controls.maskCheck,
                                         controls.maskField, controls.maskArrow] {
             view.isHidden = false
         }
+        // Con el mismo marco no se recolocan solos, y sus botones acaban de dejar de estar ocultos.
+        controls.maskField.needsLayout = true
+        controls.directoryField.needsLayout = true
         top -= FilePalette.marginY
 
         let rows = min(rowCount, FilePalette.contentRows)
@@ -1283,12 +1427,6 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         if table.selectedRow >= 0 && rows > 0 { table.scrollRowToVisible(table.selectedRow) }
 
         let footer = showsFooter
-        status.isHidden = !footer
-        status.lineBreakMode = .byTruncatingTail
-        status.frame = NSRect(x: 2 * margin - 2, y: ((footerHeight - 14) / 2).rounded(),
-                              width: max(0, (isReplaceMode ? buttonsLeft : width - margin) - 2 * margin), height: 14)
-        // La etiqueta solo si el texto se corta: si se lee entero, repetiría lo mismo.
-        status.toolTip = status.attributedStringValue.size().width > status.frame.width - 4 ? status.stringValue : nil
 
         let empty = rows == 0 && emptyState != nil
         emptyTitle.isHidden = !empty || emptyTitle.stringValue.isEmpty
@@ -1296,9 +1434,12 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         emptyHeading.isHidden = emptyDetail.isHidden
         let single = controls.options.activeFilters.count == 1
         if single { emptyDetail.isHidden = true }
-        if !empty { controls.clearButton.isHidden = true }
+        if !empty {
+            controls.clearButton.isHidden = true
+            folderLink.isHidden = true
+        }
         // Centrado en su zona: el título solo, o los cuatro renglones cuando hay opciones que quitar.
-        let middle = ((top + (isReplaceMode ? footerHeight : 0)) / 2).rounded(), offset: CGFloat = emptyDetail.stringValue.isEmpty ? -9 : 24
+        let middle = ((top + (isReplaceMode ? footerHeight : 0)) / 2).rounded(), offset: CGFloat = !emptyDetail.stringValue.isEmpty ? 24 : folderLink.isHidden ? -9 : 1
         emptyTitle.frame = NSRect(x: margin, y: middle + offset, width: width - 2 * margin, height: 18)
         emptyHeading.frame = NSRect(x: margin, y: middle - 2, width: width - 2 * margin, height: 18)
         emptyDetail.frame = NSRect(x: margin, y: middle - 20, width: width - 2 * margin, height: 18)
@@ -1307,7 +1448,12 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         controls.clearButton.frame = NSRect(x: ((width - clearSize.width) / 2).rounded(), y: middle - (single ? 24 : 42),
                                             width: clearSize.width, height: clearSize.height)
 
-        preview.isHidden = rows == 0 || offersFolder
+        folderLink.sizeToFit()
+        let linkSize = folderLink.frame.size
+        folderLink.frame = NSRect(x: ((width - linkSize.width) / 2).rounded(), y: middle - 21,
+                                  width: linkSize.width, height: linkSize.height)
+
+        preview.isHidden = rows == 0
         let bottom = footer ? footerHeight : FilePalette.tightGap
         let gap = footer ? FilePalette.marginY : FilePalette.tightGap
         preview.frame = NSRect(x: 1, y: bottom, width: width - 2,
@@ -1372,7 +1518,9 @@ final class PaletteWindow: NSPanel {
                         screen.width - 2 * margin)
         let height = palette.preferredHeight(available: screen.height - 2 * margin)
         // Centrada con su alto completo y fija por arriba: si no, el campo se movería al llegar resultados.
-        let top = min(area.midY + palette.fullHeight(available: screen.height - 2 * margin) / 2, screen.maxY - margin)
+        let header = palette.isContentMode ? FilePalette.headerHeight : 0
+        let top = min(area.midY + palette.fullHeight(available: screen.height - 2 * margin) / 2 + header,
+                      screen.maxY - margin)
         let x = min(max(area.midX - width / 2, screen.minX + margin), screen.maxX - margin - width)
         // Si no cabe hacia abajo, sube.
         let y = max(top - height, screen.minY + margin)

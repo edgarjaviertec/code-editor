@@ -50,6 +50,9 @@ public:
     /// Cuántas devolvería «matchesInLine», sin construir la lista.
     std::size_t countInLine(const std::string &text, int line, int from = 0, int to = -1) const;
     void checkCancelled() const;
+    /// false solo si ninguna línea de «text» puede coincidir: descarta un archivo sin partirlo en líneas.
+    /// Con expresiones regulares o varias líneas responde true.
+    bool mayContain(std::string_view text) const;
     /// El tramo que se recorre: «scope» ajustado al texto y en orden o, sin él, todo.
     static TextRange bounds(const TextBuffer &buffer, std::optional<TextRange> scope);
     /// Coincidencias en ese tramo. 0 si el patrón no vale.
@@ -69,6 +72,9 @@ private:
 
     std::string m_pattern;
     std::optional<RegExp> m_expression;
+    /// El literal sin límites de palabra, para «mayContain» cuando no basta comparar bytes.
+    std::optional<RegExp> m_probe;
+    bool m_regularExpression = false;
     /// Una expresión anclada por cada línea de un patrón de varias; vacío si es de una sola.
     std::vector<RegExp> m_parts;
     /// Con «always» mira el reloj siempre; si no, una de cada 64 llamadas (mirarlo cuesta en recorridos densos).

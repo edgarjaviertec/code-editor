@@ -254,11 +254,64 @@ struct MacTextTests {
         palette.openContent()
         check(!palette.isReplaceMode && palette.replaceButton.isHidden, "Buscar en archivos vuelve sin botones")
 
-        // 250 líneas con dos apariciones: se cuentan todas y se muestran 200.
-        try Data(String(repeating: "zeta zeta\n", count: 250).utf8).write(to: folder.appendingPathComponent("c.txt"))
+        // Con las 200 filas llenas se para: se muestran 200 y el recuento lleva «+».
+        for name in ["c.txt", "d.txt"] {
+            try Data(String(repeating: "zeta zeta\n", count: 250).utf8).write(to: folder.appendingPathComponent(name))
+        }
         palette.updateQuery("zeta")
-        check(wait { palette.contentMatches.count == 200 }, "200 filas como mucho")
-        check(palette.statusText.contains("500") && palette.statusText.contains("250"), "recuento: \(palette.statusText)")
+        check(wait { palette.contentMatches.count == 200 && palette.statusText.contains("500+") },
+              "parada con 200 filas: \(palette.statusText)")
+
+        // «Replace All» sigue desde ahí y solo entonces deja confirmar, con la cifra exacta.
+        let counter = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled],
+                               backing: .buffered, defer: false)
+        counter.isReleasedWhenClosed = false
+        counter.contentView?.addSubview(palette)
+        counter.orderFront(nil)
+        palette.openContent(with: "zeta", replace: true)
+        check(wait { palette.replaceAllButton.isEnabled }, "se puede pedir con la búsqueda parada")
+        requested = []
+        palette.replaceAllButton.performClick(nil)
+        check(palette.countingAlert != nil, "sale el aviso que cuenta")
+        check(wait { palette.countingAlert?.buttons[0].isEnabled == true }, "al terminar deja confirmar")
+        check(palette.countingAlert?.messageText.contains("000") == true && palette.contentMatches.count == 200,
+              "cifra exacta sin filas nuevas: \(palette.countingAlert?.messageText ?? "")")
+        palette.countingAlert?.buttons[0].performClick(nil)
+        check(wait { !requested.isEmpty }, "confirmar reemplaza")
+        check(requested.first?.files == ["c.txt", "d.txt"], "en todos, tengan fila o no: \(requested)")
+        palette.close(restoreFocus: false)
+        palette.removeFromSuperview()
+        counter.orderOut(nil)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("d.txt"))
+        palette.openContent(with: "zeta")
+
+        // Sin nada escrito se dice qué hacer; sin resultados, no queda recuento.
+        palette.updateQuery("")
+        check(palette.emptyState?.title == localized("Type search query to find in files")
+              && palette.emptyState?.link == nil, "mensaje con el campo vacío")
+        palette.updateQuery("no-está-en-ninguno")
+        check(wait { palette.emptyState?.title == localized("Nothing found.") }, "sin resultados")
+
+        // Sin carpetas abiertas se ofrece abrir una; sin carpeta escrita, elegirla.
+        let bare = FilePalette(canvas: canvas)
+        bare.project = ProjectWorkspace()
+        var folderAsked = 0
+        bare.addFolder = { folderAsked += 1 }
+        ContentControls.chosenInDirectory = false
+        bare.openContent(with: "")
+        check(bare.emptyState?.link == .openFolder
+              && bare.emptyState?.title == localized("Type search query to find in files"), "sin carpetas, vacío")
+        bare.updateQuery("jorge")
+        check(wait { bare.emptyState?.title == localized("No folders open") } && bare.statusText.isEmpty,
+              "sin carpetas, con texto")
+        // De «Una carpeta» a «Todas» no queda nada buscando.
+        bare.controls.search(directory: folder.path)
+        bare.controls.projectButton.performClick(nil)
+        check(wait { bare.emptyState?.title == localized("No folders open") } && bare.statusText.isEmpty,
+              "al volver a «Todas»: \(bare.statusText)")
+        bare.folderLink.performClick(nil)
+        check(folderAsked == 1 && !bare.isOpen, "el enlace abre carpeta")
+        ContentControls.chosenInDirectory = nil
 
         // Los filtros: cada uno recorta, y limpiarlos devuelve el total.
         func options(_ change: (inout ContentOptions) -> Void) {

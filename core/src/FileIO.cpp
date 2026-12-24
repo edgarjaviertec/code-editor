@@ -169,7 +169,7 @@ std::optional<FileStamp> FileIO::stamp(const fs::path &path, std::error_code &ec
     return result;
 }
 
-FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_view encoding)
+FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_view encoding, bool skipBinary)
 {
     ec.clear();
     FileData data{path, {}, false, LineEnding::Lf};
@@ -198,6 +198,15 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_vie
             return data;
         }
         bytes.append(chunk, static_cast<std::size_t>(count));
+        constexpr std::size_t kSniffBytes = 8192;
+        if (skipBinary && encoding.empty() && bytes.size() >= kSniffBytes) {
+            skipBinary = false;
+            const std::string_view head = std::string_view(bytes).substr(0, kSniffBytes);
+            if (head.find('\0') != std::string_view::npos && !TextCodec::detect(head).starts_with("UTF-16")) {
+                ec = FileError::Binary;
+                return data;
+            }
+        }
     }
 
     std::string chosen;
