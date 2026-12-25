@@ -15,8 +15,8 @@ public:
     FieldError();
     ~FieldError();
 
-    /// Con un motivo vacío, se quita.
-    void show(cutefish::ui::View &field, const std::string &message, bool below = false);
+    /// Con un motivo vacío, se quita. Con «warning» va en amarillo: avisa de algo que no impide seguir.
+    void show(cutefish::ui::View &field, const std::string &message, bool below = false, bool warning = false);
     /// Quita el globo y conserva el motivo: hace falta antes de destruir o cambiar la ventana del campo.
     void hide();
     /// Vuelve a ponerlo donde esté ahora el campo.
@@ -29,6 +29,7 @@ private:
     cutefish::ui::View *m_field = nullptr;
     std::string m_message;
     bool m_below = false;
+    bool m_warning = false;
     int m_timer = -1;
     std::unique_ptr<cutefish::ui::Window> m_popup;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ServersDialog.h"
 #include "CodeCanvas.h"
 #include "editor/Workspace.hpp"
 #include "ui/about_dialog.h"
@@ -145,6 +146,7 @@ private:
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::Window> m_popup;
+    ServersDialog m_servers;
     std::unique_ptr<ui::DialogWindow> m_dialog;
     std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;

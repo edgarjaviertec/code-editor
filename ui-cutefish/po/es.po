@@ -520,3 +520,138 @@ msgstr "{found} por ahora…"
 
 msgid "All matches, not only the {n} listed."
 msgstr "Todas las coincidencias, no solo las {n} de la lista."
+
+msgid "Manage Servers…"
+msgstr "Administrar servidores…"
+
+msgid "Servers"
+msgstr "Servidores"
+
+msgid "New Server"
+msgstr "Nuevo servidor"
+
+msgid "Edit Server"
+msgstr "Editar servidor"
+
+msgid "Delete Server"
+msgstr "Eliminar servidor"
+
+msgid "Edit…"
+msgstr "Editar…"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Delete…"
+msgstr "Eliminar…"
+
+msgid "{name} copy"
+msgstr "{name} copia"
+
+msgid "Delete “{name}”?"
+msgstr "¿Eliminar «{name}»?"
+
+msgid "Its saved password is deleted too."
+msgstr "Se borra también su contraseña guardada."
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "The saved servers could not be read."
+msgstr "No se pudieron leer los servidores guardados."
+
+msgid "The file will not be changed."
+msgstr "El archivo no se modificará."
+
+msgid "The server could not be saved."
+msgstr "No se pudo guardar el servidor."
+
+msgid "Name:"
+msgstr "Nombre:"
+
+msgid "Protocol:"
+msgstr "Protocolo:"
+
+msgid "Server:"
+msgstr "Servidor:"
+
+msgid "Port:"
+msgstr "Puerto:"
+
+msgid "User:"
+msgstr "Usuario:"
+
+msgid "Password:"
+msgstr "Contraseña:"
+
+msgid "Folder:"
+msgstr "Carpeta:"
+
+msgid "FTPS (encrypted)"
+msgstr "FTPS (cifrado)"
+
+msgid "FTP (unencrypted)"
+msgstr "FTP (sin cifrar)"
+
+msgid "Remember password"
+msgstr "Recordar contraseña"
+
+msgid "Passive mode"
+msgstr "Modo pasivo"
+
+msgid "Test Connection"
+msgstr "Probar conexión"
+
+msgid "The password and files are sent unencrypted"
+msgstr "La contraseña y los archivos viajan sin cifrar"
+
+msgid "Enter a name"
+msgstr "Escribe un nombre"
+
+msgid "Enter only the server name, without ftp:// or folders"
+msgstr "Escribe solo el nombre del servidor, sin ftp:// ni carpetas"
+
+msgid "Enter the user name"
+msgstr "Escribe el usuario"
+
+msgid "The port is a number from 1 to 65535"
+msgstr "El puerto es un número de 1 a 65535"
+
+msgid "Line breaks are not allowed"
+msgstr "No se admiten saltos de línea"
+
+msgid "Wrong user name or password"
+msgstr "Usuario o contraseña incorrectos"
+
+msgid "The server key is not the accepted one"
+msgstr "La clave del servidor no es la aceptada"
+
+msgid "The server certificate is not valid"
+msgstr "El certificado del servidor no es válido"
+
+msgid "The server was not found or does not respond"
+msgstr "No se encuentra o no responde el servidor"
+
+msgid "The server does not accept encryption"
+msgstr "El servidor no admite cifrado"
+
+msgid "The folder does not exist"
+msgstr "La carpeta no existe"
+
+msgid "No permission to open the folder"
+msgstr "Sin permiso para abrir la carpeta"
+
+msgid "Could not connect: {detail}"
+msgstr "No se pudo conectar: {detail}"
+
+msgid "First connection to “{server}”"
+msgstr "Primera conexión con «{server}»"
+
+msgid "The server identifies itself with this key fingerprint:\n\n{fingerprint}\n\nAccept it only if it is the one your hosting gives you."
+msgstr "El servidor se identifica con esta huella de clave:\n\n{fingerprint}\n\nAcéptala solo si es la que te da tu hosting."
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "The server was saved, but not the password"
+msgstr "Se guardó el servidor, pero no la contraseña"

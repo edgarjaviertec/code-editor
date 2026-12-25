@@ -9,6 +9,7 @@ add_executable(code_editor_linux
     src/ContentFilters.cpp
     src/ContentPreview.cpp
     src/SurroundField.cpp
+    src/ServersDialog.cpp
     src/FindBar.cpp
     src/FieldError.cpp
     src/SearchArea.cpp
@@ -25,7 +26,7 @@ target_compile_definitions(code_editor_linux PRIVATE
     EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}"
     EDITOR_EXECUTABLE="${EDITOR_EXECUTABLE}"
 )
-target_link_libraries(code_editor_linux PRIVATE editor_core Cutefish::Toolkit)
+target_link_libraries(code_editor_linux PRIVATE editor_core editor_remote Cutefish::Toolkit)
 
 # Instalación (también la usa CPack, ver cmake/Package.cmake). El nombre del ejecutable, el del
 # escritorio y el del icono salen de Product.cmake para que un cambio de nombre no toque nada más.

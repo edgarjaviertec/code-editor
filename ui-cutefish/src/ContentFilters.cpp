@@ -153,6 +153,11 @@ void FilterField::setError(const std::string &message)
     requestPaint();
 }
 
+void FilterField::setPassword()
+{
+    m_input->setEchoMode(ui::TextField::EchoMode::Password);
+}
+
 void FilterField::addClear()
 {
     m_clear = addChild<GlyphButton>("editor-close", 10.0, "");

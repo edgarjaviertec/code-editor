@@ -647,6 +647,7 @@ MainWindow::~MainWindow()
 {
     // La ventana no es dueña del menú y este se destruye antes que ella.
     m_window.setMainMenu(nullptr);
+    m_servers.close();
     // Sus globos son ventanas hijas: se quitan antes que las suyas.
     m_palette->hideErrors();
     m_findBar->hideErrors();
@@ -695,6 +696,8 @@ void MainWindow::buildMenu()
     file->addSeparator();
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
+    ui::Menu *remote = file->addSubmenu("FTP/SFTP");
+    remote->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
     file->addSeparator();
     add(file, tr("Save"), [this] { saveFocused(false); }, "s", control);
     add(file, tr("Save As…"), [this] { saveFocused(true); }, "s", shift);

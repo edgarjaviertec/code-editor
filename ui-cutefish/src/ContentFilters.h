@@ -69,6 +69,8 @@ public:
     const std::string &text() const;
     void setText(const std::string &text);
     void focus();
+    /// Oculta lo escrito, para contraseñas.
+    void setPassword();
     /// Añade la «×», visible mientras haya texto.
     void addClear();
     /// Borde rojo y globo con el motivo; vacío, los quita.

@@ -416,7 +416,7 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
 
         let portLabel = NSTextField(labelWithString: localized("Port:"))
         let portWidth = ceil(portLabel.cell?.cellSize.width ?? 0)
-        let portX = right - 56, labelX = portX - 6 - portWidth
+        let portX = right - 70, labelX = portX - 6 - portWidth
         portLabel.frame = NSRect(x: labelX, y: rows[2] + 5, width: portWidth, height: 17)
         view.addSubview(portLabel)
 
@@ -428,7 +428,7 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         kind.action = #selector(kindChanged)
         place(kind, start, rows[1], right - start, "Protocol")
         place(host, start, rows[2], labelX - 6 - start, "Server")
-        place(port, portX, rows[2], 56, "Port")
+        place(port, portX, rows[2], 70, "Port")
         place(user, start, rows[3], right - start, "User")
         place(password, start, rows[4], right - start, "Password")
         place(path, start, rows[5], right - start, "Folder")
