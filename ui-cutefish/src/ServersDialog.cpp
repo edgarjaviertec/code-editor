@@ -2,8 +2,8 @@
 
 #include "ContentFilters.h"
 #include "FieldError.h"
+#include "RemoteStore.h"
 #include "SearchArea.h"
-#include "editor/Profiles.hpp"
 
 #include "base/event_loop.h"
 #include "base/i18n.h"
@@ -38,6 +38,21 @@ namespace remote = editor::remote;
 namespace i18n = cutefish::i18n;
 using i18n::tr;
 
+void registerServerGlyphs()
+{
+    static bool done = false;
+    if (std::exchange(done, true))
+        return;
+    const auto glyph = [](const char *name, const char *body) {
+        ui::Icon::registerGlyph(name, std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" )"
+            R"(viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">)")
+            + body + "</svg>");
+    };
+    glyph("editor-plus", R"(<path stroke-width="1.5" d="M8 2.5v11M2.5 8h11"/>)");
+    glyph("editor-minus", R"(<path stroke-width="1.5" d="M2.5 8h11"/>)");
+    glyph("editor-server", R"(<path stroke-width="1.3" d="M2 3.5h12v4H2zM2 8.5h12v4H2zM4.5 5.5h.01M4.5 10.5h.01"/>)");
+}
+
 namespace {
 
 constexpr double kRow = 28;
@@ -47,26 +62,9 @@ constexpr double kFormMargin = 16;
 constexpr double kFormWidth = 416;
 constexpr double kListWidth = 520;
 
-std::filesystem::path configFolder()
+RemoteStore &servers()
 {
-    const char *config = std::getenv("XDG_CONFIG_HOME");
-    if (config && *config == '/')
-        return std::filesystem::path(config) / EDITOR_EXECUTABLE;
-    const char *home = std::getenv("HOME");
-    return std::filesystem::path(home ? home : "/") / ".config" / EDITOR_EXECUTABLE;
-}
-
-struct Servers {
-    remote::ProfileStore profiles{configFolder() / "servers.ini"};
-    remote::FileSecretStore secrets{configFolder() / "passwords", remote::machineId()};
-    remote::Passwords passwords{secrets};
-    bool readable = profiles.load();
-};
-
-Servers &servers()
-{
-    static Servers instance;
-    return instance;
+    return RemoteStore::shared();
 }
 
 std::string trimmed(const std::string &text)
@@ -85,17 +83,7 @@ std::string lower(std::string text)
 void glyphs()
 {
     registerEditorGlyphs();
-    static bool done = false;
-    if (std::exchange(done, true))
-        return;
-    const auto glyph = [](const char *name, const char *body) {
-        ui::Icon::registerGlyph(name, std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" )"
-            R"(viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">)")
-            + body + "</svg>");
-    };
-    glyph("editor-plus", R"(<path stroke-width="1.5" d="M8 2.5v11M2.5 8h11"/>)");
-    glyph("editor-minus", R"(<path stroke-width="1.5" d="M2.5 8h11"/>)");
-    glyph("editor-server", R"(<path stroke-width="1.3" d="M2 3.5h12v4H2zM2 8.5h12v4H2zM4.5 5.5h.01M4.5 10.5h.01"/>)");
+    registerServerGlyphs();
 }
 
 /// Se elige, no se escribe: el marco del campo y la línea con galón de la máscara.
@@ -194,6 +182,22 @@ private:
     bool m_focused = false;
     bool m_warning = false;
 };
+
+/// Un perfil conectado: hay que desconectarlo en su ventana, y se ofrece ir a ella.
+std::unique_ptr<ui::ConfirmDialog> refuseInUse(ui::Window *over, const std::string &name,
+                                               remote::Connections::Window owner)
+{
+    auto question = std::make_unique<ui::ConfirmDialog>(
+        over, i18n::format(tr("“{name}” is connected"), {{"name", name}}), tr("Disconnect it first."));
+    question->setConfirmText(tr("Show Window"));
+    question->setCancelText(tr("Cancel"));
+    question->onAccepted = [owner] {
+        if (servers().showWindow)
+            servers().showWindow(owner);
+    };
+    question->show();
+    return question;
+}
 
 /// La marca junto a «Probar conexión»: palomita en verde o tacha en rojo.
 class TestMark final : public ui::View {
@@ -530,6 +534,12 @@ private:
         clearError();
         if (!check(draft))
             return;
+        const bool moved = draft.protocol != m_profile.protocol || draft.host != m_profile.host
+            || draft.port != m_profile.port || draft.user != m_profile.user || draft.path != m_profile.path;
+        if (const auto owner = servers().connections.windowOf(m_profile.id); owner && moved) {
+            m_question = refuseInUse(window(), m_profile.name, *owner);
+            return;
+        }
         const std::string id = servers().profiles.save(draft);
         if (id.empty()) {
             show(m_name, tr("The server could not be saved."));
@@ -901,6 +911,10 @@ private:
         const remote::Profile *profile = servers().profiles.find(id);
         if (!profile)
             return;
+        if (const auto owner = servers().connections.windowOf(id)) {
+            m_question = refuseInUse(m_dialog.window(), profile->name, *owner);
+            return;
+        }
         m_question = std::make_unique<ui::ConfirmDialog>(
             m_dialog.window(), i18n::format(tr("Delete “{name}”?"), {{"name", profile->name}}),
             tr("Its saved password is deleted too."));

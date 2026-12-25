@@ -262,7 +262,7 @@ private final class IconView: NSImageView {
 }
 
 /// El campo de búsqueda de toda la app: la × propia y, dentro y a la derecha, un recuento y sus botones.
-final class SearchField: NSSearchField {
+final class SearchField: NSSearchField, BoxedField {
     override class var cellClass: AnyClass? {
         get { SearchFieldCell.self }
         set {}
@@ -405,7 +405,7 @@ func drawFieldBox(_ bounds: NSRect, enabled: Bool = true, focused: Bool = false,
 }
 
 /// El campo de contraseñas, con el marco y el foco de los demás.
-final class SecretField: NSSecureTextField {
+final class SecretField: NSSecureTextField, BoxedField {
     override class var cellClass: AnyClass? {
         get { SecretFieldCell.self }
         set {}
@@ -440,7 +440,7 @@ private final class SecretFieldCell: NSSecureTextFieldCell {
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         drawFieldBox(cellFrame, enabled: isEnabled,
                      focused: (controlView as? NSTextField)?.currentEditor() != nil
-                         && controlView.window?.isKeyWindow == true)
+                         && controlView.window?.isKeyWindow == true && !FieldError.isShowing(on: controlView))
         drawInterior(withFrame: cellFrame, in: controlView)
     }
 
@@ -465,7 +465,7 @@ private final class SecretFieldCell: NSSecureTextFieldCell {
 }
 
 /// Un desplegable con el marco y la flecha del campo de la máscara: se elige, no se escribe.
-final class SelectField: NSControl {
+final class SelectField: NSControl, BoxedField {
     private let arrow: DropButton
     var items: [String] = [] {
         didSet { needsDisplay = true }
@@ -513,7 +513,8 @@ final class SelectField: NSControl {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawFieldBox(bounds, focused: window?.firstResponder === self && window?.isKeyWindow == true)
+        drawFieldBox(bounds, focused: window?.firstResponder === self && window?.isKeyWindow == true
+            && !FieldError.isShowing(on: self))
         let text = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.labelColor])
         text.draw(at: NSPoint(x: 10, y: ((bounds.height - text.size().height) / 2).rounded()))
@@ -562,7 +563,8 @@ private final class SearchFieldCell: NSSearchFieldCell {
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         let field = controlView as? SearchField
         drawFieldBox(cellFrame, enabled: isEnabled,
-                     focused: field?.currentEditor() != nil && controlView.window?.isKeyWindow == true,
+                     focused: field?.currentEditor() != nil && controlView.window?.isKeyWindow == true
+                         && !FieldError.isShowing(on: controlView),
                      fill: field?.tint ?? .textBackgroundColor)
         drawInterior(withFrame: cellFrame, in: controlView)
     }
@@ -844,7 +846,7 @@ final class SearchArea: NSView, NSTextViewDelegate {
     var isFocused: Bool { window?.firstResponder === text }
 
     override func draw(_ dirtyRect: NSRect) {
-        drawFieldBox(bounds, focused: isFocused && window?.isKeyWindow == true)
+        drawFieldBox(bounds, focused: isFocused && window?.isKeyWindow == true && !FieldError.isShowing(on: self))
     }
 }
 

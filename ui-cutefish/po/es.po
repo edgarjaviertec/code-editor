@@ -655,3 +655,39 @@ msgstr "Aceptar"
 
 msgid "The server was saved, but not the password"
 msgstr "Se guardó el servidor, pero no la contraseña"
+
+msgid "Browse Server…"
+msgstr "Explorar servidor…"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Go to Server"
+msgstr "Ir a servidor"
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Manage Servers"
+msgstr "Administrar servidores"
+
+msgid "Password for “{name}”"
+msgstr "Contraseña de «{name}»"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Connecting to “{name}”…"
+msgstr "Conectando con «{name}»…"
+
+msgid "“{name}” is connected"
+msgstr "«{name}» está conectado"
+
+msgid "Disconnect it first."
+msgstr "Desconéctalo antes."
+
+msgid "Show Window"
+msgstr "Mostrar ventana"

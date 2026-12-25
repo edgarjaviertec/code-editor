@@ -393,7 +393,7 @@ bool Passwords::forget(const std::string &id)
 TestResult testConnection(const Profile &profile, const std::string &password, const CancelFlag &cancel)
 {
     TestResult result;
-    auto session = makeSession(serverFor(profile, password));
+    std::shared_ptr<Session> session = makeSession(serverFor(profile, password));
     result.status = session->connect(cancel);
     result.fingerprint = session->fingerprint();
     if (!result.status)
@@ -405,6 +405,8 @@ TestResult testConnection(const Profile &profile, const std::string &password, c
         folder = joinPath(session->home(), folder);
     std::vector<Entry> entries;
     result.status = session->list(folder, entries, cancel);
+    if (result.status)
+        result.session = std::move(session);
     return result;
 }
 

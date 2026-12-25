@@ -129,7 +129,7 @@ final class FileIndexer {
 }
 
 /// La selección como la de Spotlight: color de selección del sistema, esquinas redondeadas y separada de los bordes.
-private final class PaletteRowView: NSTableRowView {
+final class PaletteRowView: NSTableRowView {
     /// 9 y no 8: el borde de 1 px del panel ocupa uno, y a la vista quedan 8.
     static let sideInset: CGFloat = 9
     override func drawSelection(in dirtyRect: NSRect) {

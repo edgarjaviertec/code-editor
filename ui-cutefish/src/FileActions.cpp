@@ -415,9 +415,18 @@ void FileActions::discard(editor::DocumentId id)
 
 void FileActions::closeDocument(editor::DocumentId id)
 {
+    // Con conexión, la última pestaña se sustituye por una vacía.
+    MainWindow *host = windowOf(id);
+    const bool keep = host && host->isConnected() && m_engine.tabs().tabs(host->id()).size() == 1;
+    if (keep && isBlank(id))
+        return;
     confirm(id, [this, id](bool proceed) {
-        if (proceed)
-            discard(id);
+        if (!proceed)
+            return;
+        MainWindow *host = windowOf(id);
+        if (host && host->isConnected() && m_engine.tabs().tabs(host->id()).size() == 1)
+            newTab(*host);
+        discard(id);
     });
 }
 

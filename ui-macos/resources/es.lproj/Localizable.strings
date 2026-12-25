@@ -231,3 +231,14 @@
 "The server identifies itself with this key fingerprint:\n\n%@\n\nAccept it only if it is the one your hosting gives you." = "El servidor se identifica con esta huella de clave:\n\n%@\n\nAcéptala solo si es la que te da tu hosting.";
 "Accept" = "Aceptar";
 "The server was saved, but not the password" = "Se guardó el servidor, pero no la contraseña";
+"Browse Server…" = "Explorar servidor…";
+"Disconnect" = "Desconectar";
+"Go to Server" = "Ir a servidor";
+"Connected" = "Conectado";
+"Manage Servers" = "Administrar servidores";
+"Password for “%@”" = "Contraseña de «%@»";
+"Connect" = "Conectar";
+"Connecting to “%@”…" = "Conectando con «%@»…";
+"“%@” is connected" = "«%@» está conectado";
+"Disconnect it first." = "Desconéctalo antes.";
+"Show Window" = "Mostrar ventana";

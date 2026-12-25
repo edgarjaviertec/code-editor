@@ -14,6 +14,9 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     private var projects: [UInt64: ProjectWorkspace] = [:]
     private var syncedGroups: [[UInt64]] = []
     lazy var files = FileActions(engine: engine, window: self)
+    lazy var remote = RemoteSessions(host: self)
+    /// Abre «Administrar servidores»; la ventana la lleva quien tiene el menú.
+    var manageServers: () -> Void = {}
 
     init(engine: Engine, appName: String) {
         self.engine = engine
@@ -96,6 +99,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         windows[id] = window
         refresh(id)
         if let host = host {
+            window.tabbingIdentifier = host.tabbingIdentifier
             host.addTabbedWindow(window, ordered: .above)
         } else {
             // Sin esto AppKit la metería como pestaña en la ventana existente.
@@ -112,8 +116,68 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         windows[id]?.makeKeyAndOrderFront(nil)
     }
 
+    /// Cerrar pestaña. Con conexión, la última se sustituye por una vacía: la ventana y la conexión siguen.
     func requestClose(_ id: UInt64) {
-        windows[id]?.performClose(nil)
+        guard let logical = engine.tabOwner(id), remote.isConnected(logical), let window = windows[id],
+              (window.tabbedWindows ?? [window]).count == 1
+        else {
+            windows[id]?.performClose(nil)
+            return
+        }
+        if isBlank(id) { return }
+        let replace = { [weak self] in
+            guard let self = self else { return }
+            self.selectDocument(id)
+            self.newDocument(inNewWindow: false)
+            self.discard(id)
+        }
+        if (try? engine.isModified(id)) != true { return replace() }
+        files.confirmClose(id) { proceed in
+            if proceed { replace() }
+        }
+    }
+
+    /// Con AppKit solo se juntan pestañas del mismo identificador: así una ventana conectada no recibe las de
+    /// otra ni se funde con ella.
+    func applyTabbing() {
+        for (id, window) in windows {
+            guard let logical = engine.tabOwner(id) else { continue }
+            let wanted = remote.isConnected(logical) ? "\(appName).session.\(logical)" : appName
+            if window.tabbingIdentifier != wanted { window.tabbingIdentifier = wanted }
+        }
+    }
+
+    private var currentLogicalWindow: UInt64? {
+        currentDocument.flatMap { engine.tabOwner($0) }
+    }
+
+    var isCurrentConnected: Bool { currentLogicalWindow.map { remote.isConnected($0) } ?? false }
+
+    func browseServers() {
+        guard let id = currentDocument, let logical = engine.tabOwner(id), let split = split(of: id) else { return }
+        split.page.find.close(restoreFocus: false)
+        split.page.palette.close(restoreFocus: false)
+        remote.browse(from: logical)
+    }
+
+    func disconnect() {
+        if let logical = currentLogicalWindow { remote.disconnect(logical) }
+    }
+
+    /// La pestaña que se ve en esa ventana lógica.
+    private func visibleDocument(of logical: UInt64) -> UInt64? {
+        let ids = windows.keys.sorted().filter { engine.tabOwner($0) == logical }
+        return ids.first { id in
+            windows[id].map { $0.tabGroup?.selectedWindow ?? $0 } === windows[id]
+        } ?? ids.first
+    }
+
+    func pageView(of logical: UInt64) -> NSView? {
+        visibleDocument(of: logical).flatMap { split(of: $0)?.page }
+    }
+
+    func showWindow(_ logical: UInt64) {
+        if let id = visibleDocument(of: logical) { selectDocument(id) }
     }
 
     func moveDocument(_ id: UInt64, to window: UInt64, at index: Int) {
@@ -148,7 +212,8 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
                 (owners: ids.compactMap { engine.tabOwner($0) },
                  isKey: ids.contains { windows[$0]?.isKeyWindow == true })
             },
-            hasRoots: { projects[$0]?.hasRoots == true })
+            // Una ventana conectada se queda con su identificador como si tuviera carpetas.
+            hasRoots: { projects[$0]?.hasRoots == true || remote.isConnected($0) })
         var used: Set<UInt64> = []
         for (ids, owner) in zip(groups, assigned) {
             let target: UInt64
@@ -166,6 +231,8 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         }
         // Las raíces se van con la ventana lógica que desaparece.
         projects = projects.filter { used.contains($0.key) }
+        remote.keep(used)
+        applyTabbing()
         for id in windows.keys { bindSidebar(id) }
         updateDocumentLists()
     }
@@ -294,6 +361,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         // El teclado vuelve a la paleta sin esperar: lo tecleado entretanto iría al otro documento.
         let typing = NSApp.keyWindow
         let window = makeWindow(for: id)
+        window.tabbingIdentifier = host.tabbingIdentifier
         windows[id] = window
         refresh(id)
         host.addTabbedWindow(window, ordered: .above)

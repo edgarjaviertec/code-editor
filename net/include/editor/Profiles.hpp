@@ -109,6 +109,8 @@ struct TestResult {
     Status status;
     bool connected = false;
     std::string fingerprint;
+    /// La conexión abierta, si todo fue bien: se mantiene mientras se conserve.
+    std::shared_ptr<Session> session;
 };
 TestResult testConnection(const Profile &profile, const std::string &password, const CancelFlag &cancel);
 

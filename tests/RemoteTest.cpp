@@ -1,4 +1,5 @@
 #include "Backends.hpp"
+#include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
 
 #include <gtest/gtest.h>
@@ -519,4 +520,22 @@ TEST_P(RemoteServer, TestsAProfile)
     result = testConnection(profile, "otra", cancel);
     EXPECT_FALSE(result.connected);
     EXPECT_EQ(result.status.error, Error::Login);
+}
+
+TEST(Connections, KeepsOneWindowPerProfile)
+{
+    editor::remote::Connections connections;
+    EXPECT_TRUE(connections.reserve("a", 1));
+    EXPECT_TRUE(connections.reserve("a", 1));
+    EXPECT_FALSE(connections.reserve("a", 2));
+    EXPECT_FALSE(connections.reserve("b", 1));
+    EXPECT_TRUE(connections.reserve("b", 2));
+    EXPECT_EQ(connections.windowOf("a"), 1u);
+    EXPECT_EQ(connections.profileOf(2), "b");
+
+    connections.release(1);
+    EXPECT_FALSE(connections.windowOf("a").has_value());
+    EXPECT_FALSE(connections.profileOf(1).has_value());
+    EXPECT_EQ(connections.windowOf("b"), 2u);
+    EXPECT_TRUE(connections.reserve("a", 1));
 }

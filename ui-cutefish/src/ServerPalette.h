@@ -1,0 +1,61 @@
+#pragma once
+
+#include "base/thread_pool.h"
+#include "editor/Connections.hpp"
+#include "editor/Profiles.hpp"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace cutefish::ui {
+class ConfirmDialog;
+class View;
+class Window;
+}
+
+/// Explorar un servidor desde una ventana: la lista, la contraseña que falta y la espera, en un panel como el
+/// de «Ir a línea». Guarda la conexión de esa ventana.
+class ServerPalette {
+public:
+    ServerPalette(cutefish::ui::Window &parent, editor::remote::Connections::Window window);
+    /// Suelta la conexión.
+    ~ServerPalette();
+
+    void browse();
+    void disconnect();
+    bool connected() const { return m_session != nullptr; }
+    /// Cierra la lista o el diálogo de la contraseña; la espera no se cierra.
+    void dismiss();
+    bool isOpen() const { return m_popup != nullptr; }
+
+    std::function<void()> onManage;
+    std::function<void(const std::string &title, const std::string &text)> onReport;
+    /// Cambió la conexión: el menú ofrece o no «Desconectar».
+    std::function<void()> onChanged;
+
+private:
+    class Panel;
+    class List;
+    class Password;
+    class Connecting;
+
+    void open(std::unique_ptr<Panel> panel, bool modal = false);
+    void close();
+    void pick(const editor::remote::Profile &profile);
+    void askPassword(const editor::remote::Profile &profile, const std::string &error = {});
+    void connect(const editor::remote::Profile &profile, const std::string &password, std::optional<bool> remember);
+    void finish(const editor::remote::TestResult &result, editor::remote::Profile profile,
+                const std::string &password, std::optional<bool> remember);
+    void later(std::function<void()> task);
+
+    cutefish::ui::Window &m_parent;
+    editor::remote::Connections::Window m_window;
+    std::shared_ptr<cutefish::ui::Window> m_popup;
+    std::shared_ptr<editor::remote::Session> m_session;
+    std::shared_ptr<editor::remote::CancelFlag> m_stop;
+    cutefish::base::Job m_job;
+    std::unique_ptr<cutefish::ui::ConfirmDialog> m_question;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+};

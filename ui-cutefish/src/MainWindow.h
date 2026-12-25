@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ServerPalette.h"
 #include "ServersDialog.h"
 #include "CodeCanvas.h"
 #include "editor/Workspace.hpp"
@@ -36,6 +37,10 @@ public:
     void show();
     ui::Window &window() { return m_window; }
     editor::WindowId id() const { return m_id; }
+    /// Con conexión, cerrar la última pestaña no cierra la ventana.
+    bool isConnected() const { return m_remote->connected(); }
+    /// La trae al frente.
+    void activate() { m_window.activate(); }
 
     void selectDocument(editor::DocumentId id);
     void requestClose(editor::DocumentId id);
@@ -147,6 +152,9 @@ private:
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::Window> m_popup;
     ServersDialog m_servers;
+    std::unique_ptr<ServerPalette> m_remote;
+    ui::Menu *m_remoteMenu = nullptr;
+    std::size_t m_disconnectItem = 0;
     std::unique_ptr<ui::DialogWindow> m_dialog;
     std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;

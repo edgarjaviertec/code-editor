@@ -1,5 +1,8 @@
 import AppKit
 
+/// Un campo que dibuja su propio marco hasta el borde de la vista.
+protocol BoxedField: NSView {}
+
 /// Borde rojo y globo con el motivo para cualquier vista.
 /// Aparece y se quita al momento; `delay` permite esperar a que se deje de escribir. El globo va arriba; con
 /// `below`, debajo, para los campos pegados al borde superior de la ventana. Con `warning` va en amarillo:
@@ -20,6 +23,11 @@ enum FieldError {
     /// El motivo que se está mostrando sobre «control», si hay alguno.
     static func message(on control: NSView) -> String? {
         states[ObjectIdentifier(control)]?.message
+    }
+
+    /// Con el borde de error a la vista, el campo no dibuja el de foco: asomaría en las esquinas.
+    static func isShowing(on control: NSView) -> Bool {
+        states[ObjectIdentifier(control)]?.isVisible == true
     }
 
     static func hide(on control: NSView) {
@@ -57,6 +65,8 @@ enum FieldError {
         private var observers: [NSObjectProtocol] = []
         private var focusRing = NSFocusRingType.default
 
+        var isVisible: Bool { panel != nil }
+
         init(_ control: NSView) { self.control = control }
 
         func schedule(_ message: String, after delay: TimeInterval) {
@@ -89,6 +99,7 @@ enum FieldError {
             border.layer?.cornerRadius = 5
             control.addSubview(border)
             self.border = border
+            control.needsDisplay = true
 
             let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -139,7 +150,10 @@ enum FieldError {
         private func place() {
             guard let control, let window = control.window, let panel, let label, let border else { return }
             // Algunos controles (desplegables) reservan margen alrededor de lo que dibujan.
-            let insets = control.alignmentRectInsets
+            // En los campos con marco propio, el rojo va justo encima: con margen se vería también el de foco.
+            let boxed = control is BoxedField
+            let insets = boxed ? NSEdgeInsetsZero : control.alignmentRectInsets
+            border.layer?.cornerRadius = boxed ? 6.5 : 5
             var visible = control.bounds
             visible.origin.x += insets.left
             visible.origin.y += control.isFlipped ? insets.top : insets.bottom
@@ -167,6 +181,7 @@ enum FieldError {
             pending?.invalidate()
             observers.forEach(NotificationCenter.default.removeObserver)
             border?.removeFromSuperview()
+            control?.needsDisplay = true
             if let panel {
                 panel.parent?.removeChildWindow(panel)
                 panel.orderOut(nil)

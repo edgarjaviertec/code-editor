@@ -1,6 +1,6 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var mainWindow: MainWindow?
     private var startupURLs: [URL] = []
     private var finishedLaunching = false
@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         do {
             mainWindow = MainWindow(engine: try Engine(), appName: name)
+            mainWindow?.manageServers = { [weak self] in self?.manageServers(nil) }
         } catch {
             NSAlert(error: error).runModal()
             NSApp.terminate(nil)
@@ -144,10 +145,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow?.toggleSidebar()
     }
 
+    @objc func browseServer(_ sender: Any?) {
+        mainWindow?.browseServers()
+    }
+
+    @objc func disconnectServer(_ sender: Any?) {
+        mainWindow?.disconnect()
+    }
+
+    /// «Cerrar pestaña», que con conexión no cierra la ventana; el botón rojo sigue haciéndolo.
+    @objc func closeTab(_ sender: Any?) {
+        guard let key = NSApp.keyWindow else { return }
+        if let id = mainWindow?.document(of: key) {
+            mainWindow?.requestClose(id)
+        } else {
+            key.performClose(sender)
+        }
+    }
+
     @objc func manageServers(_ sender: Any?) {
         guard servers == nil, let window = NSApp.mainWindow, window.attachedSheet == nil,
-              let store = ServerStore() else { return }
+              let remote = mainWindow?.remote, let store = remote.store else { return }
         let next = ServersWindow(store: store)
+        next.isInUse = { remote.windowConnected(to: $0) != nil }
+        next.showWindowUsing = { [weak self] profile in
+            if let window = remote.windowConnected(to: profile) { self?.mainWindow?.showWindow(window) }
+        }
         next.onClose = { [weak self] in self?.servers = nil }
         servers = next
         next.present(on: window)
@@ -184,6 +207,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         main.files.saveAs(id)
     }
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action != #selector(disconnectServer(_:)) || mainWindow?.isCurrentConnected == true
+    }
+
     private func installMenu(appName: String) {
         let menu = NSMenu()
         func submenu(_ title: String) -> NSMenu {
@@ -210,14 +237,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(file, localized("Open Folder…"), #selector(addFolder(_:)), "")
         let remoteItem = NSMenuItem(title: "FTP/SFTP", action: nil, keyEquivalent: "")
         remoteItem.submenu = NSMenu(title: "FTP/SFTP")
+        add(remoteItem.submenu!, localized("Browse Server…"), #selector(browseServer(_:)), "")
         add(remoteItem.submenu!, localized("Manage Servers…"), #selector(manageServers(_:)), "")
+        add(remoteItem.submenu!, localized("Disconnect"), #selector(disconnectServer(_:)), "")
         file.addItem(remoteItem)
         file.addItem(.separator())
         add(file, localized("Save"), #selector(saveDocument(_:)), "s")
         add(file, localized("Save As…"), #selector(saveDocumentAs(_:)), "s", [.command, .shift])
         add(file, localized("Save All"), #selector(saveAllDocuments(_:)), "s", [.command, .option])
         file.addItem(.separator())
-        add(file, localized("Close Tab"), #selector(NSWindow.performClose(_:)), "w")
+        add(file, localized("Close Tab"), #selector(closeTab(_:)), "w")
         // Las acciones las atiende la vista con el foco, o el campo de un panel.
         let editing = submenu(localized("Edit"))
         add(editing, localized("Undo"), Selector(("undo:")), "z")

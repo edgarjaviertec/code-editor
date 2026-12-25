@@ -2,6 +2,12 @@ import AppKit
 
 private final class TopDownView: NSView {
     override var isFlipped: Bool { true }
+
+    /// El fondo de los paneles, no el de la hoja de macOS, que es el mismo de los campos.
+    override func draw(_ dirtyRect: NSRect) {
+        StatusBar.background.setFill()
+        bounds.fill()
+    }
 }
 
 /// Coloca un control por su borde visible; el marco de AppKit es mayor que lo que dibuja. El control ya tiene
@@ -108,6 +114,9 @@ final class ServersWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     private var form: ServerForm?
     /// Al cerrar la hoja.
     var onClose: (() -> Void)?
+    /// Un perfil conectado no se elimina ni cambia de destino: antes hay que desconectarlo en su ventana.
+    var isInUse: (String) -> Bool = { _ in false }
+    var showWindowUsing: (String) -> Void = { _ in }
 
     init(store: ServerStore) {
         self.store = store
@@ -250,6 +259,13 @@ final class ServersWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
 
     private func edit(_ profile: ServerProfile) {
         let form = ServerForm(store: store, profile: profile)
+        form.mayChange = { [weak self] draft in
+            guard let self = self, self.isInUse(profile.id) else { return true }
+            let same = draft.kind == profile.kind && draft.host == profile.host && draft.port == profile.port
+                && draft.user == profile.user && draft.path == profile.path
+            if !same, let over = self.form?.window { self.refuse(profile, over: over) }
+            return same
+        }
         form.onClose = { [weak self] saved in
             guard let self = self else { return }
             self.form = nil
@@ -277,6 +293,7 @@ final class ServersWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
 
     @objc private func deleteSelected() {
         guard let profile = selectedProfile else { return }
+        if isInUse(profile.id) { return refuse(profile, over: sheet) }
         let question = NSAlert()
         question.messageText = localized("Delete “%@”?", profile.name)
         question.informativeText = localized("Its saved password is deleted too.")
@@ -288,6 +305,23 @@ final class ServersWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
                 DispatchQueue.main.async { self.alert(localized("The server could not be deleted.")) }
             }
             self.reload()
+        }
+    }
+
+    private func refuse(_ profile: ServerProfile, over window: NSWindow) {
+        let question = NSAlert()
+        question.messageText = localized("“%@” is connected", profile.name)
+        question.informativeText = localized("Disconnect it first.")
+        question.addButton(withTitle: localized("Show Window"))
+        question.addButton(withTitle: localized("Cancel"))
+        question.beginSheetModal(for: window) { [weak self] response in
+            guard let self = self, response == .alertFirstButtonReturn else { return }
+            // Primero se van las hojas de encima.
+            DispatchQueue.main.async {
+                self.form?.dismiss()
+                self.close()
+                self.showWindowUsing(profile.id)
+            }
         }
     }
 
@@ -631,10 +665,14 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
 
     // MARK: Cerrar
 
+    var mayChange: (ServerProfile) -> Bool = { _ in true }
+    var window: NSWindow { sheet }
+    func dismiss() { finishSheet() }
+
     @objc private func save() {
         let draft = self.draft
         clearError()
-        guard check(draft) else { return }
+        guard check(draft), mayChange(draft) else { return }
         let keep = unreadPassword && password.stringValue.isEmpty
         let saved = store.save(draft, password: keep ? nil : password.stringValue)
         if saved.code == Int(CE_SAVE_FAILED) {

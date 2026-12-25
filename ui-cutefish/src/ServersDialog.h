@@ -6,6 +6,9 @@ namespace cutefish::ui {
 class Window;
 }
 
+/// Los dibujos de servidor, «+» y «−».
+void registerServerGlyphs();
+
 /// Administrar servidores: la lista, con buscador, y el formulario en otro diálogo. Los perfiles y las
 /// contraseñas son los mismos para todas las ventanas y se leen la primera vez que se abre.
 class ServersDialog {

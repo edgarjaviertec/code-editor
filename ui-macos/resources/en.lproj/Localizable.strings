@@ -231,3 +231,14 @@
 "The server identifies itself with this key fingerprint:\n\n%@\n\nAccept it only if it is the one your hosting gives you." = "The server identifies itself with this key fingerprint:\n\n%@\n\nAccept it only if it is the one your hosting gives you.";
 "Accept" = "Accept";
 "The server was saved, but not the password" = "The server was saved, but not the password";
+"Browse Server…" = "Browse Server…";
+"Disconnect" = "Disconnect";
+"Go to Server" = "Go to Server";
+"Connected" = "Connected";
+"Manage Servers" = "Manage Servers";
+"Password for “%@”" = "Password for “%@”";
+"Connect" = "Connect";
+"Connecting to “%@”…" = "Connecting to “%@”…";
+"“%@” is connected" = "“%@” is connected";
+"Disconnect it first." = "Disconnect it first.";
+"Show Window" = "Show Window";

@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "RemoteStore.h"
 
 #include "FileActions.h"
 #include "FilePalette.h"
@@ -478,7 +479,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_tabBar->onMoveRequested = [this](int from, int to) { moveTab(from, to); };
     m_tabBar->onDetachRequested = [this](int index, ui::PointF position) {
         // Sin otra ventana a la que ir, una pestaña sola solo mueve la suya.
-        if (m_tabs.size() < 2 && m_files.windows().size() < 2) {
+        // Una ventana conectada no entrega su única pestaña: se cerraría con su conexión.
+        if (m_tabs.size() < 2 && (m_files.windows().size() < 2 || isConnected())) {
             m_tabBar->cancelDetach();
             m_window.startMove();
             return;
@@ -490,6 +492,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_window.onCloseRequested = [this] { m_files.closeWindow(m_id); };
     // Con la ventana emergente abierta, un clic en esta la cierra.
     m_window.onPointerPressed = [this](ui::PointF, ui::MouseButton) {
+        if (m_remote->isOpen())
+            m_remote->dismiss();
         if (m_palette->isOpen())
             m_palette->close(false);
     };
@@ -497,6 +501,18 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_window.onActiveChanged = [this] {
         if (m_window.isActive() && m_popup && m_palette->isOpen() && !m_dialog)
             post([this] { reopenPalette(); });
+    };
+
+    m_remote = std::make_unique<ServerPalette>(m_window, static_cast<std::uint64_t>(m_id));
+    m_remote->onManage = [this] { m_servers.open(m_window); };
+    m_remote->onReport = [this](const std::string &title, const std::string &text) { report(title, text); };
+    m_remote->onChanged = [this] {
+        if (m_remoteMenu)
+            m_remoteMenu->setItemEnabled(m_disconnectItem, m_remote->connected());
+    };
+    RemoteStore::shared().showWindow = [&files = m_files](editor::remote::Connections::Window window) {
+        if (MainWindow *target = files.window(static_cast<editor::WindowId>(window)))
+            target->activate();
     };
 
     addShortcuts(m_window);
@@ -648,6 +664,7 @@ MainWindow::~MainWindow()
     // La ventana no es dueña del menú y este se destruye antes que ella.
     m_window.setMainMenu(nullptr);
     m_servers.close();
+    m_remote.reset();
     // Sus globos son ventanas hijas: se quitan antes que las suyas.
     m_palette->hideErrors();
     m_findBar->hideErrors();
@@ -696,8 +713,14 @@ void MainWindow::buildMenu()
     file->addSeparator();
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
-    ui::Menu *remote = file->addSubmenu("FTP/SFTP");
-    remote->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
+    m_remoteMenu = file->addSubmenu("FTP/SFTP");
+    m_remoteMenu->addItem(tr("Browse Server…"), [this] {
+        m_palette->close(false);
+        m_remote->browse();
+    });
+    m_remoteMenu->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
+    m_disconnectItem = m_remoteMenu->addItem(tr("Disconnect"), [this] { m_remote->disconnect(); });
+    m_remoteMenu->setItemEnabled(m_disconnectItem, false);
     file->addSeparator();
     add(file, tr("Save"), [this] { saveFocused(false); }, "s", control);
     add(file, tr("Save As…"), [this] { saveFocused(true); }, "s", shift);
