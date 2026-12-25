@@ -90,6 +90,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return .terminateCancel
         }
+        if let busy = main.transfers.busyWindow {
+            main.askDuringTransfer(busy, proceed: localized("Quit When Done"), stay: localized("Don’t Quit")) {
+                [weak self] succeeded in
+                if succeeded { self?.terminateLater() }
+            }
+            return .terminateCancel
+        }
         let dirty = open.filter { main.window(of: $0)?.isDocumentEdited == true }.sorted()
         if dirty.isEmpty { return .terminateNow }
         confirm(dirty[...])

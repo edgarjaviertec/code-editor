@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TransferView.h"
 #include "base/thread_pool.h"
 #include "RemoteEdits.h"
 #include "editor/RemoteTree.hpp"
@@ -44,6 +45,9 @@ public:
     /// El árbol de la conexión de la ventana; sin él, no hay sección remota.
     void setRemote(std::shared_ptr<editor::remote::Tree> tree, const std::string &name);
     void retryRemote(const std::string &folder);
+    void refreshRemote(const std::string &folder);
+    /// La carpeta local con esa ruta, si está a la vista.
+    void refreshPath(const std::string &path);
     /// Si el árbol marca ese nodo: el pulsado o, sin él, el archivo activo.
     bool isMarked(editor::NodeId id) const;
     void refreshRows();
@@ -60,6 +64,11 @@ public:
     std::function<void(const std::string &path)> onPointFolder;
     std::function<void(const std::string &message)> onError;
     std::function<void()> onDisconnect;
+    /// El lote en marcha, al pie y fuera de lo que se desplaza.
+    void setTransfer(const std::optional<TransferProgress> &progress);
+    std::function<void()> onCancelTransfer;
+    std::function<void(const std::string &folder)> onUpload;
+    std::function<void(const std::string &path)> onDownload;
     std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;
 
@@ -86,7 +95,9 @@ private:
     /// Abandona las lecturas que ya no tienen dónde entregarse.
     void cancelLoad(editor::NodeId id);
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
-    void showRemoteMenu(const std::string &folder, cutefish::ui::View &source, cutefish::ui::PointF position);
+    /// «download» vacío: no es un archivo.
+    void showRemoteMenu(const std::string &refresh, const std::string &upload, const std::string &download,
+                        cutefish::ui::View &source, cutefish::ui::PointF position);
     void toggleRemote(const std::string &path);
     void loadRemote(const std::string &folder);
 
@@ -103,4 +114,5 @@ private:
     cutefish::ui::ListView *m_list;
     std::map<editor::NodeId, Load> m_loads;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
+    TransferView *m_footer = nullptr;
 };

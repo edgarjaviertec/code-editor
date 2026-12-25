@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "TransferView.h"
 #include "ui/view.h"
 
 #include <functional>
@@ -64,6 +65,9 @@ public:
     StatusBar();
 
     void setState(const State &state);
+    /// Solo con la barra lateral oculta.
+    void setTransfer(const std::optional<TransferProgress> &progress);
+    std::function<void()> onCancelTransfer;
     /// Pulsar el zoom lo restablece, como en text-editor.
     std::function<void()> onZoomClicked;
     /// Pulsar la sangría, con la posición de la pieza en la ventana, abre su menú.
@@ -91,5 +95,6 @@ private:
     StatusItem *m_language;
     StatusItem *m_lineEnding;
     StatusItem *m_encoding;
+    TransferView *m_transfer;
     std::vector<StatusItem *> m_items;
 };

@@ -37,6 +37,8 @@ public:
     /// Vacío si no es remoto.
     std::string server(editor::DocumentId id) const;
     std::string local(editor::DocumentId id) const;
+    /// La ruta en el servidor.
+    std::string path(editor::DocumentId id) const;
     /// Falta subir algo, aunque el texto ya esté guardado en la copia.
     bool isUnsent(editor::DocumentId id) const;
     bool isUploading() const;

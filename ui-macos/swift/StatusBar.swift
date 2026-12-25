@@ -189,6 +189,15 @@ final class StatusBar: NSView {
     private let language = StatusPopUp()
     private let lineEnding = StatusPopUp()
     private let encoding = StatusPopUp()
+    /// Solo con la barra lateral oculta.
+    let transferView = TransferView(.status)
+    var transfer: TransferProgress? {
+        didSet {
+            guard transfer != oldValue else { return }
+            transferView.show(transfer)
+            needsLayout = true
+        }
+    }
     /// De izquierda a derecha en la barra, salvo la posición, que va a la izquierda.
     private var rightViews: [NSView] { [zoom, indentation, language, lineEnding, encoding] }
 
@@ -197,7 +206,7 @@ final class StatusBar: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [position, zoom, indentation, language, lineEnding, encoding].forEach(addSubview)
+        [position, zoom, indentation, language, lineEnding, encoding, transferView].forEach(addSubview)
         zoom.onClick = { [weak self] _ in self?.onZoomClicked() }
         setAccessibilityRole(.group)
     }
@@ -243,6 +252,14 @@ final class StatusBar: NSView {
         let available = max(0, right - StatusBar.margin)
         position.frame = NSRect(x: StatusBar.margin, y: 0,
                                 width: min(position.intrinsicContentSize.width, available), height: bounds.height)
+        // El indicador, centrado en el hueco entre la posición y los selectores.
+        if !transferView.isHidden {
+            let width = transferView.intrinsicContentSize.width
+            let from = position.frame.maxX + 8
+            transferView.frame = NSRect(x: round(from + max(0, (right - from - width) / 2)), y: 0,
+                                        width: width, height: bounds.height)
+            transferView.needsLayout = true
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -3,6 +3,7 @@
 #include "CodeCanvas.h"
 #include "ContentSearch.h"
 #include "RemoteEdits.h"
+#include "RemoteTransfers.h"
 #include "base/thread_pool.h"
 #include "editor/EditorEngine.hpp"
 #include "editor/Searcher.hpp"
@@ -32,6 +33,9 @@ public:
 
     editor::EditorEngine &engine() { return m_engine; }
     RemoteEdits &edits() { return m_edits; }
+    RemoteTransfers &transfers() { return m_transfers; }
+    /// Con un lote en marcha: esperar a que termine y seguir, o dejarlo todo como está.
+    void askDuringTransfer(editor::WindowId window, const std::string &proceed, const std::string &stay, Done done);
     /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
     bool isDirty(editor::DocumentId id) const { return modified(id) || m_edits.isUnsent(id); }
     ScrollPositions &scrollPositions() { return m_scrollPositions; }
@@ -105,4 +109,5 @@ private:
     ScrollPositions m_scrollPositions;
     WrapStates m_wrapStates;
     RemoteEdits m_edits{*this};
+    RemoteTransfers m_transfers{*this};
 };

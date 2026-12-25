@@ -2,6 +2,7 @@
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
 #include "editor/RemoteFile.hpp"
+#include "editor/RemoteTransfer.hpp"
 #include "editor/RemoteTree.hpp"
 
 #include <filesystem>
@@ -640,6 +641,82 @@ TEST_P(RemoteServer, LeavesTheOriginalInAReadOnlyFolder)
     EXPECT_TRUE(session->removeFile(path, cancel));
     EXPECT_TRUE(session->removeDirectory(closed, cancel));
     std::filesystem::remove(local);
+}
+
+TEST_P(RemoteServer, TransfersInBatches)
+{
+    namespace fs = std::filesystem;
+    const fs::path here = fs::temp_directory_path() / ("ce-lote-" + std::to_string(::getpid()));
+    fs::create_directories(here / "bajada");
+    std::ofstream(here / "uno.txt", std::ios::binary) << "uno";
+    std::ofstream(here / "dos.txt", std::ios::binary) << "dos-dos";
+    ASSERT_TRUE(upload(at("dos.txt"), "viejo"));
+    FileInfo source, destination;
+
+    Transfer up(session->another(), Transfer::Direction::Upload,
+                {{(here / "uno.txt").string(), at("uno.txt")}, {(here / "dos.txt").string(), at("dos.txt")}});
+    ASSERT_TRUE(up.check(source, destination));
+    EXPECT_EQ(source.size, 3u);
+    EXPECT_FALSE(destination.exists);
+    Status status = up.copy();
+    ASSERT_TRUE(status) << status.detail;
+    EXPECT_EQ(up.done(), 3u);
+    up.next();
+    ASSERT_TRUE(up.check(source, destination));
+    EXPECT_TRUE(destination.exists);
+    EXPECT_EQ(destination.size, 5u);
+    status = up.copy();
+    ASSERT_TRUE(status) << status.detail;
+    up.next();
+    EXPECT_TRUE(up.finished());
+    EXPECT_EQ(download(at("uno.txt")), "uno");
+    EXPECT_EQ(download(at("dos.txt")), "dos-dos");
+
+    const fs::path target = here / "bajada" / "dos.txt";
+    std::ofstream(target) << "local";
+    fs::permissions(target, fs::perms::owner_read | fs::perms::owner_write);
+    // Un «.part» ajeno junto al destino no se toca.
+    std::ofstream(target.string() + ".part") << "ajeno";
+    Transfer down(session->another(), Transfer::Direction::Download, {{target.string(), at("dos.txt")}});
+    ASSERT_TRUE(down.check(source, destination));
+    EXPECT_TRUE(destination.exists);
+    ASSERT_TRUE(down.copy());
+    EXPECT_EQ(fs::file_size(target), 7u);
+    EXPECT_EQ(fs::status(target).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+    EXPECT_TRUE(fs::exists(target.string() + ".part"));
+    EXPECT_EQ(std::distance(fs::directory_iterator(here / "bajada"), fs::directory_iterator()), 2);
+
+    // Cancelado: ni destino a medias ni temporales, en los dos sentidos.
+    const auto files = [&] {
+        std::vector<Entry> entries;
+        EXPECT_TRUE(session->list(folder, entries, cancel));
+        return entries.size();
+    };
+    const std::size_t before = files();
+    Transfer stopped(session->another(), Transfer::Direction::Upload, {{(here / "uno.txt").string(), at("tres")}});
+    stopped.cancel();
+    EXPECT_EQ(stopped.copy().error, Error::Cancelled);
+    EXPECT_EQ(files(), before);
+
+    Transfer missing(session->another(), Transfer::Direction::Download,
+                     {{(here / "no").string(), at("no-esta")}});
+    EXPECT_EQ(missing.check(source, destination).error, Error::NotFound);
+    ASSERT_TRUE(session->makeDirectory(at("carpeta"), cancel));
+    Transfer over(session->another(), Transfer::Direction::Upload, {{(here / "uno.txt").string(), at("carpeta")}});
+    ASSERT_TRUE(over.check(source, destination));
+    EXPECT_TRUE(destination.folder);
+    EXPECT_FALSE(over.copy());
+    EXPECT_TRUE(session->removeDirectory(at("carpeta"), cancel));
+    fs::remove_all(here);
+}
+
+TEST(Remote, SaysWhichFileIsNewerOnlyWithBothDates)
+{
+    FileInfo old{true, false, 1, 10}, recent{true, false, 1, 20}, undated{true, false, 1, std::nullopt};
+    EXPECT_EQ(newerSide(recent, old), 1);
+    EXPECT_EQ(newerSide(old, recent), -1);
+    EXPECT_EQ(newerSide(old, old), 0);
+    EXPECT_EQ(newerSide(old, undated), 0);
 }
 
 TEST_P(RemoteServer, BrowsesAsATree)

@@ -68,7 +68,7 @@ if(TARGET code_editor_linux)
     find_package(CutefishToolkit REQUIRED)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-cutefish/src")
     add_executable(cutefish_test CutefishTest.cpp
-        "${ui_dir}/FileActions.cpp" "${ui_dir}/RemoteEdits.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
+        "${ui_dir}/FileActions.cpp" "${ui_dir}/RemoteEdits.cpp" "${ui_dir}/RemoteTransfers.cpp" "${ui_dir}/TransferView.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
         "${ui_dir}/CodeLayout.cpp" "${ui_dir}/EditorTheme.cpp" "${ui_dir}/LineGutter.cpp" "${ui_dir}/StatusBar.cpp" "${ui_dir}/FindBar.cpp" "${ui_dir}/FieldError.cpp" "${ui_dir}/SearchArea.cpp" "${ui_dir}/FilePalette.cpp" "${ui_dir}/ContentSearch.cpp" "${ui_dir}/ContentFilters.cpp" "${ui_dir}/ContentPreview.cpp" "${ui_dir}/SurroundField.cpp" "${ui_dir}/ServersDialog.cpp" "${ui_dir}/ServerPalette.cpp" "${ui_dir}/ProjectSidebar.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
     target_compile_definitions(cutefish_test PRIVATE
@@ -85,7 +85,7 @@ if(TARGET code_editor_mac)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-macos/swift")
     add_executable(mac_text_test MacTextTests.swift
         "${ui_dir}/Localized.swift" "${ui_dir}/CodeCanvasView.swift" "${ui_dir}/Engine.swift" "${ui_dir}/TextLayout.swift"
-        "${ui_dir}/FindBar.swift" "${ui_dir}/EditorTheme.swift" "${ui_dir}/LineGutter.swift" "${ui_dir}/StatusBar.swift" "${ui_dir}/FilePalette.swift" "${ui_dir}/ContentSearch.swift" "${ui_dir}/ContentFilters.swift" "${ui_dir}/FieldError.swift" "${ui_dir}/Controls.swift" "${ui_dir}/ContentPreview.swift" "${ui_dir}/SurroundField.swift" "${ui_dir}/RowMap.swift" "${ui_dir}/ViewLine.swift" "${ui_dir}/ProjectSidebar.swift" "${ui_dir}/Workspace.swift" "${ui_dir}/Servers.swift")
+        "${ui_dir}/FindBar.swift" "${ui_dir}/EditorTheme.swift" "${ui_dir}/LineGutter.swift" "${ui_dir}/StatusBar.swift" "${ui_dir}/FilePalette.swift" "${ui_dir}/ContentSearch.swift" "${ui_dir}/ContentFilters.swift" "${ui_dir}/FieldError.swift" "${ui_dir}/Controls.swift" "${ui_dir}/ContentPreview.swift" "${ui_dir}/SurroundField.swift" "${ui_dir}/RowMap.swift" "${ui_dir}/ViewLine.swift" "${ui_dir}/ProjectSidebar.swift" "${ui_dir}/Workspace.swift" "${ui_dir}/Servers.swift" "${ui_dir}/TransferViews.swift")
     target_compile_options(mac_text_test PRIVATE -parse-as-library
         "SHELL:-import-objc-header \"${PROJECT_SOURCE_DIR}/ui-macos/bridge/Bridging-Header.h\"")
     set_target_properties(mac_text_test PROPERTIES Swift_LANGUAGE_VERSION 5)

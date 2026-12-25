@@ -97,6 +97,28 @@ private:
     bool m_hovered = false;
 };
 
+/// La «×» de los campos: sin fondo hasta que el puntero está encima. No toma el foco.
+class ClearButton final : public cutefish::ui::View {
+public:
+    explicit ClearButton(std::function<void()> action);
+
+    bool acceptsPointer() const override { return true; }
+    cutefish::ui::SizeF sizeHint() const override { return {20, 20}; }
+
+protected:
+    void layout() override;
+    void paint(cutefish::ui::Painter &painter) override;
+    void pointerEnter() override;
+    void pointerLeave() override;
+    void pointerPress(const cutefish::ui::PointerEvent &) override {}
+    void pointerRelease(const cutefish::ui::PointerEvent &event) override;
+
+private:
+    cutefish::ui::Icon *m_icon;
+    std::function<void()> m_action;
+    bool m_hovered = false;
+};
+
 /// El campo de búsqueda que admite varias líneas: crece hasta tres y después se desplaza. Dentro lleva un dibujo a
 /// la izquierda y, a la derecha y junto a la primera línea, el recuento, la «×» y los botones que se le den.
 class SearchArea final : public cutefish::ui::View {
@@ -140,7 +162,6 @@ protected:
 private:
     FieldError m_error;
     class Editor;
-    class Clear;
 
     int lines() const;
     void textChanged();
@@ -149,7 +170,7 @@ private:
     cutefish::ui::ScrollView *m_scroll;
     Editor *m_editor;
     cutefish::ui::Label *m_count;
-    Clear *m_clear;
+    ClearButton *m_clear;
     std::vector<OptionToggle *> m_toggles;
     double m_height = kHeight;
 };

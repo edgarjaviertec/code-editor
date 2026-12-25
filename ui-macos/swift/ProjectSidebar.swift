@@ -128,6 +128,18 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     private var markedNode: UInt64?
     private var markedPath: String?
     var disconnect: (() -> Void)?
+    /// El lote en marcha, al pie y fuera de lo que se desplaza.
+    var transfer: TransferProgress? {
+        didSet {
+            guard transfer != oldValue else { return }
+            footer.show(transfer)
+            if (transfer == nil) != (oldValue == nil) { needsLayout = true }
+        }
+    }
+    let footer = TransferView(.sidebar)
+    /// Sin ruta, la carpeta conectada.
+    var uploadTo: ((String?) -> Void)?
+    var downloadFile: ((String) -> Void)?
     var openRemote: ((String) -> Void)?
     var remote: RemoteTree? {
         didSet {
@@ -192,6 +204,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
+        addSubview(footer)
     }
 
     required init?(coder: NSCoder) { fatalError("La barra se crea solo desde código") }
@@ -203,8 +216,11 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     override func layout() {
         super.layout()
         // La barra llega hasta arriba: el árbol empieza bajo los botones de la ventana.
-        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width,
-                              height: max(0, bounds.height - safeAreaInsets.top))
+        let below = transfer == nil ? 0 : TransferView.sidebarHeight
+        footer.frame = NSRect(x: 0, y: 0, width: bounds.width, height: below)
+        footer.needsLayout = true
+        scroll.frame = NSRect(x: 0, y: below, width: bounds.width,
+                              height: max(0, bounds.height - safeAreaInsets.top - below))
         outline.sizeLastColumnToFit()
     }
 
@@ -585,9 +601,19 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
                                     keyEquivalent: "")
             item.target = self
             item.representedObject = row.kind == Int(CE_ROW_DIRECTORY) && row.expanded ? row.path : nil
+            let directory = row.kind == Int(CE_ROW_DIRECTORY)
+            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)),
+                        directory ? row.path : (row.path as NSString).deletingLastPathComponent)
+            if !directory {
+                addTransfer(menu, localized("Download To…"), #selector(downloadAction(_:)), row.path)
+            }
+        // La carpeta que se ve vacía también recibe archivos.
+        case .remote(let row) where row.kind == Int(CE_ROW_EMPTY):
+            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), row.path)
         case .server:
             menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
                          keyEquivalent: "").target = self
+            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), nil)
         default: break
         }
         guard let row = menuItem?.node, row.directory else { return }
@@ -599,6 +625,21 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         add(localized("Find in This Folder…"), #selector(searchAction(_:)))
         add(localized("Refresh"), #selector(refreshAction(_:)))
         if row.depth == 0 { add(localized("Remove Folder"), #selector(removeAction(_:))) }
+    }
+
+    private func addTransfer(_ menu: NSMenu, _ title: String, _ action: Selector, _ path: String?) {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = path
+    }
+
+    /// Sin ruta, a la carpeta conectada.
+    @objc private func uploadAction(_ sender: NSMenuItem) {
+        uploadTo?(sender.representedObject as? String)
+    }
+
+    @objc private func downloadAction(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { downloadFile?(path) }
     }
 
     @objc private func refreshRemote(_ sender: NSMenuItem) {

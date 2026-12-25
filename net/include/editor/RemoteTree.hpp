@@ -23,6 +23,8 @@ public:
     Status list(const std::string &directory, std::vector<Entry> &entries);
     /// Bloquea hasta que la sesión quede libre y ejecuta «work» con ella.
     Status run(const std::function<Status(Session &, const CancelFlag &)> &work);
+    /// Otra conexión con el mismo servidor, para no ocupar esta.
+    std::unique_ptr<Session> another() const { return m_session->another(); }
     /// Desde cualquier hilo: lo pendiente termina como cancelado.
     void stop() { m_cancel = true; }
 

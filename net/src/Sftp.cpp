@@ -127,6 +127,7 @@ public:
     }
 
     std::string home() const override { return m_home; }
+    std::unique_ptr<Session> another() const override { return makeSession(m_server); }
     std::string fingerprint() const override { return m_fingerprint; }
 
     Status list(const std::string &directory, std::vector<Entry> &entries, const CancelFlag &cancel) override

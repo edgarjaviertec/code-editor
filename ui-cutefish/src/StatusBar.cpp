@@ -141,6 +141,17 @@ StatusBar::StatusBar()
         if (onEncodingClicked)
             onEncodingClicked(m_encoding->mapToWindow({0, 0}));
     };
+    m_transfer = addChild<TransferView>(TransferView::Place::Status);
+    m_transfer->onCancel = [this] {
+        if (onCancelTransfer)
+            onCancelTransfer();
+    };
+}
+
+void StatusBar::setTransfer(const std::optional<TransferProgress> &progress)
+{
+    m_transfer->show(progress);
+    requestLayout();
 }
 
 StatusItem *StatusBar::addItem()
@@ -189,6 +200,14 @@ void StatusBar::layout()
     const ui::SizeF first = m_position->sizeHint();
     const double available = std::max(0.0, right - x);
     m_position->setGeometry({x, centreIn(height, first.height), std::min(first.width, available), first.height});
+    // El indicador, centrado en el hueco entre la posición y los demás.
+    if (m_transfer->isVisible()) {
+        const ui::SizeF size = m_transfer->sizeHint();
+        const double from = x + std::min(first.width, available) + 8;
+        m_transfer->setGeometry({std::round(from + std::max(0.0, (right - from - size.width) / 2)),
+                                 centreIn(height, size.height), size.width, size.height});
+        m_transfer->requestLayout();
+    }
 }
 
 void StatusBar::paint(ui::Painter &painter)

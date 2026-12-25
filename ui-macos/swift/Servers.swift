@@ -155,6 +155,11 @@ final class RemoteTree {
         ce_remote_file_new(handle, path, local).map { RemoteFile($0, path: path, local: local) }
     }
 
+    /// Un lote con su propia conexión a este servidor.
+    func transfer(upload: Bool) -> RemoteTransfer? {
+        ce_remote_transfer_new(handle, upload ? 1 : 0).map { RemoteTransfer($0, upload: upload) }
+    }
+
     /// Antes de subir: puede que se haya vuelto a conectar.
     func attach(_ file: RemoteFile) { ce_remote_file_attach(file.handle, handle) }
 
@@ -223,5 +228,47 @@ final class RemoteFile {
         var state: Int32 = 0
         let error = ce_remote_file_publish(handle, overwrite ? 1 : 0, &state)
         return (Int(error), Int(state))
+    }
+}
+
+/// Un lote de archivos. «check» y «copy» bloquean: van fuera del hilo principal y de uno en uno.
+final class RemoteTransfer {
+    enum Resolution { case replace, skip }
+
+    private let handle: OpaquePointer
+    let upload: Bool
+    /// Lo elegido «para todos los conflictos de esta transferencia».
+    var remembered: Resolution?
+
+    fileprivate init(_ handle: OpaquePointer, upload: Bool) {
+        self.handle = handle
+        self.upload = upload
+    }
+
+    deinit { ce_remote_transfer_free(handle) }
+
+    func add(local: String, remote: String) { ce_remote_transfer_add(handle, local, remote) }
+    var count: Int { Int(ce_remote_transfer_count(handle)) }
+    var index: Int { Int(ce_remote_transfer_index(handle)) }
+    func next() { ce_remote_transfer_next(handle) }
+    var local: String { ce_remote_transfer_local(handle).map { String(cString: $0) } ?? "" }
+    var remote: String { ce_remote_transfer_remote(handle).map { String(cString: $0) } ?? "" }
+    var detail: String { String(cString: ce_remote_transfer_detail(handle)) }
+
+    func check() -> (error: Int, source: CEFileInfo, destination: CEFileInfo) {
+        var source = CEFileInfo()
+        var destination = CEFileInfo()
+        let error = ce_remote_transfer_check(handle, &source, &destination)
+        return (Int(error), source, destination)
+    }
+
+    func copy() -> Int { Int(ce_remote_transfer_copy(handle)) }
+    func cancel() { ce_remote_transfer_cancel(handle) }
+
+    var progress: (done: UInt64, total: UInt64) {
+        var done: UInt64 = 0
+        var total: UInt64 = 0
+        ce_remote_transfer_progress(handle, &done, &total)
+        return (done, total)
     }
 }

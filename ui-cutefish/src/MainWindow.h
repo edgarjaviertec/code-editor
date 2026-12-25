@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TransferView.h"
 #include "ServerPalette.h"
 #include "ServersDialog.h"
 #include "CodeCanvas.h"
@@ -23,6 +24,7 @@ class ProjectSidebar;
 class StatusBar;
 
 namespace cutefish::ui {
+class CheckBox;
 class DialogButton;
 class Label;
 class Menu;
@@ -95,7 +97,9 @@ public:
     /// «answer» recibe el índice del botón, o -1 si se descarta el diálogo. Se
     /// llama después de cerrarlo, así que puede abrir otro.
     void ask(const std::string &title, const std::string &text, std::vector<std::string> buttons,
-             std::function<void(int)> answer);
+             std::function<void(int)> answer, const std::string &check = {});
+    /// Dentro de «answer»: si la casilla del diálogo quedó marcada.
+    bool dialogChecked() const { return m_dialogChecked; }
     /// Cambia el texto del aviso abierto y permite o no confirmar.
     void updateDialog(const std::string &text, bool ready);
     /// Para lo que no puede perderse: se ejecuta ya o al cerrarse el diálogo abierto.
@@ -104,12 +108,22 @@ public:
     void report(const std::string &title, const std::string &text);
     /// Vacío si se cancela.
     void chooseSavePath(const std::string &suggested, std::function<void(const std::string &)> answer);
+    /// Sin respuesta si se cancela.
+    void chooseForUpload(const std::string &title,
+                         std::function<void(const std::vector<std::string> &)> answer);
+    void chooseDownloadFolder(const std::string &title, std::function<void(const std::string &)> answer);
+    /// Tras una transferencia: vuelve a leer esa carpeta del servidor, o del disco donde esté a la vista.
+    void refreshRemoteFolder(const std::string &folder);
+    /// El lote en marcha: en la barra lateral o, con ella oculta, en la de estado.
+    void setTransfer(const std::optional<TransferProgress> &progress);
+    void refreshLocalFolder(const std::string &folder);
 
 private:
     class Header;
     class Frame;
 
     void chooseFiles();
+    void resetChooser();
     void buildMenu();
     void moveCurrentTabToNewWindow();
     void updateDocuments();
@@ -156,6 +170,8 @@ private:
     Frame *m_frame = nullptr;
     Header *m_header = nullptr;
     ProjectSidebar *m_sidebar = nullptr;
+    std::optional<TransferProgress> m_transfer;
+    void placeTransfer();
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::Window> m_popup;
@@ -170,4 +186,6 @@ private:
     std::vector<std::function<void()>> m_waiting;
     ui::Label *m_dialogText = nullptr;
     ui::DialogButton *m_dialogAccept = nullptr;
+    ui::CheckBox *m_dialogCheck = nullptr;
+    bool m_dialogChecked = false;
 };

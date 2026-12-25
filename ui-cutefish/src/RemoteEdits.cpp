@@ -58,6 +58,12 @@ std::string RemoteEdits::local(editor::DocumentId id) const
     return found == m_edits.end() ? std::string() : found->second.file->local();
 }
 
+std::string RemoteEdits::path(editor::DocumentId id) const
+{
+    const auto found = m_edits.find(id);
+    return found == m_edits.end() ? std::string() : found->second.file->path();
+}
+
 bool RemoteEdits::isUnsent(editor::DocumentId id) const
 {
     const auto found = m_edits.find(id);

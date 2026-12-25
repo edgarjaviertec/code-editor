@@ -5,6 +5,8 @@ add_executable(code_editor_linux
     src/main.cpp
     src/FileActions.cpp
     src/RemoteEdits.cpp
+    src/RemoteTransfers.cpp
+    src/TransferView.cpp
     src/FilePalette.cpp
     src/ContentSearch.cpp
     src/ContentFilters.cpp

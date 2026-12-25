@@ -184,9 +184,14 @@ protected:
         } else if (m_entry.kind == Entry::Kind::Remote) {
             // Sobre una carpeta desplegada se actualiza ella; en lo demás, todo.
             const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
-            m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(), *this, event.position);
+            using Kind = editor::remote::TreeRow::Kind;
+            const bool file = row.kind == Kind::File;
+            m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(),
+                                     file ? editor::remote::parentPath(row.path) : row.path,
+                                     file ? row.path : std::string(), *this, event.position);
         } else if (m_entry.kind == Entry::Kind::Server) {
-            m_sidebar.showRemoteMenu(m_sidebar.m_remote->root(), *this, event.position);
+            const std::string &root = m_sidebar.m_remote->root();
+            m_sidebar.showRemoteMenu(root, root, {}, *this, event.position);
         }
     }
 
@@ -365,6 +370,11 @@ ProjectSidebar::ProjectSidebar(editor::Workspace &workspace)
         if (index < m_entries.size())
             static_cast<Row *>(item)->bind(m_entries[index]);
     };
+    m_footer = addChild<TransferView>(TransferView::Place::Sidebar);
+    m_footer->onCancel = [this] {
+        if (onCancelTransfer)
+            onCancelTransfer();
+    };
 }
 
 ProjectSidebar::~ProjectSidebar()
@@ -375,7 +385,18 @@ ProjectSidebar::~ProjectSidebar()
 
 void ProjectSidebar::layout()
 {
-    m_list->setGeometry({0, kTop, geometry().width, std::max(0.0, geometry().height - kTop)});
+    const double below = m_footer->isVisible() ? TransferView::kSidebarHeight : 0;
+    m_list->setGeometry({0, kTop, geometry().width, std::max(0.0, geometry().height - kTop - below)});
+    m_footer->setGeometry({0, geometry().height - below, geometry().width, below});
+    m_footer->requestLayout();
+}
+
+void ProjectSidebar::setTransfer(const std::optional<TransferProgress> &progress)
+{
+    const bool was = m_footer->isVisible();
+    m_footer->show(progress);
+    if (was != m_footer->isVisible())
+        requestLayout();
 }
 
 // Translúcida y con un filo, como la del gestor de archivos.
@@ -634,11 +655,39 @@ void ProjectSidebar::loadRemote(const std::string &folder)
     refreshRows();
 }
 
-void ProjectSidebar::showRemoteMenu(const std::string &folder, ui::View &source, ui::PointF position)
+void ProjectSidebar::refreshRemote(const std::string &folder)
+{
+    loadRemote(folder);
+}
+
+void ProjectSidebar::refreshPath(const std::string &path)
+{
+    std::error_code ignored;
+    const auto wanted = std::filesystem::weakly_canonical(path, ignored);
+    for (const editor::TreeRow &found : m_workspace.rows()) {
+        if (found.directory && std::filesystem::weakly_canonical(found.path, ignored) == wanted) {
+            refreshFolder(found.id);
+            return;
+        }
+    }
+}
+
+void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::string &upload,
+                                    const std::string &download, ui::View &source, ui::PointF position)
 {
     if (!window())
         return;
     m_menu = std::make_unique<ui::Menu>();
-    m_menu->addItem(tr("Refresh"), [this, folder] { loadRemote(folder); });
+    m_menu->addItem(tr("Refresh"), [this, refresh] { loadRemote(refresh); });
+    m_menu->addItem(tr("Upload Files…"), [this, upload] {
+        if (onUpload)
+            onUpload(upload);
+    });
+    if (!download.empty()) {
+        m_menu->addItem(tr("Download To…"), [this, download] {
+            if (onDownload)
+                onDownload(download);
+        });
+    }
     m_menu->popup(window(), source.mapToWindow(position));
 }

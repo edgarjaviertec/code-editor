@@ -2,6 +2,7 @@
 
 #include "editor/Profiles.hpp"
 #include "editor/RemoteFile.hpp"
+#include "editor/RemoteTransfer.hpp"
 #include "editor/RemoteTree.hpp"
 
 #include <cstring>
@@ -75,6 +76,22 @@ struct CERemoteTree {
 
 struct CERemoteLoad {
     remote::TreeLoad load;
+};
+
+struct CERemoteTransfer {
+    std::unique_ptr<remote::Transfer> transfer;
+    std::vector<remote::Transfer::Item> items;
+    std::unique_ptr<remote::Session> session;
+    remote::Transfer::Direction direction;
+    std::string detail;
+
+    /// El lote se forma con la primera consulta, ya con todos los archivos.
+    remote::Transfer &batch()
+    {
+        if (!transfer)
+            transfer = std::make_unique<remote::Transfer>(std::move(session), direction, std::move(items));
+        return *transfer;
+    }
 };
 
 struct CERemoteFile {
@@ -346,4 +363,114 @@ int ce_remote_file_publish(CERemoteFile *file, int overwrite, int *state)
 const char *ce_remote_file_detail(const CERemoteFile *file)
 {
     return file->detail.c_str();
+}
+
+namespace {
+
+CEFileInfo infoOf(const remote::FileInfo &info)
+{
+    return {info.exists, info.folder, info.size, info.modified.has_value(), info.modified.value_or(0)};
+}
+
+remote::FileInfo infoFrom(const CEFileInfo &info)
+{
+    remote::FileInfo result{info.exists != 0, info.folder != 0, info.size, {}};
+    if (info.dated)
+        result.modified = info.modified;
+    return result;
+}
+
+}
+
+CERemoteTransfer *ce_remote_transfer_new(CERemoteTree *tree, int upload)
+{
+    return guarded<CERemoteTransfer *>(nullptr, [&] {
+        return new CERemoteTransfer{nullptr, {}, tree->tree.browser()->another(),
+                                    upload ? remote::Transfer::Direction::Upload
+                                           : remote::Transfer::Direction::Download, {}};
+    });
+}
+
+void ce_remote_transfer_free(CERemoteTransfer *transfer)
+{
+    delete transfer;
+}
+
+void ce_remote_transfer_add(CERemoteTransfer *transfer, const char *local, const char *remote)
+{
+    guarded<int>(0, [&] {
+        transfer->items.push_back({local, remote});
+        return 0;
+    });
+}
+
+int ce_remote_transfer_count(const CERemoteTransfer *transfer)
+{
+    return static_cast<int>(transfer->transfer ? transfer->transfer->count() : transfer->items.size());
+}
+
+int ce_remote_transfer_index(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer ? static_cast<int>(transfer->transfer->index()) : 0;
+}
+
+void ce_remote_transfer_next(CERemoteTransfer *transfer)
+{
+    transfer->batch().next();
+}
+
+const char *ce_remote_transfer_local(const CERemoteTransfer *transfer)
+{
+    const auto &batch = transfer->transfer;
+    return batch && !batch->finished() ? batch->item().local.c_str() : nullptr;
+}
+
+const char *ce_remote_transfer_remote(const CERemoteTransfer *transfer)
+{
+    const auto &batch = transfer->transfer;
+    return batch && !batch->finished() ? batch->item().remote.c_str() : nullptr;
+}
+
+int ce_remote_transfer_check(CERemoteTransfer *transfer, CEFileInfo *source, CEFileInfo *destination)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] {
+        remote::FileInfo from, to;
+        const remote::Status status = transfer->batch().check(from, to);
+        *source = infoOf(from);
+        *destination = infoOf(to);
+        transfer->detail = status.detail;
+        return static_cast<int>(status.error);
+    });
+}
+
+int ce_remote_transfer_copy(CERemoteTransfer *transfer)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] {
+        const remote::Status status = transfer->batch().copy();
+        transfer->detail = status.detail;
+        return static_cast<int>(status.error);
+    });
+}
+
+const char *ce_remote_transfer_detail(const CERemoteTransfer *transfer)
+{
+    return transfer->detail.c_str();
+}
+
+void ce_remote_transfer_cancel(CERemoteTransfer *transfer)
+{
+    if (transfer && transfer->transfer)
+        transfer->transfer->cancel();
+}
+
+void ce_remote_transfer_progress(const CERemoteTransfer *transfer, unsigned long long *done,
+                                 unsigned long long *total)
+{
+    *done = transfer->transfer ? transfer->transfer->done() : 0;
+    *total = transfer->transfer ? transfer->transfer->total() : 0;
+}
+
+int ce_file_newer_side(const CEFileInfo *source, const CEFileInfo *destination)
+{
+    return remote::newerSide(infoFrom(*source), infoFrom(*destination));
 }

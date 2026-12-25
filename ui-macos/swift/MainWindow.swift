@@ -16,6 +16,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     lazy var files = FileActions(engine: engine, window: self)
     lazy var remote = RemoteSessions(host: self)
     lazy var edits = RemoteEdits(host: self)
+    lazy var transfers = RemoteTransfers(host: self)
 
     /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
     func isDirty(_ id: UInt64) -> Bool {
@@ -176,7 +177,48 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             alert.runModal()
             return
         }
-        remote.disconnect(logical)
+        guard transfers.isBusy(logical) else { return remote.disconnect(logical) }
+        askDuringTransfer(logical, proceed: localized("Disconnect When Done"), stay: localized("Stay Connected")) {
+            [weak self] succeeded in
+            if succeeded { self?.disconnect() }
+        }
+    }
+
+    /// Con un lote en marcha: esperar a que termine y seguir, o dejarlo todo como está. Como hoja: un diálogo
+    /// bloqueante no dejaría llegar los avisos del lote.
+    func askDuringTransfer(_ logical: UInt64, proceed: String, stay: String, then: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = localized("A transfer is in progress")
+        alert.informativeText = localized("You can continue when it finishes.")
+        alert.addButton(withTitle: proceed)
+        alert.addButton(withTitle: stay)
+        let answered: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            // La hoja debe cerrarse antes de lo siguiente.
+            DispatchQueue.main.async { self?.transfers.whenFinished(logical, done: then) }
+        }
+        if let id = visibleDocument(of: logical), let parent = window(of: id), parent.attachedSheet == nil {
+            selectDocument(id)
+            alert.beginSheetModal(for: parent, completionHandler: answered)
+        } else {
+            answered(alert.runModal())
+        }
+    }
+
+    /// La primera carpeta abierta en esa ventana, donde empieza «Descargar en…».
+    func projectFolder(of logical: UInt64) -> URL? {
+        projects[logical]?.rows.first { $0.directory && $0.depth == 0 }?.url
+    }
+
+    /// Tras escribir en disco: relee esa carpeta donde esté a la vista.
+    func refreshFolder(_ path: String) {
+        let wanted = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        for project in projects.values {
+            let found = project.rows.first {
+                $0.directory && $0.url.resolvingSymlinksInPath().path == wanted
+            }
+            if let row = found { project.refresh(row.id) }
+        }
     }
 
     /// La pestaña que se ve en esa ventana lógica.
@@ -248,6 +290,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         }
         // Las raíces se van con la ventana lógica que desaparece.
         projects = projects.filter { used.contains($0.key) }
+        transfers.keep(used)
         remote.keep(used)
         applyTabbing()
         for id in windows.keys { bindSidebar(id) }
@@ -310,6 +353,18 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         }
         split.sidebar.project = project
         split.sidebar.remote = remote.tree(of: logical)
+        split.transfer = transfers.progress(logical)
+    }
+
+    /// Avanzó o terminó el lote de una ventana: lo enseñan todas sus pestañas.
+    func transferChanged(_ logical: UInt64) {
+        for id in windows.keys where engine.tabOwner(id) == logical {
+            split(of: id)?.transfer = transfers.progress(logical)
+        }
+    }
+
+    private func cancelTransfer(of id: UInt64) {
+        if let logical = engine.tabOwner(id) { transfers.cancel(logical) }
     }
 
     /// El árbol remoto de una ventana cambió: se repintan las barras de sus pestañas.
@@ -568,6 +623,17 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
         split.sidebar.disconnect = { [weak self] in self?.disconnect() }
+        split.sidebar.footer.onCancel = { [weak self] in self?.cancelTransfer(of: id) }
+        status.transferView.onCancel = { [weak self] in self?.cancelTransfer(of: id) }
+        split.sidebar.uploadTo = { [weak self, weak split] folder in
+            guard let self = self, let split = split, let logical = self.logicalWindow(of: split),
+                  let folder = folder ?? self.remote.tree(of: logical)?.root else { return }
+            self.transfers.upload(into: folder, from: logical)
+        }
+        split.sidebar.downloadFile = { [weak self, weak split] path in
+            guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
+            self.transfers.download(path, from: logical)
+        }
         split.sidebar.openRemote = { [weak self, weak split] path in
             guard let self = self, let split = split,
                   let id = self.windows.keys.first(where: { self.split(of: $0) === split }),
@@ -584,6 +650,10 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         window.initialFirstResponder = canvas
         window.makeFirstResponder(canvas)
         return window
+    }
+
+    private func logicalWindow(of split: EditorSplit) -> UInt64? {
+        windows.keys.first { self.split(of: $0) === split }.flatMap { engine.tabOwner($0) }
     }
 
     // MARK: - Menús de la barra de estado
@@ -710,6 +780,15 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let id = document(of: sender) else { return true }
+        // Con la última pestaña de la ventana se va la conexión, y el lote con ella.
+        if !closing.contains(id), let logical = engine.tabOwner(id), transfers.isBusy(logical),
+           (sender.tabbedWindows ?? [sender]).count == 1 {
+            askDuringTransfer(logical, proceed: localized("Close When Done"), stay: localized("Don’t Close")) {
+                [weak sender] succeeded in
+                if succeeded { sender?.performClose(nil) }
+            }
+            return false
+        }
         if closing.contains(id) || !isDirty(id) {
             return true
         }
@@ -736,6 +815,15 @@ private final class EditorSplit: NSSplitViewController {
     let sidebar = ProjectSidebar(frame: NSRect(x: 0, y: 0, width: 220, height: 400))
     private var side: NSSplitViewItem!
     private var applying = false
+    /// Con la barra lateral a la vista va en ella; oculta, en la de estado.
+    var transfer: TransferProgress? {
+        didSet { placeTransfer() }
+    }
+
+    private func placeTransfer() {
+        sidebar.transfer = side.isCollapsed ? nil : transfer
+        page.status.transfer = side.isCollapsed ? transfer : nil
+    }
 
     init(page: EditorPage) {
         self.page = page
@@ -767,11 +855,13 @@ private final class EditorSplit: NSSplitViewController {
             splitView.setPosition(width, ofDividerAt: 0)
         }
         applying = false
+        placeTransfer()
     }
 
     // Arrastrar el divisor también cambia el ancho y puede plegar la barra.
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
+        placeTransfer()
         guard !applying, let project = sidebar.project, view.window?.isKeyWindow == true else { return }
         project.isSidebarVisible = !side.isCollapsed
         if !side.isCollapsed { project.sidebarWidth = sidebar.frame.width }
@@ -781,11 +871,13 @@ private final class EditorSplit: NSSplitViewController {
 private final class EditorPage: NSView {
     let find: FindBar
     let palette: FilePalette
+    let status: StatusBar
     private var paletteWindow: PaletteWindow?
 
     init(scroll: NSScrollView, find: FindBar, palette: FilePalette, status: StatusBar) {
         self.find = find
         self.palette = palette
+        self.status = status
         super.init(frame: scroll.frame)
         let body = EditorBody(scroll: scroll, find: find)
         body.translatesAutoresizingMaskIntoConstraints = false

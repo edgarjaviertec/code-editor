@@ -9,6 +9,7 @@
 #include "LineGutter.h"
 #include "ProjectSidebar.h"
 #include "StatusBar.h"
+#include "ui/check_box.h"
 #include "base/event_loop.h"
 #include "base/i18n.h"
 #include "base/url.h"
@@ -434,7 +435,16 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         });
     };
     m_sidebar->onDisconnect = [this] { post([this] { disconnect(); }); };
+    m_sidebar->onCancelTransfer = [this] { post([this] { m_files.transfers().cancel(m_id); }); };
+    m_status->onCancelTransfer = m_sidebar->onCancelTransfer;
     m_sidebar->onOpenRemote = [this](const std::string &path) { m_files.edits().open(path, *this); };
+    // Más tarde: el menú que lo lanza sigue abierto hasta que vuelve.
+    m_sidebar->onUpload = [this](const std::string &folder) {
+        post([this, folder] { m_files.transfers().upload(folder, *this); });
+    };
+    m_sidebar->onDownload = [this](const std::string &path) {
+        post([this, path] { m_files.transfers().download(path, *this); });
+    };
     m_sidebar->onRemoteFailure = [this](const std::string &folder, const editor::remote::Status &status) {
         ask(tr("Could not open the folder"),
             folder + "\n\n" + remoteCause(status.error, status.detail, true), {tr("Cancel"), tr("Retry")},
@@ -1001,6 +1011,13 @@ void MainWindow::disconnect()
             return;
         }
     }
+    if (m_files.transfers().isBusy(m_id)) {
+        m_files.askDuringTransfer(m_id, tr("Disconnect When Done"), tr("Stay Connected"), [this](bool succeeded) {
+            if (succeeded)
+                disconnect();
+        });
+        return;
+    }
     m_remote->disconnect();
 }
 
@@ -1397,6 +1414,20 @@ void MainWindow::toggleSidebar()
 {
     m_sidebar->setVisible(!m_sidebar->isVisible());
     m_frame->requestLayout();
+    placeTransfer();
+}
+
+void MainWindow::setTransfer(const std::optional<TransferProgress> &progress)
+{
+    m_transfer = progress;
+    placeTransfer();
+}
+
+void MainWindow::placeTransfer()
+{
+    const bool inSidebar = m_sidebar->isVisible();
+    m_sidebar->setTransfer(inSidebar ? m_transfer : std::nullopt);
+    m_status->setTransfer(inSidebar ? std::nullopt : m_transfer);
 }
 
 void MainWindow::chooseFolder()
@@ -1412,6 +1443,66 @@ void MainWindow::chooseFolder()
     };
     m_chooser.onRejected = {};
     m_chooser.open();
+}
+
+void MainWindow::chooseForUpload(const std::string &title,
+                                 std::function<void(const std::vector<std::string> &)> answer)
+{
+    if (m_chooser.isOpen())
+        return;
+    m_chooser.setMode(ui::FileChooser::Mode::OpenFiles);
+    m_chooser.setTitle(title);
+    m_chooser.setAcceptLabel(tr("Upload"));
+    m_chooser.onAccepted = [this, answer](const std::vector<std::string> &paths, const std::string &) {
+        post([this, answer, paths] {
+            resetChooser();
+            answer(paths);
+        });
+    };
+    m_chooser.onRejected = [this] { post([this] { resetChooser(); }); };
+    m_chooser.open();
+}
+
+void MainWindow::chooseDownloadFolder(const std::string &title, std::function<void(const std::string &)> answer)
+{
+    if (m_chooser.isOpen())
+        return;
+    m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
+    m_chooser.setTitle(title);
+    m_chooser.setAcceptLabel(tr("Download"));
+    for (const editor::TreeRow &row : m_workspace.rows()) {
+        if (row.directory && row.depth == 0) {
+            m_chooser.setCurrentFolder(row.path.string());
+            break;
+        }
+    }
+    m_chooser.onAccepted = [this, answer](const std::vector<std::string> &paths, const std::string &) {
+        post([this, answer, path = paths.empty() ? std::string() : paths.front()] {
+            resetChooser();
+            if (!path.empty())
+                answer(path);
+        });
+    };
+    m_chooser.onRejected = [this] { post([this] { resetChooser(); }); };
+    m_chooser.open();
+}
+
+/// El selector es el mismo para todo: los demás usos cuentan con sus textos de fábrica.
+void MainWindow::resetChooser()
+{
+    m_chooser.setTitle({});
+    m_chooser.setAcceptLabel({});
+    m_chooser.setCurrentFolder({});
+}
+
+void MainWindow::refreshRemoteFolder(const std::string &folder)
+{
+    m_sidebar->refreshRemote(folder);
+}
+
+void MainWindow::refreshLocalFolder(const std::string &folder)
+{
+    m_sidebar->refreshPath(folder);
 }
 
 void MainWindow::addFolder(const std::string &path)
@@ -1437,7 +1528,7 @@ void MainWindow::chooseSavePath(const std::string &suggested, std::function<void
 }
 
 void MainWindow::ask(const std::string &title, const std::string &text, std::vector<std::string> buttons,
-                     std::function<void(int)> answer)
+                     std::function<void(int)> answer, const std::string &check)
 {
     // Una pregunta a la vez: la segunda se da por cancelada.
     if (m_dialog) {
@@ -1452,6 +1543,7 @@ void MainWindow::ask(const std::string &title, const std::string &text, std::vec
     auto *label = content->addChild<ui::Label>(text);
     label->setLayoutHints({.fillWidth = true});
     label->setWrap(true);
+    m_dialogCheck = check.empty() ? nullptr : content->addChild<ui::CheckBox>(check);
     auto *row = content->addChild<ui::Row>();
     row->setSpacing(8);
     row->setLayoutHints({.fillWidth = true});
@@ -1482,6 +1574,8 @@ void MainWindow::answerDialog(int choice)
         return;
     // Sin destruir el diálogo desde su propio botón.
     post([this, choice, answer = std::exchange(m_answer, nullptr)] {
+        const bool checked = m_dialogCheck && m_dialogCheck->isChecked();
+        m_dialogCheck = nullptr;
         m_dialog.reset();
         // Antes que la respuesta: si esta quiere preguntar otra cosa, se cancela y el aviso se ve.
         if (!m_waiting.empty()) {
@@ -1489,6 +1583,7 @@ void MainWindow::answerDialog(int choice)
             m_waiting.erase(m_waiting.begin());
             next();
         }
+        m_dialogChecked = checked;
         answer(choice);
     });
 }

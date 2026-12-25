@@ -36,6 +36,8 @@ final class RemoteEdits {
     func isRemote(_ id: UInt64) -> Bool { edits[id] != nil }
     func server(_ id: UInt64) -> String? { edits[id]?.server }
     func local(_ id: UInt64) -> String? { edits[id]?.file.local }
+    /// La ruta en el servidor.
+    func path(_ id: UInt64) -> String? { edits[id]?.file.path }
     /// Falta subir algo, aunque el texto ya esté guardado en la copia.
     func isUnsent(_ id: UInt64) -> Bool { edits[id].map { $0.unsent || $0.uploading } ?? false }
     func documents(of profile: String) -> [UInt64] { edits.filter { $0.value.profile == profile }.map(\.key) }

@@ -105,6 +105,8 @@ public:
     virtual std::string home() const = 0;
     /// Huella de la clave del servidor SFTP, desde que respondió; vacía en FTP.
     virtual std::string fingerprint() const { return {}; }
+    /// Otra sesión con el mismo servidor, sin conectar. Se puede pedir desde cualquier hilo.
+    virtual std::unique_ptr<Session> another() const = 0;
 
     virtual Status list(const std::string &directory, std::vector<Entry> &entries, const CancelFlag &cancel) = 0;
     virtual Status stat(const std::string &path, Entry &entry, const CancelFlag &cancel) = 0;

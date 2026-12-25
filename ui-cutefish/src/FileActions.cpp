@@ -89,6 +89,7 @@ std::vector<MainWindow *> FileActions::windows() const
 
 void FileActions::removeWindow(editor::WindowId id)
 {
+    m_transfers.cancel(id);
     if (MainWindow *gone = window(id)) {
         gone->closePalette();
         gone->window().hide();
@@ -476,8 +477,30 @@ void FileActions::closeDocument(editor::DocumentId id)
     });
 }
 
+void FileActions::askDuringTransfer(editor::WindowId id, const std::string &proceed, const std::string &stay,
+                                    Done done)
+{
+    MainWindow *host = window(id);
+    if (!host)
+        return done(false);
+    host->window().activate();
+    host->ask(tr("A transfer is in progress"), tr("You can continue when it finishes."), {stay, proceed},
+              [this, id, done](int choice) {
+                  if (choice == 1)
+                      m_transfers.whenFinished(id, done);
+              });
+}
+
 void FileActions::closeWindow(editor::WindowId id)
 {
+    // Con la ventana se va la conexión, y el lote con ella.
+    if (m_transfers.isBusy(id)) {
+        askDuringTransfer(id, tr("Close When Done"), tr("Don’t Close"), [this, id](bool succeeded) {
+            if (succeeded)
+                closeWindow(id);
+        });
+        return;
+    }
     // No se cierra nada hasta tener todas las respuestas.
     confirmAll(m_engine.tabs().tabs(id), [this, id](bool proceed) {
         if (!proceed)
@@ -505,6 +528,13 @@ void FileActions::quit()
         });
         return;
     }
+    if (const editor::WindowId busy = m_transfers.busyWindow()) {
+        askDuringTransfer(busy, tr("Quit When Done"), tr("Don’t Quit"), [this](bool succeeded) {
+            if (succeeded)
+                quit();
+        });
+        return;
+    }
     std::vector<editor::DocumentId> all;
     for (const auto &[id, window] : m_windows) {
         const auto tabs = m_engine.tabs().tabs(id);
@@ -512,7 +542,7 @@ void FileActions::quit()
     }
     confirmAll(std::move(all), [this](bool proceed) {
         // Con un guardado en marcha no se sale: se perdería.
-        if (proceed && m_saving.empty() && !m_edits.isUploading())
+        if (proceed && m_saving.empty() && !m_edits.isUploading() && !m_transfers.busyWindow())
             ui::Application::instance()->quit();
     });
 }

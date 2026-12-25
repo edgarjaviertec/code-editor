@@ -769,3 +769,99 @@ msgstr "Cerrar al terminar"
 
 msgid "Don’t Close"
 msgstr "No cerrar"
+
+msgid "Upload"
+msgstr "Subir"
+
+msgid "Upload to {folder}"
+msgstr "Subir a {folder}"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Download “{name}” to"
+msgstr "Descargar «{name}» en"
+
+msgid "Upload Files…"
+msgstr "Subir archivos…"
+
+msgid "Download To…"
+msgstr "Descargar en…"
+
+msgid "A transfer is already in progress"
+msgstr "Ya hay una transferencia en curso"
+
+msgid "Wait for it to finish or cancel it."
+msgstr "Espera a que termine o cancélala."
+
+msgid "A folder with that name already exists"
+msgstr "Ya existe una carpeta con ese nombre"
+
+msgid "It is open with unsaved changes. Save or close it first."
+msgstr "Está abierto con cambios sin guardar. Guárdalo o ciérralo antes."
+
+msgid "Local file: {details}"
+msgstr "Archivo local: {details}"
+
+msgid "Server file: {details}"
+msgstr "Archivo del servidor: {details}"
+
+msgid "The local file is newer."
+msgstr "El archivo local es más nuevo."
+
+msgid "The server file is newer."
+msgstr "El archivo del servidor es más nuevo."
+
+msgid "“{name}” already exists"
+msgstr "«{name}» ya existe"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Apply to all conflicts in this transfer"
+msgstr "Aplicar a todos los conflictos de esta transferencia"
+
+msgid "Could not download “{name}”"
+msgstr "No se pudo descargar «{name}»"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "The local file could not be read or written"
+msgstr "No se pudo leer o escribir el archivo local"
+
+msgid "A transfer is in progress"
+msgstr "Hay una transferencia en curso"
+
+msgid "You can continue when it finishes."
+msgstr "Podrás continuar cuando termine."
+
+msgid "Disconnect When Done"
+msgstr "Desconectar al terminar"
+
+msgid "Stay Connected"
+msgstr "Seguir conectado"
+
+msgid "Quit When Done"
+msgstr "Salir al terminar"
+
+msgid "Don’t Quit"
+msgstr "No salir"
+
+msgid "Canceling…"
+msgstr "Cancelando…"
+
+msgid "Uploading {name}"
+msgstr "Subiendo {name}"
+
+msgid "Downloading {name}"
+msgstr "Descargando {name}"
+
+msgid "{done} of {total}"
+msgstr "{done} de {total}"
+
+msgid "{file} of {count}"
+msgstr "{file} de {count}"

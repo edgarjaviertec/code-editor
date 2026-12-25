@@ -260,50 +260,43 @@ private:
     ui::ScrollView &m_scroll;
 };
 
-class SearchArea::Clear final : public ui::View {
-public:
-    explicit Clear(std::function<void()> action)
-        : m_action(std::move(action))
-    {
-        m_icon = addChild<ui::Icon>("editor-close", 10);
-    }
-    bool acceptsPointer() const override { return true; }
-    ui::SizeF sizeHint() const override { return {20, 20}; }
+ClearButton::ClearButton(std::function<void()> action)
+    : m_action(std::move(action))
+{
+    registerEditorGlyphs();
+    m_icon = addChild<ui::Icon>("editor-close", 10);
+}
 
-protected:
-    void layout() override
-    {
-        m_icon->setColor(ui::Theme::current().disabledText);
-        m_icon->setGeometry({5, 5, 10, 10});
-    }
-    void paint(ui::Painter &painter) override
-    {
-        if (m_hovered)
-            painter.drawRoundedRect(localRect(), {localRect().height / 2, 0, ui::Corners::Circular},
-                                    ui::Theme::current().text.withAlpha(0.1));
-    }
-    void pointerEnter() override
-    {
-        m_hovered = true;
-        requestPaint();
-    }
-    void pointerLeave() override
-    {
-        m_hovered = false;
-        requestPaint();
-    }
-    void pointerPress(const ui::PointerEvent &) override {}
-    void pointerRelease(const ui::PointerEvent &event) override
-    {
-        if (clicked(*this, event))
-            m_action();
-    }
+void ClearButton::layout()
+{
+    m_icon->setColor(ui::Theme::current().disabledText);
+    m_icon->setGeometry({5, 5, 10, 10});
+}
 
-private:
-    ui::Icon *m_icon;
-    std::function<void()> m_action;
-    bool m_hovered = false;
-};
+void ClearButton::paint(ui::Painter &painter)
+{
+    if (m_hovered)
+        painter.drawRoundedRect(localRect(), {localRect().height / 2, 0, ui::Corners::Circular},
+                                ui::Theme::current().text.withAlpha(0.1));
+}
+
+void ClearButton::pointerEnter()
+{
+    m_hovered = true;
+    requestPaint();
+}
+
+void ClearButton::pointerLeave()
+{
+    m_hovered = false;
+    requestPaint();
+}
+
+void ClearButton::pointerRelease(const ui::PointerEvent &event)
+{
+    if (clicked(*this, event))
+        m_action();
+}
 
 SearchArea::SearchArea(const std::string &glyph, const std::string &placeholder)
 {
@@ -324,7 +317,7 @@ SearchArea::SearchArea(const std::string &glyph, const std::string &placeholder)
     m_count = addChild<ui::Label>("");
     m_count->setFontSize(12);
     m_count->setVisible(false);
-    m_clear = addChild<Clear>([this] {
+    m_clear = addChild<ClearButton>([this] {
         m_editor->setText("");
         m_editor->setFocus();
     });

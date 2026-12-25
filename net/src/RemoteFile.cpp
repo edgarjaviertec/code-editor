@@ -46,7 +46,8 @@ Status download(Session &session, const std::string &path, const std::string &lo
     Entry entry;
     if (Status status = session.stat(path, entry, cancel); !status)
         return status;
-    const fs::path part = fs::path(local).concat(".part");
+    // Nombre propio: junto al destino puede haber un «.part» de otro programa.
+    const fs::path part = fs::path(local).parent_path() / temporaryName();
     std::error_code ignored;
     Status status;
     {
@@ -61,6 +62,10 @@ Status download(Session &session, const std::string &path, const std::string &lo
             status = {Error::Failed, "local"};
     }
     if (status) {
+        // Reemplazar no cambia los permisos del archivo que ya había.
+        const fs::file_status previous = fs::status(local, ignored);
+        if (fs::is_regular_file(previous))
+            fs::permissions(part, previous.permissions(), ignored);
         std::error_code renamed;
         fs::rename(part, local, renamed);
         if (renamed)

@@ -107,6 +107,36 @@ int ce_remote_file_snapshot(CERemoteFile *file);
 int ce_remote_file_publish(CERemoteFile *file, int overwrite, int *state);
 const char *ce_remote_file_detail(const CERemoteFile *file);
 
+/* Un lote de archivos en una dirección, con su propia conexión. check y copy bloquean y no se solapan; cancel
+   y progress valen desde cualquier hilo. */
+typedef struct CERemoteTransfer CERemoteTransfer;
+typedef struct {
+    int exists;
+    int folder;
+    unsigned long long size;
+    int dated; /* 0: no hay fecha y modified no vale. */
+    long long modified;
+} CEFileInfo;
+CERemoteTransfer *ce_remote_transfer_new(CERemoteTree *tree, int upload);
+void ce_remote_transfer_free(CERemoteTransfer *transfer);
+/* Antes del primer check. */
+void ce_remote_transfer_add(CERemoteTransfer *transfer, const char *local, const char *remote);
+int ce_remote_transfer_count(const CERemoteTransfer *transfer);
+int ce_remote_transfer_index(const CERemoteTransfer *transfer);
+void ce_remote_transfer_next(CERemoteTransfer *transfer);
+/* Del elemento actual; NULL al terminar. */
+const char *ce_remote_transfer_local(const CERemoteTransfer *transfer);
+const char *ce_remote_transfer_remote(const CERemoteTransfer *transfer);
+/* Devuelven CE_REMOTE_OK o el fallo. */
+int ce_remote_transfer_check(CERemoteTransfer *transfer, CEFileInfo *source, CEFileInfo *destination);
+int ce_remote_transfer_copy(CERemoteTransfer *transfer);
+const char *ce_remote_transfer_detail(const CERemoteTransfer *transfer);
+void ce_remote_transfer_cancel(CERemoteTransfer *transfer);
+void ce_remote_transfer_progress(const CERemoteTransfer *transfer, unsigned long long *done,
+                                 unsigned long long *total);
+/* 1: es más nuevo el origen; -1: el destino; 0: no se puede saber. */
+int ce_file_newer_side(const CEFileInfo *source, const CEFileInfo *destination);
+
 #ifdef __cplusplus
 }
 #endif
