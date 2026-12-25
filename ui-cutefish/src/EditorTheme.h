@@ -18,6 +18,7 @@ struct EditorTheme {
     ui::Color background;
     ui::Color text;
     ui::Color gutterText;
+    ui::Color currentGutterText;
     ui::Color selection;
     /// La franja de la fila donde está el cursor principal.
     ui::Color currentLine;

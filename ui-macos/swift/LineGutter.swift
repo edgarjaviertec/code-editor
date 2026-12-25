@@ -22,7 +22,7 @@ enum LineGutter {
     private static func digits(_ lineCount: Int) -> Int { max(2, String(lineCount).count) }
 
     private static func attributes(_ font: NSFont, current: Bool, theme: EditorTheme) -> [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: current ? theme.text : theme.gutterText]
+        [.font: font, .foregroundColor: current ? theme.currentGutterText : theme.gutterText]
     }
 
     /// Dónde empieza el texto, contando el canal.

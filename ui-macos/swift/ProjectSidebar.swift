@@ -181,6 +181,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         outline.outlineTableColumn = column
         outline.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         outline.headerView = nil
+        // Por defecto AppKit deja el título de sección fijo arriba, encima de las filas.
+        outline.floatsGroupRows = false
         outline.style = .sourceList
         outline.indentationPerLevel = 12
         // El foco se queda en el texto al usar el árbol.
@@ -824,14 +826,14 @@ private final class WaitingCell: NSTableCellView {
         text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         text.textColor = .secondaryLabelColor
         let row = NSStackView(views: [spinner, text])
-        row.spacing = 6
+        row.spacing = centered ? 6 : 7
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
             spinner.widthAnchor.constraint(equalToConstant: 16),
             spinner.heightAnchor.constraint(equalToConstant: 16),
             centered ? row.centerXAnchor.constraint(equalTo: centerXAnchor)
-                     : row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+                     : row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             row.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
     }

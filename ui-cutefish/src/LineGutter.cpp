@@ -21,7 +21,7 @@ int digits(int lineCount)
 ui::Color numberColor(bool current)
 {
     const EditorTheme theme = EditorTheme::current();
-    return current ? theme.text : theme.gutterText;
+    return current ? theme.currentGutterText : theme.gutterText;
 }
 
 }
