@@ -709,3 +709,63 @@ msgstr "Reintentar"
 
 msgid "Empty"
 msgstr "Vacía"
+
+msgid "There are files that have not been uploaded"
+msgstr "Hay archivos sin subir"
+
+msgid "Save or close them before disconnecting."
+msgstr "Guárdalos o ciérralos antes de desconectar."
+
+msgid "It will be uploaded to {name}."
+msgstr "Se subirá a {name}."
+
+msgid "Not connected to {name}"
+msgstr "Sin conexión con {name}"
+
+msgid "Could not upload “{name}”"
+msgstr "No se pudo subir «{name}»"
+
+msgid "Save a Local Copy…"
+msgstr "Guardar copia local…"
+
+msgid "“{name}” is no longer on the server"
+msgstr "«{name}» ya no está en el servidor"
+
+msgid "It was deleted or moved after you opened it."
+msgstr "Se borró o se movió después de abrirlo."
+
+msgid "“{name}” is a symbolic link"
+msgstr "«{name}» es un enlace simbólico"
+
+msgid "Uploading would replace the link with a file."
+msgstr "Al subirlo, el enlace se sustituiría por un archivo."
+
+msgid "Cannot check “{name}”"
+msgstr "No se puede comprobar «{name}»"
+
+msgid "The server does not report dates, so a change made by someone else may go unnoticed."
+msgstr "El servidor no da fechas: un cambio hecho por otra persona puede pasar inadvertido."
+
+msgid "“{name}” changed on the server"
+msgstr "«{name}» cambió en el servidor"
+
+msgid "Someone else modified it after you opened it."
+msgstr "Alguien lo modificó después de que lo abrieras."
+
+msgid "The file does not exist"
+msgstr "El archivo no existe"
+
+msgid "No permission"
+msgstr "Sin permiso"
+
+msgid "“{name}” is being uploaded."
+msgstr "«{name}» se está subiendo."
+
+msgid "You can close it when it finishes."
+msgstr "Puedes cerrarlo cuando termine."
+
+msgid "Close When Done"
+msgstr "Cerrar al terminar"
+
+msgid "Don’t Close"
+msgstr "No cerrar"

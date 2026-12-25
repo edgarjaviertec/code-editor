@@ -12,7 +12,7 @@ add_library(editor_remote STATIC
     src/Ftp.cpp
     src/Profiles.cpp
     src/Remote.cpp
-    src/RemoteTree.cpp
+    src/RemoteTree.cpp src/RemoteFile.cpp
     src/Sftp.cpp
 )
 target_include_directories(editor_remote PUBLIC include PRIVATE "${LIBSSH2_INCLUDE_DIR}")

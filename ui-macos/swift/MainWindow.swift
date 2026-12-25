@@ -15,6 +15,12 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     private var syncedGroups: [[UInt64]] = []
     lazy var files = FileActions(engine: engine, window: self)
     lazy var remote = RemoteSessions(host: self)
+    lazy var edits = RemoteEdits(host: self)
+
+    /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
+    func isDirty(_ id: UInt64) -> Bool {
+        (try? engine.isModified(id)) == true || edits.isUnsent(id)
+    }
     /// Abre «Administrar servidores»; la ventana la lleva quien tiene el menú.
     var manageServers: () -> Void = {}
 
@@ -89,12 +95,12 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     }
 
     /// Muestra el documento: en su pestaña si ya la tiene; si no, en una nueva.
-    func show(_ id: UInt64, inNewWindow: Bool = false) {
+    func show(_ id: UInt64, inNewWindow: Bool = false, beside: UInt64? = nil) {
         if windows[id] != nil {
             selectDocument(id)
             return
         }
-        let host = inNewWindow ? nil : currentDocument.flatMap { windows[$0] } ?? windows.values.first
+        let host = inNewWindow ? nil : (beside ?? currentDocument).flatMap { windows[$0] } ?? windows.values.first
         let window = makeWindow(for: id)
         windows[id] = window
         refresh(id)
@@ -131,7 +137,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             self.newDocument(inNewWindow: false)
             self.discard(id)
         }
-        if (try? engine.isModified(id)) != true { return replace() }
+        if !isDirty(id) { return replace() }
         files.confirmClose(id) { proceed in
             if proceed { replace() }
         }
@@ -161,11 +167,20 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     }
 
     func disconnect() {
-        if let logical = currentLogicalWindow { remote.disconnect(logical) }
+        guard let logical = currentLogicalWindow else { return }
+        let open = remote.profile(of: logical).map { edits.documents(of: $0) } ?? []
+        if open.contains(where: isDirty) {
+            let alert = NSAlert()
+            alert.messageText = localized("There are files that have not been uploaded")
+            alert.informativeText = localized("Save or close them before disconnecting.")
+            alert.runModal()
+            return
+        }
+        remote.disconnect(logical)
     }
 
     /// La pestaña que se ve en esa ventana lógica.
-    private func visibleDocument(of logical: UInt64) -> UInt64? {
+    func visibleDocument(of logical: UInt64) -> UInt64? {
         let ids = windows.keys.sorted().filter { engine.tabOwner($0) == logical }
         return ids.first { id in
             windows[id].map { $0.tabGroup?.selectedWindow ?? $0 } === windows[id]
@@ -194,9 +209,11 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         guard let window = windows[id] else { return }
         let path = (try? engine.path(of: id)) ?? ""
         let url = path.isEmpty ? nil : URL(fileURLWithPath: path)
-        window.representedURL = url
+        // La copia de un archivo remoto es temporal: no se ofrece como el archivo de la ventana.
+        window.representedURL = edits.isRemote(id) ? nil : url
         window.title = url?.lastPathComponent ?? localized("Untitled")
-        window.isDocumentEdited = (try? engine.isModified(id)) ?? false
+        window.isDocumentEdited = isDirty(id)
+        showUploadState(of: window, id)
         (window.initialFirstResponder as? CodeCanvasView)?.needsDisplay = true
         // Guardar con otro nombre puede cambiar el lenguaje.
         (window.initialFirstResponder as? CodeCanvasView)?.onStateChanged()
@@ -243,9 +260,29 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             split(of: id)?.sidebar.documents = (window.tabbedWindows ?? [window]).compactMap { tab in
                 document(of: tab).map {
                     OpenDocument(id: $0, title: tab.title, modified: tab.isDocumentEdited, active: $0 == id,
-                                 path: tab.representedURL?.path)
+                                 path: tab.representedURL?.path,
+                                 upload: edits.state($0, modified: (try? engine.isModified($0)) == true))
                 }
             }
+        }
+    }
+
+    /// En la pestaña, la nube mientras falte subir y el indicador mientras sube.
+    private func showUploadState(of window: NSWindow, _ id: UInt64) {
+        switch edits.state(id, modified: (try? engine.isModified(id)) == true) {
+        case .pending:
+            if window.tab.accessoryView is NSImageView { return }
+            window.tab.accessoryView = NSImageView(image: textColored("icloud.and.arrow.up",
+                                                                      localized("Not uploaded")))
+        case .uploading:
+            if window.tab.accessoryView is NSProgressIndicator { return }
+            let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            window.tab.accessoryView = spinner
+        default:
+            window.tab.accessoryView = nil
         }
     }
 
@@ -435,7 +472,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
 
     /// Las pestañas con cambios sin guardar, en el orden en que se ven.
     var modifiedDocuments: [UInt64] {
-        windows.keys.sorted().filter { (try? engine.isModified($0)) == true }
+        windows.keys.sorted().filter { isDirty($0) }
     }
 
     /// Abre el archivo de la coincidencia y deja el cursor delante de ella.
@@ -531,6 +568,13 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
         split.sidebar.disconnect = { [weak self] in self?.disconnect() }
+        split.sidebar.openRemote = { [weak self, weak split] path in
+            guard let self = self, let split = split,
+                  let id = self.windows.keys.first(where: { self.split(of: $0) === split }),
+                  let logical = self.engine.tabOwner(id), let profile = self.remote.profile(of: logical),
+                  let tree = self.remote.tree(of: logical) else { return }
+            self.edits.open(path, profile: profile, tree: tree, from: logical)
+        }
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
@@ -666,7 +710,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let id = document(of: sender) else { return true }
-        if closing.contains(id) || (try? engine.isModified(id)) != true {
+        if closing.contains(id) || !isDirty(id) {
             return true
         }
         files.confirmClose(id) { [weak self] proceed in
@@ -682,6 +726,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         windows[id] = nil
         closing.remove(id)
         try? engine.close(id, discard: true)
+        edits.forget(id)
     }
 }
 

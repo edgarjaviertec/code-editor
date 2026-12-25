@@ -39,6 +39,11 @@ public:
     editor::WindowId id() const { return m_id; }
     /// Con conexión, cerrar la última pestaña no cierra la ventana.
     bool isConnected() const { return m_remote->connected(); }
+    std::shared_ptr<editor::remote::Tree> remoteTree() const { return m_remote->tree(); }
+    std::string remoteProfile() const { return m_remote->profile(); }
+    std::string remoteName() const { return m_remote->name(); }
+    /// Se niega mientras queden archivos suyos sin subir.
+    void disconnect();
     /// La trae al frente.
     void activate() { m_window.activate(); }
 
@@ -93,6 +98,9 @@ public:
              std::function<void(int)> answer);
     /// Cambia el texto del aviso abierto y permite o no confirmar.
     void updateDialog(const std::string &text, bool ready);
+    /// Para lo que no puede perderse: se ejecuta ya o al cerrarse el diálogo abierto.
+    void whenNoDialog(std::function<void()> task);
+    bool hasDialog() const { return m_dialog != nullptr; }
     void report(const std::string &title, const std::string &text);
     /// Vacío si se cancela.
     void chooseSavePath(const std::string &suggested, std::function<void(const std::string &)> answer);
@@ -159,6 +167,7 @@ private:
     std::unique_ptr<ui::AboutDialog> m_about;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
     std::function<void(int)> m_answer;
+    std::vector<std::function<void()>> m_waiting;
     ui::Label *m_dialogText = nullptr;
     ui::DialogButton *m_dialogAccept = nullptr;
 };

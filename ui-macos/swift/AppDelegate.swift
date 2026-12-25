@@ -62,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        mainWindow?.edits.removeCopies()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -70,9 +74,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let main = mainWindow else { return .terminateNow }
         let open = main.documents
         if main.files.isSaving {
-            main.files.whenIdle = { [weak main] in
+            main.files.whenIdle = { [weak self, weak main] in
                 main?.files.whenIdle = nil
-                NSApp.terminate(nil)
+                self?.terminateLater()
+            }
+            return .terminateCancel
+        }
+        if let uploading = main.edits.uploadingDocument {
+            main.selectDocument(uploading)
+            main.files.askWhileUploading(uploading) { [weak self, weak main] wait in
+                guard wait else { return }
+                main?.edits.whenUploaded(uploading) { published in
+                    if published { self?.terminateLater() }
+                }
             }
             return .terminateCancel
         }
@@ -80,6 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if dirty.isEmpty { return .terminateNow }
         confirm(dirty[...])
         return .terminateLater
+    }
+
+    /// Desde el bucle de eventos: salir dentro de un bloque de la cola principal la deja ocupada mientras se pregunta.
+    private func terminateLater() {
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
     /// Pregunta uno por uno; cancelar cualquiera cancela la salida.

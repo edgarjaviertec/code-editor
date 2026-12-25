@@ -37,6 +37,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/StatusBar.swift
     swift/MainWindow.swift
     swift/ProjectSidebar.swift
+    swift/RemoteEdits.swift
     swift/Workspace.swift
     swift/TextLayout.swift
     swift/CodeCanvasView.swift

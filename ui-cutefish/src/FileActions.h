@@ -2,6 +2,7 @@
 
 #include "CodeCanvas.h"
 #include "ContentSearch.h"
+#include "RemoteEdits.h"
 #include "base/thread_pool.h"
 #include "editor/EditorEngine.hpp"
 #include "editor/Searcher.hpp"
@@ -30,6 +31,9 @@ public:
     ~FileActions();
 
     editor::EditorEngine &engine() { return m_engine; }
+    RemoteEdits &edits() { return m_edits; }
+    /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
+    bool isDirty(editor::DocumentId id) const { return modified(id) || m_edits.isUnsent(id); }
     ScrollPositions &scrollPositions() { return m_scrollPositions; }
     WrapStates &wrapStates() { return m_wrapStates; }
 
@@ -88,6 +92,7 @@ private:
     bool modified(editor::DocumentId id) const;
     /// Pregunta por un documento con cambios; true si ya se puede cerrar.
     void confirm(editor::DocumentId id, Done done);
+    void askWhileUploading(editor::DocumentId id, Done done);
     void confirmAll(std::vector<editor::DocumentId> pending, Done done);
     void discard(editor::DocumentId id);
 
@@ -99,4 +104,5 @@ private:
     std::set<editor::DocumentId> m_saving;
     ScrollPositions m_scrollPositions;
     WrapStates m_wrapStates;
+    RemoteEdits m_edits{*this};
 };

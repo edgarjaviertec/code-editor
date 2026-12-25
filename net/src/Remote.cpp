@@ -129,7 +129,8 @@ std::optional<Entry> parseMlsd(std::string_view line)
         } else if (key == "modify") {
             entry.modified = timestamp(value);
         } else if (key == "unix.mode") {
-            if (const auto mode = number(value, 8))
+            // pyftpdlib los escribe como «0o600».
+            if (const auto mode = number(value.substr(0, 2) == "0o" ? value.substr(2) : value, 8))
                 entry.mode = static_cast<std::uint32_t>(*mode & 07777);
         }
     }

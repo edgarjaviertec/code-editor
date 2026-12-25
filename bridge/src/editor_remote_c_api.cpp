@@ -1,6 +1,7 @@
 #include "editor_remote_c_api.h"
 
 #include "editor/Profiles.hpp"
+#include "editor/RemoteFile.hpp"
 #include "editor/RemoteTree.hpp"
 
 #include <cstring>
@@ -74,6 +75,11 @@ struct CERemoteTree {
 
 struct CERemoteLoad {
     remote::TreeLoad load;
+};
+
+struct CERemoteFile {
+    remote::OpenFile file;
+    std::string detail;
 };
 
 CEServers *ce_servers_open(const char *profiles_file, const char *passwords_file)
@@ -288,4 +294,56 @@ const char *ce_remote_load_detail(const CERemoteLoad *load)
 void ce_remote_load_free(CERemoteLoad *load)
 {
     delete load;
+}
+
+CERemoteFile *ce_remote_file_new(CERemoteTree *tree, const char *path, const char *local)
+{
+    return guarded<CERemoteFile *>(nullptr, [&] {
+        return new CERemoteFile{remote::OpenFile(tree->tree.browser(), path, local), {}};
+    });
+}
+
+void ce_remote_file_free(CERemoteFile *file)
+{
+    delete file;
+}
+
+void ce_remote_file_attach(CERemoteFile *file, CERemoteTree *tree)
+{
+    file->file.attach(tree->tree.browser());
+}
+
+namespace {
+
+int fileResult(CERemoteFile *file, const remote::Status &status)
+{
+    file->detail = status.detail;
+    return static_cast<int>(status.error);
+}
+
+}
+
+int ce_remote_file_fetch(CERemoteFile *file)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] { return fileResult(file, file->file.fetch()); });
+}
+
+int ce_remote_file_snapshot(CERemoteFile *file)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] { return fileResult(file, file->file.snapshot()); });
+}
+
+int ce_remote_file_publish(CERemoteFile *file, int overwrite, int *state)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] {
+        remote::FileState found = remote::FileState::Unchanged;
+        const remote::Status status = file->file.publish(overwrite != 0, found);
+        *state = static_cast<int>(found);
+        return fileResult(file, status);
+    });
+}
+
+const char *ce_remote_file_detail(const CERemoteFile *file)
+{
+    return file->detail.c_str();
 }

@@ -1,3 +1,4 @@
+#include "SearchArea.h"
 #include "MainWindow.h"
 #include "RemoteStore.h"
 
@@ -16,6 +17,7 @@
 #include "editor/TextCodec.hpp"
 #include "editor/Unicode.hpp"
 #include "editor/Version.hpp"
+#include "ui/icon.h"
 #include "ui/path.h"
 #include "ui/button.h"
 #include "ui/color_provider.h"
@@ -137,6 +139,19 @@ public:
 
     ui::WindowTabBar *tabBar;
 
+    /// El estado de subida de cada pestaña. La barra del toolkit solo admite texto, así que la nube y el
+    /// indicador se ponen encima, en el borde derecho de la pestaña, como en Mac.
+    void setUploads(std::vector<UploadState> uploads)
+    {
+        m_uploads = std::move(uploads);
+        while (m_marks.size() < m_uploads.size()) {
+            auto *cloud = addChild<ui::Icon>("editor-cloud", 14);
+            cloud->setName("editor:tabCloud");
+            m_marks.push_back({cloud, addChild<Spinner>()});
+        }
+        placeMarks();
+    }
+
 protected:
     void layout() override
     {
@@ -250,8 +265,33 @@ private:
     };
 
     /// Con muchas pestañas la barra se desplaza por dentro y el «+» queda en su extremo.
+    void placeMarks()
+    {
+        const ui::RectF bar = tabBar->geometry();
+        for (std::size_t i = 0; i < m_marks.size(); ++i) {
+            const UploadState state = i < m_uploads.size() && static_cast<int>(i) < tabBar->count()
+                ? m_uploads[i] : UploadState::Local;
+            bool fits = false;
+            ui::RectF tab{};
+            if (state == UploadState::Pending || state == UploadState::Uploading) {
+                tab = tabBar->tabRect(static_cast<int>(i));
+                // Una barra con muchas pestañas se desplaza: fuera de ella no se pinta.
+                fits = tab.width > 0 && tab.x + tab.width - 24 >= 0 && tab.x + tab.width <= bar.width + 1;
+            }
+            const double x = std::round(bar.x + tab.x + tab.width - 24);
+            const double y = std::round(bar.y + tab.y + tab.height / 2);
+            m_marks[i].cloud->setVisible(fits && state == UploadState::Pending);
+            m_marks[i].cloud->setColor(ui::Theme::current().text);
+            m_marks[i].cloud->setGeometry({x + 1, y - 7, 14, 14});
+            m_marks[i].spinner->setVisible(fits && state == UploadState::Uploading);
+            m_marks[i].spinner->setActive(fits && state == UploadState::Uploading);
+            m_marks[i].spinner->setGeometry({x, y - 8, 16, 16});
+        }
+    }
+
     void placeNewTab()
     {
+        placeMarks();
         const double track = std::min(tabBar->trackWidth(), tabBar->geometry().width);
         const double height = geometry().height;
         m_newTab->setGeometry({tabBar->geometry().x + track + 4, (height - 32) / 2, 32, 32});
@@ -259,6 +299,12 @@ private:
 
     MainWindow &m_owner;
     ui::HeaderButton *m_newTab;
+    struct Mark {
+        ui::Icon *cloud;
+        Spinner *spinner;
+    };
+    std::vector<Mark> m_marks;
+    std::vector<UploadState> m_uploads;
     std::unique_ptr<TrackFollower> m_follower;
     bool m_incoming = false;
 };
@@ -387,7 +433,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
             m_chooser.open();
         });
     };
-    m_sidebar->onDisconnect = [this] { post([this] { m_remote->disconnect(); }); };
+    m_sidebar->onDisconnect = [this] { post([this] { disconnect(); }); };
+    m_sidebar->onOpenRemote = [this](const std::string &path) { m_files.edits().open(path, *this); };
     m_sidebar->onRemoteFailure = [this](const std::string &folder, const editor::remote::Status &status) {
         ask(tr("Could not open the folder"),
             folder + "\n\n" + remoteCause(status.error, status.detail, true), {tr("Cancel"), tr("Retry")},
@@ -732,7 +779,7 @@ void MainWindow::buildMenu()
         m_remote->browse();
     });
     m_remoteMenu->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
-    m_disconnectItem = m_remoteMenu->addItem(tr("Disconnect"), [this] { m_remote->disconnect(); });
+    m_disconnectItem = m_remoteMenu->addItem(tr("Disconnect"), [this] { disconnect(); });
     m_remoteMenu->setItemEnabled(m_disconnectItem, false);
     file->addSeparator();
     add(file, tr("Save"), [this] { saveFocused(false); }, "s", control);
@@ -946,6 +993,17 @@ void MainWindow::post(std::function<void()> task)
         });
 }
 
+void MainWindow::disconnect()
+{
+    for (const editor::DocumentId id : m_files.edits().documents(m_remote->profile())) {
+        if (m_files.isDirty(id)) {
+            report(tr("There are files that have not been uploaded"), tr("Save or close them before disconnecting."));
+            return;
+        }
+    }
+    m_remote->disconnect();
+}
+
 std::string MainWindow::title(editor::DocumentId id) const
 {
     const editor::Document *document = m_files.engine().document(id);
@@ -987,6 +1045,12 @@ void MainWindow::sync()
     else
         updateDocuments();
     updateStatus();
+    std::vector<UploadState> uploads;
+    for (const editor::DocumentId id : m_tabs) {
+        const editor::Document *document = m_files.engine().document(id);
+        uploads.push_back(m_files.edits().state(id, document && document->modified()));
+    }
+    m_header->setUploads(std::move(uploads));
     m_header->followTrack();
 }
 
@@ -1009,8 +1073,13 @@ void MainWindow::updateDocuments()
     std::vector<OpenDocument> documents;
     for (const editor::DocumentId id : m_tabs) {
         const editor::Document *document = m_files.engine().document(id);
-        documents.push_back({id, title(id), document && document->modified(), id == m_current,
-                             document ? document->file().path.string() : std::string()});
+        const bool modified = document && document->modified();
+        const UploadState upload = m_files.edits().state(id, modified);
+        // La copia de un archivo remoto no es una ruta que enseñar ni marcar en el árbol local.
+        documents.push_back({id, title(id), modified, id == m_current,
+                             document && upload == UploadState::Local ? document->file().path.string()
+                                                                      : std::string(),
+                             upload});
     }
     m_sidebar->setDocuments(std::move(documents));
 }
@@ -1414,8 +1483,22 @@ void MainWindow::answerDialog(int choice)
     // Sin destruir el diálogo desde su propio botón.
     post([this, choice, answer = std::exchange(m_answer, nullptr)] {
         m_dialog.reset();
+        // Antes que la respuesta: si esta quiere preguntar otra cosa, se cancela y el aviso se ve.
+        if (!m_waiting.empty()) {
+            auto next = std::move(m_waiting.front());
+            m_waiting.erase(m_waiting.begin());
+            next();
+        }
         answer(choice);
     });
+}
+
+void MainWindow::whenNoDialog(std::function<void()> task)
+{
+    if (m_dialog)
+        m_waiting.push_back(std::move(task));
+    else
+        task();
 }
 
 void MainWindow::report(const std::string &title, const std::string &text)

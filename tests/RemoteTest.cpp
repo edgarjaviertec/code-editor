@@ -1,8 +1,10 @@
 #include "Backends.hpp"
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
+#include "editor/RemoteFile.hpp"
 #include "editor/RemoteTree.hpp"
 
+#include <filesystem>
 #include <gtest/gtest.h>
 
 #include <netinet/in.h>
@@ -539,6 +541,105 @@ TEST(Connections, KeepsOneWindowPerProfile)
     EXPECT_FALSE(connections.profileOf(1).has_value());
     EXPECT_EQ(connections.windowOf("b"), 2u);
     EXPECT_TRUE(connections.reserve("a", 1));
+}
+
+TEST_P(RemoteServer, EditsWithoutRiskingTheOriginal)
+{
+    const std::string path = joinPath(folder, "precio.php");
+    const auto local = std::filesystem::temp_directory_path() / ("ce-editar-" + std::to_string(::getpid()));
+    const auto content = [&] {
+        std::ifstream input(local, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto put = [&](const std::string &text) { std::ofstream(local, std::ios::binary) << text; };
+    const auto files = [&] {
+        std::vector<Entry> entries;
+        EXPECT_TRUE(session->list(folder, entries, cancel));
+        return entries.size();
+    };
+
+    ASSERT_TRUE(upload(path, "10 €\r\n"));
+    ASSERT_TRUE(session->setMode(path, 0640, cancel));
+    FileStamp stamp;
+    ASSERT_TRUE(editor::remote::download(*session, path, local.string(), stamp, cancel));
+    EXPECT_EQ(content(), "10 €\r\n");
+    FileState state;
+    ASSERT_TRUE(inspect(*session, path, stamp, state, cancel));
+    EXPECT_EQ(state, stamp.modified ? FileState::Unchanged : FileState::Unverifiable);
+
+    put("12 € y más\r\n");
+    FileStamp after;
+    const Status saved = editor::remote::upload(*session, local.string(), path, after, cancel);
+    ASSERT_TRUE(saved) << saved.detail;
+    // Mismos permisos y ningún temporal.
+    EXPECT_EQ(after.mode, stamp.mode);
+    EXPECT_EQ(files(), 1u);
+    ASSERT_TRUE(editor::remote::download(*session, path, local.string(), stamp, cancel));
+    EXPECT_EQ(content(), "12 € y más\r\n");
+
+    ASSERT_TRUE(upload(path, "cambiado por fuera"));
+    ASSERT_TRUE(inspect(*session, path, stamp, state, cancel));
+    EXPECT_EQ(state, FileState::Changed);
+
+    // Si no se puede leer lo local, el original queda como estaba.
+    std::filesystem::remove(local);
+    EXPECT_FALSE(editor::remote::upload(*session, local.string(), path, after, cancel));
+    EXPECT_FALSE(editor::remote::download(*session, joinPath(folder, "no-esta"), local.string(), stamp, cancel));
+    EXPECT_FALSE(std::filesystem::exists(local));
+    EXPECT_EQ(files(), 1u);
+
+    ASSERT_TRUE(session->removeFile(path, cancel));
+    ASSERT_TRUE(inspect(*session, path, stamp, state, cancel));
+    EXPECT_EQ(state, FileState::Missing);
+    put("nuevo");
+    EXPECT_TRUE(editor::remote::upload(*session, local.string(), path, after, cancel));
+    std::filesystem::remove(local);
+}
+
+TEST_P(RemoteServer, KeepsPermissionsWhenRecreatingADeletedFile)
+{
+    const std::string path = at("secreto.env");
+    const auto local = std::filesystem::temp_directory_path() / ("ce-borrado-" + std::to_string(::getpid()));
+    ASSERT_TRUE(upload(path, "clave"));
+    ASSERT_TRUE(session->setMode(path, 0600, cancel));
+    std::shared_ptr<Session> other = makeSession(server);
+    ASSERT_TRUE(other->connect(cancel));
+    editor::remote::OpenFile file(std::make_shared<editor::remote::Browser>(other), path, local.string());
+    ASSERT_TRUE(file.fetch());
+    ASSERT_TRUE(file.snapshot());
+    ASSERT_TRUE(session->removeFile(path, cancel));
+
+    FileState state;
+    ASSERT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Missing);
+    const Status recreated = file.publish(true, state);
+    ASSERT_TRUE(recreated) << recreated.detail;
+    Entry entry;
+    ASSERT_TRUE(session->stat(path, entry, cancel));
+    ASSERT_TRUE(entry.mode.has_value());
+    EXPECT_EQ(*entry.mode & 0777, 0600u);
+    std::filesystem::remove(local);
+}
+
+TEST_P(RemoteServer, LeavesTheOriginalInAReadOnlyFolder)
+{
+    const std::string closed = at("cerrada");
+    const std::string path = joinPath(closed, "a.txt");
+    const auto local = std::filesystem::temp_directory_path() / ("ce-cerrada-" + std::to_string(::getpid()));
+    ASSERT_TRUE(session->makeDirectory(closed, cancel));
+    ASSERT_TRUE(upload(path, "original"));
+    ASSERT_TRUE(session->setMode(closed, 0500, cancel));
+    std::ofstream(local, std::ios::binary) << "nuevo";
+
+    FileStamp after;
+    const Status status = editor::remote::upload(*session, local.string(), path, after, cancel);
+    EXPECT_EQ(status.error, Error::Denied) << status.detail;
+    EXPECT_EQ(download(path), "original");
+
+    EXPECT_TRUE(session->setMode(closed, 0700, cancel));
+    EXPECT_TRUE(session->removeFile(path, cancel));
+    EXPECT_TRUE(session->removeDirectory(closed, cancel));
+    std::filesystem::remove(local);
 }
 
 TEST_P(RemoteServer, BrowsesAsATree)

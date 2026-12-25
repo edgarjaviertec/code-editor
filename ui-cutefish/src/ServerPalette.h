@@ -33,6 +33,8 @@ public:
     /// El árbol de la conexión y el nombre del perfil; sin conexión, nada.
     std::shared_ptr<editor::remote::Tree> tree() const { return m_tree; }
     const std::string &name() const { return m_name; }
+    /// El identificador del perfil conectado; vacío sin conexión.
+    std::string profile() const { return m_tree ? m_profile : std::string(); }
     /// Cierra la lista o el diálogo de la contraseña; la espera no se cierra.
     void dismiss();
     bool isOpen() const { return m_popup != nullptr; }
@@ -62,6 +64,7 @@ private:
     std::shared_ptr<cutefish::ui::Window> m_popup;
     std::shared_ptr<editor::remote::Tree> m_tree;
     std::string m_name;
+    std::string m_profile;
     std::shared_ptr<editor::remote::CancelFlag> m_stop;
     cutefish::base::Job m_job;
     std::unique_ptr<cutefish::ui::ConfirmDialog> m_question;

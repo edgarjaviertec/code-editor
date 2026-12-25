@@ -2,6 +2,7 @@
 
 #include "editor/Remote.hpp"
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -20,6 +21,8 @@ public:
     /// Bloquea. Un enlace a una carpeta se entrega como carpeta. Si el servidor cerró la conexión por
     /// inactividad, vuelve a conectar una vez.
     Status list(const std::string &directory, std::vector<Entry> &entries);
+    /// Bloquea hasta que la sesión quede libre y ejecuta «work» con ella.
+    Status run(const std::function<Status(Session &, const CancelFlag &)> &work);
     /// Desde cualquier hilo: lo pendiente termina como cancelado.
     void stop() { m_cancel = true; }
 
@@ -50,6 +53,7 @@ public:
     Tree(std::shared_ptr<Browser> browser, std::string root, std::vector<Entry> entries);
     ~Tree();
 
+    const std::shared_ptr<Browser> &browser() const { return m_browser; }
     const std::string &root() const { return m_root; }
     std::vector<TreeRow> rows() const;
     bool expanded(const std::string &path) const { return m_expanded.count(path) != 0; }

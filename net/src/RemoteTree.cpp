@@ -34,6 +34,12 @@ void sortEntries(std::vector<Entry> &entries)
     });
 }
 
+Status Browser::run(const std::function<Status(Session &, const CancelFlag &)> &work)
+{
+    const std::lock_guard lock(m_mutex);
+    return work(*m_session, m_cancel);
+}
+
 Status Browser::list(const std::string &directory, std::vector<Entry> &entries)
 {
     const std::lock_guard lock(m_mutex);

@@ -150,6 +150,14 @@ final class RemoteTree {
 
     deinit { ce_remote_tree_free(handle) }
 
+    /// La copia local de un archivo de esta conexión.
+    func file(_ path: String, local: String) -> RemoteFile? {
+        ce_remote_file_new(handle, path, local).map { RemoteFile($0, path: path, local: local) }
+    }
+
+    /// Antes de subir: puede que se haya vuelto a conectar.
+    func attach(_ file: RemoteFile) { ce_remote_file_attach(file.handle, handle) }
+
     var root: String { String(cString: ce_remote_tree_root(handle)) }
     var isRefreshing: Bool { ce_remote_tree_refreshing(handle) != 0 }
 
@@ -189,5 +197,31 @@ final class RemoteTree {
                 }
             }
         }
+    }
+}
+
+/// Un archivo remoto abierto. «fetch» y «publish» bloquean: van fuera del hilo principal y de uno en uno.
+final class RemoteFile {
+    fileprivate let handle: OpaquePointer
+    let path: String
+    let local: String
+
+    fileprivate init(_ handle: OpaquePointer, path: String, local: String) {
+        self.handle = handle
+        self.path = path
+        self.local = local
+    }
+
+    deinit { ce_remote_file_free(handle) }
+
+    var detail: String { String(cString: ce_remote_file_detail(handle)) }
+    func fetch() -> Int { Int(ce_remote_file_fetch(handle)) }
+    func snapshot() -> Int { Int(ce_remote_file_snapshot(handle)) }
+
+    /// «state» es distinto de CE_FILE_UNCHANGED cuando no se subió nada.
+    func publish(overwrite: Bool) -> (error: Int, state: Int) {
+        var state: Int32 = 0
+        let error = ce_remote_file_publish(handle, overwrite ? 1 : 0, &state)
+        return (Int(error), Int(state))
     }
 }

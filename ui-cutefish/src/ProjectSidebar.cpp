@@ -44,6 +44,8 @@ void registerGlyphs()
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5L12.5 5v8.5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 .5-1zM9 1.5V5h3.5" stroke="currentColor" stroke-linejoin="round"/></svg>)");
     ui::Icon::registerGlyph("editor-eject",
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 13.5 9h-11zM2.5 11h11v2.5h-11z"/></svg>)");
+    ui::Icon::registerGlyph("editor-cloud",
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M5 12.5H4.3a3.1 3.1 0 0 1-.4-6.2 4.3 4.3 0 0 1 8.4-.4 3.3 3.3 0 0 1-.4 6.6H11M8 14V8M5.7 10.2 8 7.9l2.3 2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
     registerServerGlyphs();
 }
 
@@ -215,7 +217,8 @@ protected:
                 m_sidebar.m_markedPath = row.path;
                 m_sidebar.m_markedNode = 0;
             }
-            // Abrir un archivo remoto llega con su edición.
+            if (!directory && m_clicks == 2 && m_sidebar.onOpenRemote)
+                m_sidebar.onOpenRemote(row.path);
             if (directory && (onChevron || m_clicks == 2))
                 m_sidebar.toggleRemote(row.path);
             else
@@ -271,6 +274,18 @@ private:
             m_lead->setColor(theme.disabledText);
             m_lead->setVisible(m_hovered || !document.modified);
             m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
+            // En un remoto, la nube ocupa ese sitio; al pasar el ratón vuelve la «×».
+            if (!m_hovered && document.upload == UploadState::Pending) {
+                m_lead->setIconName("editor-cloud");
+                m_lead->setVisible(true);
+                m_lead->setColor(theme.text);
+                m_lead->setGeometry({x - 1, (height - 14) / 2, 14, 14});
+            } else if (!m_hovered && document.upload == UploadState::Uploading) {
+                m_lead->setVisible(false);
+                m_spinner->setVisible(true);
+                m_spinner->setActive(true);
+                m_spinner->setGeometry({x - 2, (height - 16) / 2, 16, 16});
+            }
             x += 18;
             m_icon->setIconName(fileGlyph);
         } else if (m_entry.kind == Entry::Kind::Node) {

@@ -118,6 +118,8 @@ public:
     /// el protocolo no permite impedirlo de forma atómica.
     virtual Status rename(const std::string &from, const std::string &to, bool replace,
                           const CancelFlag &cancel) = 0;
+    /// Permisos POSIX. No todos los servidores FTP lo admiten.
+    virtual Status setMode(const std::string &path, std::uint32_t mode, const CancelFlag &cancel) = 0;
     virtual Status makeDirectory(const std::string &path, const CancelFlag &cancel) = 0;
     virtual Status removeFile(const std::string &path, const CancelFlag &cancel) = 0;
     virtual Status removeDirectory(const std::string &path, const CancelFlag &cancel) = 0;

@@ -524,6 +524,7 @@ void ServerPalette::finish(const remote::TestResult &result, remote::Profile pro
             store.passwords.set(profile, password);
         }
         m_name = profile.name;
+        m_profile = profile.id;
         m_tree = std::make_shared<remote::Tree>(std::make_shared<remote::Browser>(result.session), result.folder,
                                                 result.entries);
         if (onChanged)

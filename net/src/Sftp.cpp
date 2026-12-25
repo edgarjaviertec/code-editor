@@ -282,6 +282,19 @@ public:
         return result == 0 ? Status{} : failure(result);
     }
 
+    Status setMode(const std::string &path, std::uint32_t mode, const CancelFlag &cancel) override
+    {
+        if (!validPath(path))
+            return {Error::InvalidName};
+        LIBSSH2_SFTP_ATTRIBUTES attributes{};
+        attributes.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS;
+        attributes.permissions = mode & 07777;
+        return simple(cancel, [&] {
+            return libssh2_sftp_stat_ex(m_sftp, path.data(), static_cast<unsigned int>(path.size()),
+                                        LIBSSH2_SFTP_SETSTAT, &attributes);
+        });
+    }
+
     Status makeDirectory(const std::string &path, const CancelFlag &cancel) override
     {
         if (!validPath(path) || !validName(fileName(path)))

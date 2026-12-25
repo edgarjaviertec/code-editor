@@ -94,6 +94,19 @@ void ce_remote_load_apply(CERemoteLoad *load, CERemoteTree *tree);
 const char *ce_remote_load_detail(const CERemoteLoad *load);
 void ce_remote_load_free(CERemoteLoad *load);
 
+/* Un archivo remoto abierto. fetch y publish bloquean; lo demás, en el hilo de la interfaz. */
+typedef struct CERemoteFile CERemoteFile;
+enum { CE_FILE_UNCHANGED, CE_FILE_CHANGED, CE_FILE_UNVERIFIABLE, CE_FILE_MISSING, CE_FILE_LINK };
+CERemoteFile *ce_remote_file_new(CERemoteTree *tree, const char *path, const char *local);
+void ce_remote_file_free(CERemoteFile *file);
+void ce_remote_file_attach(CERemoteFile *file, CERemoteTree *tree);
+/* Devuelven CE_REMOTE_OK o el fallo. */
+int ce_remote_file_fetch(CERemoteFile *file);
+int ce_remote_file_snapshot(CERemoteFile *file);
+/* Con CE_REMOTE_OK y state distinto de CE_FILE_UNCHANGED no se subió nada. */
+int ce_remote_file_publish(CERemoteFile *file, int overwrite, int *state);
+const char *ce_remote_file_detail(const CERemoteFile *file);
+
 #ifdef __cplusplus
 }
 #endif

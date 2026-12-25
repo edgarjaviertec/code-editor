@@ -1,5 +1,6 @@
 #include "Backends.hpp"
 
+#include <cstdio>
 #include <curl/curl.h>
 
 #include <algorithm>
@@ -161,6 +162,15 @@ public:
                 return status;
         }
         return command({"RNFR " + from, "RNTO " + to}, from, cancel);
+    }
+
+    Status setMode(const std::string &path, std::uint32_t mode, const CancelFlag &cancel) override
+    {
+        if (!validPath(path))
+            return {Error::InvalidName};
+        char octal[8];
+        std::snprintf(octal, sizeof octal, "%o", mode & 07777);
+        return command({std::string("SITE CHMOD ") + octal + " " + path}, path, cancel);
     }
 
     Status makeDirectory(const std::string &path, const CancelFlag &cancel) override
@@ -338,9 +348,16 @@ private:
             Transfer transfer{&cancel, nullptr, &collect};
             if (Status status = prepare(directory, true, transfer); !status)
                 return status;
-            if (m_mlsd)
+            // Sin pedirlos, hay servidores que no mandan los permisos y al guardar se perderían. El «*»
+            // deja seguir si el servidor no admite la orden.
+            curl_slist *facts = nullptr;
+            if (m_mlsd) {
+                facts = curl_slist_append(nullptr, "*OPTS MLST type;size;modify;UNIX.mode;");
+                curl_easy_setopt(m_curl, CURLOPT_QUOTE, facts);
                 curl_easy_setopt(m_curl, CURLOPT_CUSTOMREQUEST, "MLSD");
+            }
             const Status status = perform(transfer);
+            curl_slist_free_all(facts);
             if (!status) {
                 long reply = 0;
                 if (m_curl)

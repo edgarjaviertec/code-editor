@@ -1,6 +1,9 @@
 import AppKit
 
 /// Una pestaña de la ventana, tal como la lista la barra.
+/// De un archivo remoto: publicado, con algo por subir o subiendo.
+enum UploadState { case clean, pending, uploading }
+
 struct OpenDocument: Equatable {
     let id: UInt64
     let title: String
@@ -9,10 +12,12 @@ struct OpenDocument: Equatable {
     let active: Bool
     /// Vacío si aún no se ha guardado.
     var path: String? = nil
+    /// Solo en los remotos.
+    var upload: UploadState? = nil
 }
 
 /// Un símbolo del color del texto. Como plantilla, la barra lateral le pondría el de acento o lo atenuaría.
-private func textColored(_ name: String, _ description: String) -> NSImage {
+func textColored(_ name: String, _ description: String) -> NSImage {
     let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description)!
     let image = NSImage(size: symbol.size, flipped: false) { area in
         symbol.draw(in: area)
@@ -85,8 +90,10 @@ private final class SidebarOutline: NSOutlineView {
     override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
         var frame = super.frameOfCell(atColumn: column, row: row)
         if (item(atRow: row) as? Item)?.isFlush == true {
-            frame.origin.x -= 14
-            frame.size.width += 14
+            // Sin nada desplegable, AppKit ya trae las filas más a la izquierda: el tope es donde caen con carpetas.
+            let x = max(frame.origin.x - 14, 13)
+            frame.size.width += frame.origin.x - x
+            frame.origin.x = x
         }
         return frame
     }
@@ -114,6 +121,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     private var markedNode: UInt64?
     private var markedPath: String?
     var disconnect: (() -> Void)?
+    var openRemote: ((String) -> Void)?
     var remote: RemoteTree? {
         didSet {
             if remote !== oldValue {
@@ -403,8 +411,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     @objc private func doubleClickAction() {
         switch clickedItem?.kind {
         case .node(let row): activate(row.id)
-        // Abrir un archivo remoto llega con su edición.
         case .remote(let row) where row.kind == Int(CE_ROW_DIRECTORY): remote?.toggle(row.path)
+        case .remote(let row) where row.kind == Int(CE_ROW_FILE): openRemote?(row.path)
         default: break
         }
     }
@@ -626,6 +634,8 @@ private final class DocumentCell: NSTableCellView {
     var onClose: (() -> Void)?
     private let close = NSButton()
     private var modified = false
+    private var upload: UploadState?
+    private var spinner: NSProgressIndicator?
     private var hovered = false
 
     init(_ identifier: NSUserInterfaceItemIdentifier) {
@@ -665,11 +675,40 @@ private final class DocumentCell: NSTableCellView {
     func show(_ document: OpenDocument) {
         textField?.stringValue = document.title
         modified = document.modified
+        upload = document.upload
         hovered = false
         update()
     }
 
     private func update() {
+        // En un remoto, la nube ocupa el sitio del punto; al pasar el ratón vuelve la «×».
+        let uploading = upload == .uploading && !hovered
+        if uploading, spinner == nil {
+            let view = NSProgressIndicator()
+            view.style = .spinning
+            view.controlSize = .small
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+            NSLayoutConstraint.activate([
+                view.centerXAnchor.constraint(equalTo: close.centerXAnchor),
+                view.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+                view.widthAnchor.constraint(equalToConstant: 14),
+                view.heightAnchor.constraint(equalToConstant: 14)
+            ])
+            view.startAnimation(nil)
+            spinner = view
+        } else if !uploading {
+            spinner?.removeFromSuperview()
+            spinner = nil
+        }
+        close.isHidden = uploading
+        if upload == .pending && !hovered {
+            close.image = NSImage(systemSymbolName: "icloud.and.arrow.up",
+                                  accessibilityDescription: localized("Not uploaded"))?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+            close.isEnabled = false
+            return
+        }
         let dot = modified && !hovered
         let size = NSImage.SymbolConfiguration(pointSize: dot ? 6 : 9, weight: .semibold)
         close.image = NSImage(systemSymbolName: dot ? "circle.fill" : "xmark",

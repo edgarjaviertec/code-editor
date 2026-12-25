@@ -48,6 +48,8 @@ final class RemoteSessions {
     }
 
     func tree(of window: UInt64) -> RemoteTree? { connections[window]?.tree }
+    func tree(of profile: String) -> RemoteTree? { connections.values.first { $0.profile == profile }?.tree }
+    func profile(of window: UInt64) -> String? { connections[window]?.profile }
 
     /// Las ventanas lógicas que desaparecen pierden su conexión.
     func keep(_ windows: Set<UInt64>) {
@@ -161,7 +163,7 @@ final class RemoteSessions {
         alert.runModal()
     }
 
-    private func cause(_ error: Int, detail: String, connected: Bool) -> String {
+    func cause(_ error: Int, detail: String, connected: Bool) -> String {
         switch error {
         case Int(CE_REMOTE_CHANGED_HOST): return localized("The server key is not the accepted one")
         case Int(CE_REMOTE_CERTIFICATE): return localized("The server certificate is not valid")

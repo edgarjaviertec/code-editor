@@ -32,7 +32,8 @@ final class FileActions {
     }
 
     /// Los archivos se abren en pestañas; las carpetas pasan a la barra lateral.
-    func open(_ urls: [URL], then: ((UInt64) -> Void)? = nil) {
+    /// Con «beside», en la ventana de esa pestaña y no en la que esté delante.
+    func open(_ urls: [URL], beside: UInt64? = nil, then: ((UInt64) -> Void)? = nil) {
         var folders: [URL] = []
         var documents: [URL] = []
         for url in urls {
@@ -45,14 +46,14 @@ final class FileActions {
         }
         window.addFolders(folders)
         for url in documents {
-            let blank = window.blankDocument()
+            let blank = beside.map { window.isBlank($0) ? $0 : nil } ?? window.blankDocument()
             do {
                 let job = try engine.prepareOpen(url)
                 run(job) { [weak self] in
                     guard let self = self else { return }
                     do {
                         let id = try self.engine.finish(job)
-                        self.window.show(id)
+                        self.window.show(id, beside: beside)
                         defer { then?(id) }
                         // Pudo dejar de estar vacía mientras se leía.
                         if let blank = blank, blank != id, self.window.isBlank(blank) {
@@ -70,6 +71,12 @@ final class FileActions {
 
     /// «done» recibe true solo si el texto quedó en disco.
     func save(_ id: UInt64, done: @escaping (Bool) -> Void = { _ in }) {
+        // Sin cambios pero sin publicar: la copia ya está al día.
+        if window.edits.isRemote(id), (try? engine.isModified(id)) != true {
+            // Sin nada pendiente no se sube: cambiaría la fecha y el dueño del archivo del servidor.
+            guard window.edits.isUnsent(id) else { return done(true) }
+            return window.edits.upload(id, done: done)
+        }
         let path = (try? engine.path(of: id)) ?? ""
         if path.isEmpty {
             saveAs(id, done: done)
@@ -102,8 +109,14 @@ final class FileActions {
                 self.saving.remove(id)
                 do {
                     _ = try self.engine.finish(job)
+                    // Guardado con otro nombre: ya es un archivo local.
+                    if url.path != self.window.edits.local(id) { self.window.edits.forget(id) }
                     self.window.refresh(id)
-                    done(true)
+                    if self.window.edits.isRemote(id) {
+                        self.window.edits.upload(id, done: done)
+                    } else {
+                        done(true)
+                    }
                 } catch let error as EngineError where error.code == Int32(CE_CONFLICT) {
                     // Lo que no se guardó cancela la salida pendiente.
                     self.whenIdle = nil
@@ -144,10 +157,24 @@ final class FileActions {
     /// Pregunta por un documento con cambios; «done» recibe true si ya se puede cerrar.
     func confirmClose(_ id: UInt64, done: @escaping (Bool) -> Void) {
         window.selectDocument(id)
+        // Lo que ya va en camino no se puede descartar: se espera y luego se pregunta por el resto.
+        if window.edits.isUploading(id) {
+            return askWhileUploading(id) { [weak self] wait in
+                guard let self = self, wait else { return done(false) }
+                self.window.edits.whenUploaded(id) { published in
+                    guard published else { return done(false) }
+                    // La hoja anterior debe cerrarse antes de preguntar otra vez.
+                    DispatchQueue.main.async {
+                        if self.window.isDirty(id) { self.confirmClose(id, done: done) } else { done(true) }
+                    }
+                }
+            }
+        }
         let alert = NSAlert()
         let name = window.window(of: id)?.title ?? localized("Untitled")
         alert.messageText = localized("Save changes to “%@”?", name)
-        alert.informativeText = localized("If you discard them, they cannot be recovered.")
+        alert.informativeText = window.edits.server(id).map { localized("It will be uploaded to %@.", $0) }
+            ?? localized("If you discard them, they cannot be recovered.")
         alert.addButton(withTitle: localized("Save"))
         alert.addButton(withTitle: localized("Cancel"))
         alert.addButton(withTitle: localized("Discard"))
@@ -162,6 +189,21 @@ final class FileActions {
                 done(false)
             }
         }
+    }
+
+    /// Como hoja: un diálogo bloqueante podría impedir que la subida entregue su resultado.
+    func askWhileUploading(_ id: UInt64, done: @escaping (Bool) -> Void) {
+        present(uploadingAlert(id), over: id) { done($0 == .alertFirstButtonReturn) }
+    }
+
+    private func uploadingAlert(_ id: UInt64) -> NSAlert {
+        let alert = NSAlert()
+        let name = window.window(of: id)?.title ?? localized("Untitled")
+        alert.messageText = localized("“%@” is being uploaded.", name)
+        alert.informativeText = localized("You can close it when it finishes.")
+        alert.addButton(withTitle: localized("Close When Done"))
+        alert.addButton(withTitle: localized("Don’t Close"))
+        return alert
     }
 
     private func present(_ alert: NSAlert, over id: UInt64,

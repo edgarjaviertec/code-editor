@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/thread_pool.h"
+#include "RemoteEdits.h"
 #include "editor/RemoteTree.hpp"
 #include "editor/TabModel.hpp"
 #include "editor/Workspace.hpp"
@@ -27,6 +28,7 @@ struct OpenDocument {
     bool active = false;
     /// Vacío si aún no se ha guardado.
     std::string path;
+    UploadState upload = UploadState::Local;
     bool operator==(const OpenDocument &) const = default;
 };
 
@@ -58,6 +60,7 @@ public:
     std::function<void(const std::string &path)> onPointFolder;
     std::function<void(const std::string &message)> onError;
     std::function<void()> onDisconnect;
+    std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;
 
 protected:

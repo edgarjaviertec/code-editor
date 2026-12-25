@@ -218,7 +218,14 @@ void FileActions::save(editor::DocumentId id, Done done)
             done(false);
         return;
     }
-    if (document->file().path.empty())
+    // Sin cambios pero sin publicar: la copia ya está al día.
+    if (m_edits.isRemote(id) && !document->modified()) {
+        // Sin nada pendiente no se sube: cambiaría la fecha y el dueño del archivo del servidor.
+        if (m_edits.isUnsent(id))
+            m_edits.upload(id, std::move(done));
+        else if (done)
+            done(true);
+    } else if (document->file().path.empty())
         saveAs(id, std::move(done));
     else
         write(id, document->file().path.string(), false, std::move(done));
@@ -228,7 +235,7 @@ void FileActions::saveAll(const MainWindow &window)
 {
     std::vector<editor::DocumentId> pending;
     for (editor::DocumentId id : m_engine.tabs().tabs(window.id()))
-        if (modified(id))
+        if (isDirty(id))
             pending.push_back(id);
     savePending(std::move(pending));
 }
@@ -359,6 +366,16 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
         }
         if (ec && host)
             host->report(i18n::format(tr("Could not save “{name}”"), {{"name", name(path)}}), errorText(ec));
+        if (!ec) {
+            // Guardado con otro nombre: ya es un archivo local.
+            if (path != m_edits.local(id)) {
+                m_edits.forget(id);
+                if (MainWindow *current = windowOf(id))
+                    current->sync();
+            }
+            if (m_edits.isRemote(id))
+                return m_edits.upload(id, done);
+        }
         if (done)
             done(!ec);
     });
@@ -367,23 +384,51 @@ void FileActions::write(editor::DocumentId id, const std::string &path, bool ove
 void FileActions::confirm(editor::DocumentId id, Done done)
 {
     MainWindow *host = windowOf(id);
-    if (!host || !modified(id)) {
+    if (!host || !isDirty(id)) {
         done(true);
         return;
     }
     host->selectDocument(id);
     host->window().activate();
+    // Lo que ya va en camino no se puede descartar: se espera y luego se pregunta por el resto.
+    if (m_edits.isUploading(id)) {
+        askWhileUploading(id, [this, id, done](bool wait) {
+            if (!wait)
+                return done(false);
+            m_edits.whenUploaded(id, [this, id, done](bool published) {
+                if (published)
+                    confirm(id, done);
+                else
+                    done(false);
+            });
+        });
+        return;
+    }
     host->ask(i18n::format(tr("Save changes to “{name}”?"), {{"name", host->title(id)}}),
-              tr("If you discard them, they cannot be recovered."),
+              m_edits.isRemote(id)
+                  ? i18n::format(tr("It will be uploaded to {name}."), {{"name", m_edits.server(id)}})
+                  : std::string(tr("If you discard them, they cannot be recovered.")),
               {tr("Discard"), tr("Cancel"), tr("Save")}, [this, id, done](int choice) {
         if (choice == 0)
             done(true);
         else if (choice == 2)
             // Lo tecleado mientras se guardaba impide cerrar.
-            save(id, [this, id, done](bool saved) { done(saved && !modified(id)); });
+            save(id, [this, id, done](bool saved) { done(saved && !isDirty(id)); });
         else
             done(false);
     });
+}
+
+void FileActions::askWhileUploading(editor::DocumentId id, Done done)
+{
+    MainWindow *host = windowOf(id);
+    if (!host)
+        return done(false);
+    host->selectDocument(id);
+    host->window().activate();
+    host->ask(i18n::format(tr("“{name}” is being uploaded."), {{"name", host->title(id)}}),
+              tr("You can close it when it finishes."), {tr("Don’t Close"), tr("Close When Done")},
+              [done](int choice) { done(choice == 1); });
 }
 
 void FileActions::confirmAll(std::vector<editor::DocumentId> pending, Done done)
@@ -408,6 +453,7 @@ void FileActions::discard(editor::DocumentId id)
     m_wrapStates.erase(id);
     if (!m_engine.close(id, true) || !host)
         return;
+    m_edits.forget(id);
     host->sync();
     if (m_engine.tabs().tabs(host->id()).empty())
         removeWindow(host->id());
@@ -439,6 +485,7 @@ void FileActions::closeWindow(editor::WindowId id)
         for (const editor::DocumentId document : m_engine.tabs().tabs(id)) {
             m_wrapStates.erase(document);
             m_engine.close(document, true);
+            m_edits.forget(document);
         }
         removeWindow(id);
     });
@@ -446,6 +493,18 @@ void FileActions::closeWindow(editor::WindowId id)
 
 void FileActions::quit()
 {
+    // Primero terminan las subidas; después se pregunta por lo que quede.
+    if (const auto uploading = m_edits.uploadingDocument()) {
+        askWhileUploading(*uploading, [this](bool wait) {
+            if (!wait)
+                return;
+            if (m_edits.isUploading())
+                m_edits.whenIdle = [this] { quit(); };
+            else
+                quit();
+        });
+        return;
+    }
     std::vector<editor::DocumentId> all;
     for (const auto &[id, window] : m_windows) {
         const auto tabs = m_engine.tabs().tabs(id);
@@ -453,7 +512,7 @@ void FileActions::quit()
     }
     confirmAll(std::move(all), [this](bool proceed) {
         // Con un guardado en marcha no se sale: se perdería.
-        if (proceed && m_saving.empty())
+        if (proceed && m_saving.empty() && !m_edits.isUploading())
             ui::Application::instance()->quit();
     });
 }
