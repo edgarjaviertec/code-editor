@@ -182,7 +182,8 @@ void Workspace::rebuildRows()
 void Workspace::appendRows(NodeId id)
 {
     const Node &node = m_nodes.at(id);
-    m_rows.push_back({id, node.root, node.path, node.depth, node.expanded, node.directory, node.error});
+    m_rows.push_back({id, node.root, node.path, node.depth, node.expanded, node.directory, node.error,
+                      node.expanded && node.state == State::Ready && node.children.empty()});
     if (!node.expanded)
         return;
     for (const NodeId child : node.children)

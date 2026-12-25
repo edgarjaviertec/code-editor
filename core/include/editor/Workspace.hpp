@@ -33,6 +33,8 @@ struct TreeRow {
     bool directory;
     /// Fallo de la última lectura de la carpeta.
     std::error_code error;
+    /// Desplegada, ya leída y sin nada dentro.
+    bool empty;
 };
 
 /// Carpetas raíz de una ventana. No lee el disco al expandir: quien llama ejecuta

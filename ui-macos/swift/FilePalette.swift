@@ -457,15 +457,18 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         if isContentMode { return contentHeight }
         if isLineMode { return FilePalette.lineDialogHeight }
         let fixed = FilePalette.marginY + FilePalette.fieldHeight + FilePalette.listGap
-            + FilePalette.listTopPadding + FilePalette.listBottomPadding + FilePalette.statusHeight
+            + FilePalette.listTopPadding + FilePalette.listBottomPadding + footStrip
         let fitting = Int(max(0, available - fixed) / FilePalette.rowHeight)
         let limit = min(max(fitting, FilePalette.minimumRows), FilePalette.visibleRows)
         let rows = min(rowCount, limit)
         let list = rows == 0 ? FilePalette.emptyGap
             : FilePalette.listGap + FilePalette.listTopPadding + FilePalette.listBottomPadding
                 + CGFloat(rows) * FilePalette.rowHeight
-        return FilePalette.marginY + FilePalette.fieldHeight + list + FilePalette.statusHeight
+        return FilePalette.marginY + FilePalette.fieldHeight + list + footStrip
     }
+
+    /// Bajo la lista va el recuento; sin carpetas no hay nada que contar y queda solo el margen.
+    private var footStrip: CGFloat { offersFolder ? FilePalette.marginY : FilePalette.statusHeight }
 
     /// El alto con que se centra el panel. Es el mismo para archivos y para su contenido, el de este con la lista
     /// llena: así el campo sale siempre a la misma altura.
@@ -488,10 +491,9 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         status.frame = NSRect(x: PaletteCellView.inset, y: ((FilePalette.statusHeight - height) / 2).rounded(),
                               width: max(0, bounds.width - 2 * PaletteCellView.inset), height: height)
         scroll.isHidden = rowCount == 0
-        status.isHidden = false
+        status.isHidden = offersFolder
         let top = field.frame.minY - FilePalette.listGap
-        scroll.frame = NSRect(x: 0, y: FilePalette.statusHeight, width: bounds.width,
-                              height: max(0, top - FilePalette.statusHeight))
+        scroll.frame = NSRect(x: 0, y: footStrip, width: bounds.width, height: max(0, top - footStrip))
         table.tableColumns[0].width = scroll.contentSize.width
     }
 
@@ -709,7 +711,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     private func reloadList() {
         table.reloadData()
         if rowCount > 0 { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-        if offersFolder { status.stringValue = localized("No folders open") }
+        if offersFolder { status.stringValue = "" }
         relayoutWindow()
         needsLayout = true
     }

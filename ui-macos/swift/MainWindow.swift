@@ -272,6 +272,21 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             projects[logical] = project
         }
         split.sidebar.project = project
+        split.sidebar.remote = remote.tree(of: logical)
+    }
+
+    /// El árbol remoto de una ventana cambió: se repintan las barras de sus pestañas.
+    func remoteChanged(_ logical: UInt64) {
+        for id in windows.keys where engine.tabOwner(id) == logical {
+            bindSidebar(id)
+            split(of: id)?.sidebar.refreshRows()
+        }
+    }
+
+    /// Al conectar, la barra lateral se abre.
+    func showRemote(_ logical: UInt64) {
+        projects[logical]?.isSidebarVisible = true
+        remoteChanged(logical)
     }
 
     /// Las carpetas abiertas o soltadas van al proyecto de la ventana actual.
@@ -515,6 +530,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.sidebar.searchFolder = { [weak self] path in self?.openContentSearch(directory: path) }
         split.sidebar.selectDocument = { [weak self] id in self?.selectDocument(id) }
         split.sidebar.closeDocument = { [weak self] id in self?.requestClose(id) }
+        split.sidebar.disconnect = { [weak self] in self?.disconnect() }
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))

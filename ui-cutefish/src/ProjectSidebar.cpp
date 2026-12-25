@@ -1,4 +1,6 @@
 #include "ProjectSidebar.h"
+#include "SearchArea.h"
+#include "ServersDialog.h"
 
 #include "base/i18n.h"
 #include "ui/color_provider.h"
@@ -30,6 +32,8 @@ constexpr double kTop = 40;
 constexpr double kCloseWidth = 24;
 
 const char *fileGlyph = "editor-file";
+// Ancho pulsable del botón de expulsar.
+constexpr double kEjectWidth = 24;
 
 void registerGlyphs()
 {
@@ -38,11 +42,25 @@ void registerGlyphs()
         return;
     ui::Icon::registerGlyph(fileGlyph,
         R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5L12.5 5v8.5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 .5-1zM9 1.5V5h3.5" stroke="currentColor" stroke-linejoin="round"/></svg>)");
+    ui::Icon::registerGlyph("editor-eject",
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 13.5 9h-11zM2.5 11h11v2.5h-11z"/></svg>)");
+    registerServerGlyphs();
 }
 
 }
 
 /// Una fila reciclable: título de sección, archivo abierto o nodo del árbol.
+namespace {
+
+/// Las filas de espera y de carpeta vacía son avisos: ni se pulsan ni se marcan.
+bool isItem(const editor::remote::TreeRow &row)
+{
+    using Kind = editor::remote::TreeRow::Kind;
+    return row.kind == Kind::File || row.kind == Kind::Directory;
+}
+
+}
+
 class ProjectSidebar::Row : public ui::View {
 public:
     explicit Row(ProjectSidebar &sidebar)
@@ -53,6 +71,8 @@ public:
         m_icon = addChild<ui::Icon>("", 16);
         m_label = addChild<ui::Label>();
         m_label->setElide(ui::Label::Elide::Middle);
+        m_eject = addChild<ui::Icon>("editor-eject", 12);
+        m_spinner = addChild<Spinner>();
     }
 
     void bind(const Entry &entry)
@@ -65,6 +85,22 @@ public:
         } else if (entry.kind == Entry::Kind::Document) {
             const OpenDocument &document = m_sidebar.m_documents[entry.index];
             text = tip = document.title;
+        } else if (stale()) {
+            return;
+        } else if (entry.kind == Entry::Kind::Empty) {
+            text = tr("Empty");
+        } else if (entry.kind == Entry::Kind::Server) {
+            text = m_sidebar.m_remoteName;
+        } else if (entry.kind == Entry::Kind::Path) {
+            text = tip = m_sidebar.m_remote->root();
+        } else if (entry.kind == Entry::Kind::Connecting) {
+            text = tr("Connecting…");
+        } else if (entry.kind == Entry::Kind::Remote) {
+            const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[entry.index];
+            const bool waiting = row.kind == editor::remote::TreeRow::Kind::Loading;
+            const bool nothing = row.kind == editor::remote::TreeRow::Kind::Empty;
+            text = waiting ? std::string(tr("Loading…")) : nothing ? std::string(tr("Empty")) : row.name;
+            tip = waiting || nothing ? std::string() : row.path;
         } else {
             const editor::TreeRow &row = m_sidebar.m_workspace.rows()[entry.index];
             text = row.path.filename().string() + (row.error ? "  ⚠" : "");
@@ -76,7 +112,13 @@ public:
         requestPaint();
     }
 
-    bool acceptsPointer() const override { return m_entry.kind != Entry::Kind::Section; }
+    bool acceptsPointer() const override
+    {
+        if (m_entry.kind == Entry::Kind::Remote && !stale())
+            return isItem(m_sidebar.m_remoteRows[m_entry.index]);
+        return m_entry.kind != Entry::Kind::Section && m_entry.kind != Entry::Kind::Connecting
+            && m_entry.kind != Entry::Kind::Empty;
+    }
 
     /// Una fila reciclable puede sobrevivir un instante a la lista que enlazó: al mover la última pestaña de la
     /// ventana a otra, la lista se vacía antes de volver a enlazar las filas, y el diseño de la ventana pasa entre
@@ -85,8 +127,15 @@ public:
     {
         if (m_entry.kind == Entry::Kind::Document)
             return m_entry.index >= m_sidebar.m_documents.size();
-        if (m_entry.kind == Entry::Kind::Node)
+        if (m_entry.kind == Entry::Kind::Node || (m_entry.kind == Entry::Kind::Empty && m_entry.local))
             return m_entry.index >= m_sidebar.m_workspace.rows().size();
+        if (m_entry.kind == Entry::Kind::Empty)
+            return !m_sidebar.m_remote;
+        if (m_entry.kind == Entry::Kind::Remote)
+            return !m_sidebar.m_remote || m_entry.index >= m_sidebar.m_remoteRows.size();
+        if (m_entry.kind == Entry::Kind::Server || m_entry.kind == Entry::Kind::Path
+            || m_entry.kind == Entry::Kind::Connecting)
+            return !m_sidebar.m_remote;
         return false;
     }
 
@@ -98,8 +147,13 @@ protected:
         if (stale())
             return;
         const ui::Theme &theme = ui::Theme::current();
-        if (m_entry.kind == Entry::Kind::Node
-            && m_sidebar.isMarked(m_sidebar.m_workspace.rows()[m_entry.index].id))
+        const bool marked = m_entry.kind == Entry::Kind::Node
+            ? m_sidebar.isMarked(m_sidebar.m_workspace.rows()[m_entry.index].id)
+            : m_entry.kind == Entry::Kind::Remote
+                // Las de aviso llevan la ruta de su carpeta.
+                && isItem(m_sidebar.m_remoteRows[m_entry.index])
+                && m_sidebar.m_remoteRows[m_entry.index].path == m_sidebar.m_markedPath;
+        if (marked)
             painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
                                     {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.06));
         if (m_entry.kind != Entry::Kind::Document)
@@ -123,8 +177,18 @@ protected:
     {
         if (stale())
             return;
-        if (event.button == ui::MouseButton::Right && m_entry.kind == Entry::Kind::Node)
+        m_clicks = event.clickCount;
+        if (event.button != ui::MouseButton::Right)
+            return;
+        if (m_entry.kind == Entry::Kind::Node) {
             m_sidebar.showMenu(m_sidebar.m_workspace.rows()[m_entry.index].id, *this, event.position);
+        } else if (m_entry.kind == Entry::Kind::Remote) {
+            // Sobre una carpeta desplegada se actualiza ella; en lo demás, todo.
+            const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
+            m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(), *this, event.position);
+        } else if (m_entry.kind == Entry::Kind::Server || m_entry.kind == Entry::Kind::Path) {
+            m_sidebar.showRemoteMenu(m_sidebar.m_remote->root(), *this, event.position);
+        }
     }
 
     void pointerRelease(const ui::PointerEvent &event) override
@@ -135,12 +199,31 @@ protected:
             return;
         if (m_entry.kind == Entry::Kind::Node) {
             const editor::TreeRow &row = m_sidebar.m_workspace.rows()[m_entry.index];
-            // La carpeta se despliega solo con su galón.
+            // Un clic selecciona; el doble clic o el galón abren.
             const double chevron = kInset + 6 + row.depth * 12;
-            if (row.directory && event.position.x >= chevron - 4 && event.position.x < chevron + 16)
+            const bool onChevron = row.directory && event.position.x >= chevron - 4 && event.position.x < chevron + 16;
+            if (onChevron || m_clicks == 2)
                 m_sidebar.activate(row.id);
             else
                 m_sidebar.choose(row.id);
+        } else if (m_entry.kind == Entry::Kind::Remote) {
+            const editor::remote::TreeRow row = m_sidebar.m_remoteRows[m_entry.index];
+            const double chevron = kInset + 6 + row.depth * 12;
+            const bool directory = row.kind == editor::remote::TreeRow::Kind::Directory;
+            const bool onChevron = directory && event.position.x >= chevron - 4 && event.position.x < chevron + 16;
+            if (!onChevron) {
+                m_sidebar.m_markedPath = row.path;
+                m_sidebar.m_markedNode = 0;
+            }
+            // Abrir un archivo remoto llega con su edición.
+            if (directory && (onChevron || m_clicks == 2))
+                m_sidebar.toggleRemote(row.path);
+            else
+                m_sidebar.refreshRows();
+        } else if (m_entry.kind == Entry::Kind::Server) {
+            if (event.position.x >= m_eject->geometry().x - 6
+                && event.position.x < m_eject->geometry().x + kEjectWidth - 6 && m_sidebar.onDisconnect)
+                m_sidebar.onDisconnect();
         } else if (m_entry.kind == Entry::Kind::Document) {
             const editor::DocumentId id = m_sidebar.m_documents[m_entry.index].id;
             const auto &action = event.position.x < kInset + kCloseWidth ? m_sidebar.onCloseDocument
@@ -166,11 +249,22 @@ private:
         const double width = geometry().width;
         const double height = geometry().height;
         const bool section = m_entry.kind == Entry::Kind::Section;
-        const ui::Color color = section ? theme.disabledText : theme.text;
+        const bool path = m_entry.kind == Entry::Kind::Path;
+        const bool connecting = m_entry.kind == Entry::Kind::Connecting;
+        const bool loading = m_entry.kind == Entry::Kind::Remote
+            && m_sidebar.m_remoteRows[m_entry.index].kind == editor::remote::TreeRow::Kind::Loading;
+        const bool waiting = connecting || loading;
+        const bool nothing = m_entry.kind == Entry::Kind::Empty
+            || (m_entry.kind == Entry::Kind::Remote
+                && m_sidebar.m_remoteRows[m_entry.index].kind == editor::remote::TreeRow::Kind::Empty);
+        const ui::Color color = section || path || waiting || nothing ? theme.disabledText : theme.text;
         double x = kInset + 6;
 
         m_lead->setVisible(false);
-        m_icon->setVisible(!section);
+        m_eject->setVisible(m_entry.kind == Entry::Kind::Server);
+        m_spinner->setVisible(waiting);
+        m_spinner->setActive(waiting);
+        m_icon->setVisible(!section && !path && !waiting && !nothing);
         if (m_entry.kind == Entry::Kind::Document) {
             const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
             m_lead->setIconName("close");
@@ -188,8 +282,24 @@ private:
             m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
             x += 18;
             m_icon->setIconName(row.directory ? "folder" : fileGlyph);
+        } else if (m_entry.kind == Entry::Kind::Remote) {
+            const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
+            x += row.depth * 12;
+            const bool directory = row.kind == editor::remote::TreeRow::Kind::Directory;
+            m_lead->setIconName(row.expanded ? "chevron-down" : "chevron-right");
+            m_lead->setColor(theme.disabledText);
+            m_lead->setVisible(directory);
+            m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
+            x += 18;
+            m_icon->setIconName(directory ? "folder" : fileGlyph);
+        } else if (m_entry.kind == Entry::Kind::Server) {
+            m_icon->setIconName("editor-server");
         }
-        if (!section) {
+        if (m_entry.kind == Entry::Kind::Empty) {
+            // Donde empezaría a verse el icono del primer archivo: un nivel más que su carpeta.
+            x += 21 + (m_entry.local ? (m_sidebar.m_workspace.rows()[m_entry.index].depth + 1) * 12 : 0);
+        }
+        if (m_icon->isVisible()) {
             m_icon->setColor(color);
             m_icon->setGeometry({x, (height - 16) / 2, 16, 16});
             x += 22;
@@ -197,13 +307,35 @@ private:
         m_label->setColor(color);
         m_label->setWeight(section ? 700 : 400);
         const double text = m_label->sizeHint().height;
-        m_label->setGeometry({x, (height - text) / 2, std::max(0.0, width - x - kInset - 4), text});
+        // La remota ya trae su sangría; solo falta el margen que deja el dibujo del icono.
+        if (nothing && m_entry.kind == Entry::Kind::Remote)
+            x += 3;
+        double room = std::max(0.0, width - x - kInset - 4);
+        if (waiting) {
+            // Todo el árbol: centrado. Una carpeta: donde empezaría su primer archivo.
+            const double wide = std::ceil(m_label->sizeHint().width) + 2;
+            if (connecting)
+                x = std::max(x, std::round((width - wide - 22) / 2));
+            m_spinner->setGeometry({x, (height - 16) / 2, 16, 16});
+            x += 22;
+            room = std::min(wide, std::max(0.0, width - x - kInset));
+        }
+        if (m_entry.kind == Entry::Kind::Server) {
+            // El botón, junto al nombre.
+            room = std::min(std::ceil(m_label->sizeHint().width) + 2, room - kEjectWidth);
+            m_eject->setColor(theme.text);
+            m_eject->setGeometry({x + room + 8, (height - 12) / 2, 12, 12});
+        }
+        m_label->setGeometry({x, (height - text) / 2, room, text});
     }
 
     ProjectSidebar &m_sidebar;
     ui::Icon *m_lead;
     ui::Icon *m_icon;
     ui::Label *m_label;
+    ui::Icon *m_eject;
+    Spinner *m_spinner;
+    int m_clicks = 1;
     Entry m_entry{Entry::Kind::Section};
     bool m_hovered = false;
 };
@@ -252,8 +384,10 @@ void ProjectSidebar::setDocuments(std::vector<OpenDocument> documents)
         return found == list.end() ? editor::DocumentId{} : found->id;
     };
     // Al cambiar de pestaña, el árbol marca otra vez su archivo.
-    if (active(documents) != active(m_documents))
-        m_markedFolder = 0;
+    if (active(documents) != active(m_documents)) {
+        m_markedNode = 0;
+        m_markedPath.clear();
+    }
     m_documents = std::move(documents);
     refreshRows();
 }
@@ -270,21 +404,19 @@ void ProjectSidebar::choose(editor::NodeId id)
     const editor::TreeRow *found = row(id);
     if (!found)
         return;
-    if (!found->directory) {
-        m_markedFolder = 0;
-        activate(id);
-    } else {
-        m_markedFolder = id;
-        if (onPointFolder)
-            onPointFolder(found->path.string());
-    }
+    m_markedNode = id;
+    m_markedPath.clear();
+    if (onPointFolder)
+        onPointFolder((found->directory ? found->path : found->path.parent_path()).string());
     refreshRows();
 }
 
 bool ProjectSidebar::isMarked(editor::NodeId id) const
 {
-    if (m_markedFolder != 0)
-        return id == m_markedFolder;
+    if (!m_markedPath.empty())
+        return false;
+    if (m_markedNode != 0)
+        return id == m_markedNode;
     const editor::TreeRow *found = row(id);
     if (!found || found->directory)
         return false;
@@ -401,7 +533,24 @@ void ProjectSidebar::refreshRows()
     if (!m_workspace.rows().empty())
         m_entries.push_back({Entry::Kind::Section, 0, tr("Folders")});
     for (std::size_t i = 0; i < m_workspace.rows().size(); ++i)
+    {
         m_entries.push_back({Entry::Kind::Node, i});
+        if (m_workspace.rows()[i].empty)
+            m_entries.push_back({Entry::Kind::Empty, i, {}, true});
+    }
+    m_remoteRows.clear();
+    if (m_remote) {
+        m_entries.push_back({Entry::Kind::Section, 0, tr("Remote")});
+        m_entries.push_back({Entry::Kind::Server});
+        m_entries.push_back({Entry::Kind::Path});
+        if (m_remote->refreshing()) {
+            m_entries.push_back({Entry::Kind::Connecting});
+        } else {
+            m_remoteRows = m_remote->rows();
+            for (std::size_t i = 0; i < m_remoteRows.size(); ++i)
+                m_entries.push_back({Entry::Kind::Remote, i});
+        }
+    }
     m_list->setRowCount(m_entries.size());
     m_list->reload();
 }
@@ -419,5 +568,67 @@ void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF po
     m_menu->addItem(tr("Refresh"), [this, id] { refreshFolder(id); });
     if (found->depth == 0)
         m_menu->addItem(tr("Remove Folder"), [this, id] { removeRoot(id); });
+    m_menu->popup(window(), source.mapToWindow(position));
+}
+
+void ProjectSidebar::setRemote(std::shared_ptr<editor::remote::Tree> tree, const std::string &name)
+{
+    if (tree == m_remote)
+        return;
+    // Las lecturas de la conexión anterior ya no tienen dónde entregarse.
+    m_remoteLoads.clear();
+    m_markedPath.clear();
+    m_remote = std::move(tree);
+    m_remoteName = name;
+    refreshRows();
+}
+
+void ProjectSidebar::toggleRemote(const std::string &path)
+{
+    if (m_remote->toggle(path))
+        loadRemote(path);
+    else
+        refreshRows();
+}
+
+void ProjectSidebar::retryRemote(const std::string &folder)
+{
+    if (!m_remote)
+        return;
+    // Una carpeta que quedó sin desplegar se despliega otra vez.
+    if (folder != m_remote->root() && !m_remote->expanded(folder))
+        toggleRemote(folder);
+    else
+        loadRemote(folder);
+}
+
+void ProjectSidebar::loadRemote(const std::string &folder)
+{
+    if (!m_remote)
+        return;
+    auto load = std::make_shared<editor::remote::TreeLoad>(*m_remote, folder);
+    m_remoteLoads[folder] = cutefish::base::runInThread(
+        [load] { return load->run(); },
+        [this, load, folder, tree = m_remote](editor::remote::Status status) {
+            if (tree != m_remote)
+                return;
+            load->apply(*tree);
+            refreshRows();
+            const auto failed = onRemoteFailure;
+            // Borra esta misma función: después no se usa nada capturado.
+            const std::string name = folder;
+            m_remoteLoads.erase(name);
+            if (!status && status.error != editor::remote::Error::Cancelled && failed)
+                failed(name, status);
+        });
+    refreshRows();
+}
+
+void ProjectSidebar::showRemoteMenu(const std::string &folder, ui::View &source, ui::PointF position)
+{
+    if (!window())
+        return;
+    m_menu = std::make_unique<ui::Menu>();
+    m_menu->addItem(tr("Refresh"), [this, folder] { loadRemote(folder); });
     m_menu->popup(window(), source.mapToWindow(position));
 }

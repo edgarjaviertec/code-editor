@@ -584,9 +584,6 @@ msgstr "Usuario:"
 msgid "Password:"
 msgstr "Contraseña:"
 
-msgid "Folder:"
-msgstr "Carpeta:"
-
 msgid "FTPS (encrypted)"
 msgstr "FTPS (cifrado)"
 
@@ -601,9 +598,6 @@ msgstr "Modo pasivo"
 
 msgid "Test Connection"
 msgstr "Probar conexión"
-
-msgid "The password and files are sent unencrypted"
-msgstr "La contraseña y los archivos viajan sin cifrar"
 
 msgid "Enter a name"
 msgstr "Escribe un nombre"
@@ -656,9 +650,6 @@ msgstr "Aceptar"
 msgid "The server was saved, but not the password"
 msgstr "Se guardó el servidor, pero no la contraseña"
 
-msgid "Browse Server…"
-msgstr "Explorar servidor…"
-
 msgid "Disconnect"
 msgstr "Desconectar"
 
@@ -691,3 +682,30 @@ msgstr "Desconéctalo antes."
 
 msgid "Show Window"
 msgstr "Mostrar ventana"
+
+msgid "Connect to Server…"
+msgstr "Conectar a servidor…"
+
+msgid "Remote path:"
+msgstr "Ruta remota:"
+
+msgid "The remote path does not exist"
+msgstr "La ruta remota no existe"
+
+msgid "Remote"
+msgstr "Remoto"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "Connecting…"
+msgstr "Conectando…"
+
+msgid "Could not open the folder"
+msgstr "No se pudo abrir la carpeta"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Empty"
+msgstr "Vacía"

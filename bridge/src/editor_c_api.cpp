@@ -1327,7 +1327,7 @@ int ce_rows(const CEWorkspace *workspace, CERow *out, size_t capacity, size_t *c
             const std::string &error = workspace->errors[i];
             out[i] = {row.id, row.root,
                       {reinterpret_cast<const uint8_t *>(path.data()), path.size()},
-                      row.depth, row.expanded, row.directory,
+                      row.depth, row.expanded, row.directory, row.empty,
                       {reinterpret_cast<const uint8_t *>(error.data()), error.size()}};
         }
         return CE_OK;

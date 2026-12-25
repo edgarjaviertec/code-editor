@@ -3,6 +3,7 @@
 #include "base/thread_pool.h"
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
+#include "editor/RemoteTree.hpp"
 
 #include <functional>
 #include <memory>
@@ -17,6 +18,9 @@ class Window;
 
 /// Explorar un servidor desde una ventana: la lista, la contraseña que falta y la espera, en un panel como el
 /// de «Ir a línea». Guarda la conexión de esa ventana.
+/// La causa de un fallo, para un aviso. Con «connected», el acceso sirvió y falló la carpeta.
+std::string remoteCause(editor::remote::Error error, const std::string &detail, bool connected);
+
 class ServerPalette {
 public:
     ServerPalette(cutefish::ui::Window &parent, editor::remote::Connections::Window window);
@@ -25,7 +29,10 @@ public:
 
     void browse();
     void disconnect();
-    bool connected() const { return m_session != nullptr; }
+    bool connected() const { return m_tree != nullptr; }
+    /// El árbol de la conexión y el nombre del perfil; sin conexión, nada.
+    std::shared_ptr<editor::remote::Tree> tree() const { return m_tree; }
+    const std::string &name() const { return m_name; }
     /// Cierra la lista o el diálogo de la contraseña; la espera no se cierra.
     void dismiss();
     bool isOpen() const { return m_popup != nullptr; }
@@ -53,7 +60,8 @@ private:
     cutefish::ui::Window &m_parent;
     editor::remote::Connections::Window m_window;
     std::shared_ptr<cutefish::ui::Window> m_popup;
-    std::shared_ptr<editor::remote::Session> m_session;
+    std::shared_ptr<editor::remote::Tree> m_tree;
+    std::string m_name;
     std::shared_ptr<editor::remote::CancelFlag> m_stop;
     cutefish::base::Job m_job;
     std::unique_ptr<cutefish::ui::ConfirmDialog> m_question;

@@ -200,7 +200,6 @@
 "Port:" = "Puerto:";
 "User:" = "Usuario:";
 "Password:" = "Contraseña:";
-"Folder:" = "Carpeta:";
 "Name" = "Nombre";
 "Protocol" = "Protocolo";
 "Server" = "Servidor";
@@ -213,7 +212,6 @@
 "Passive mode" = "Modo pasivo";
 "Test Connection" = "Probar conexión";
 "The account’s home folder" = "La de inicio de la cuenta";
-"The password and files are sent unencrypted" = "La contraseña y los archivos viajan sin cifrar";
 "Enter a name" = "Escribe un nombre";
 "Enter only the server name, without ftp:// or folders" = "Escribe solo el nombre del servidor, sin ftp:// ni carpetas";
 "Enter the user name" = "Escribe el usuario";
@@ -231,7 +229,6 @@
 "The server identifies itself with this key fingerprint:\n\n%@\n\nAccept it only if it is the one your hosting gives you." = "El servidor se identifica con esta huella de clave:\n\n%@\n\nAcéptala solo si es la que te da tu hosting.";
 "Accept" = "Aceptar";
 "The server was saved, but not the password" = "Se guardó el servidor, pero no la contraseña";
-"Browse Server…" = "Explorar servidor…";
 "Disconnect" = "Desconectar";
 "Go to Server" = "Ir a servidor";
 "Connected" = "Conectado";
@@ -242,3 +239,13 @@
 "“%@” is connected" = "«%@» está conectado";
 "Disconnect it first." = "Desconéctalo antes.";
 "Show Window" = "Mostrar ventana";
+"Remote path:" = "Ruta remota:";
+"Remote path" = "Ruta remota";
+"The remote path does not exist" = "La ruta remota no existe";
+"Connect to Server…" = "Conectar a servidor…";
+"Remote" = "Remoto";
+"Loading…" = "Cargando…";
+"Connecting…" = "Conectando…";
+"Could not open the folder" = "No se pudo abrir la carpeta";
+"Retry" = "Reintentar";
+"Empty" = "Vacía";

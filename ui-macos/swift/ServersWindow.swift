@@ -49,6 +49,13 @@ private final class Sheet: NSPanel {
 /// La lista: Intro edita la fila elegida. Se atiende antes que el botón por omisión.
 private final class ServerTable: NSTableView {
     var onReturn: (() -> Void)?
+    /// La fila sobre la que se abrió el menú. Sin llamar a «super», AppKit no le dibuja su borde alrededor.
+    private(set) var menuRow = -1
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuRow = row(at: convert(event.locationInWindow, from: nil))
+        return menu
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if [36, 76].contains(event.keyCode), window?.firstResponder === self, selectedRow >= 0 {
@@ -234,7 +241,7 @@ final class ServersWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let row = table.clickedRow
+        let row = table.menuRow
         guard shown.indices.contains(row) else { return }
         table.selectRowIndexes([row], byExtendingSelection: false)
         for (title, action) in [("Edit…", #selector(editSelected)), ("Duplicate", #selector(duplicateSelected)),
@@ -414,7 +421,6 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
             self.onClose?(self.savedID)
         }
         sheet.makeFirstResponder(name)
-        warnIfPlain()
     }
 
     private func build() {
@@ -423,7 +429,7 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         view.addSubview(heading(localized(profile.id.isEmpty ? "New Server" : "Edit Server")))
 
         // La columna de etiquetas mide lo que la más larga.
-        let texts = ["Name:", "Protocol:", "Server:", "User:", "Password:", "Folder:"]
+        let texts = ["Name:", "Protocol:", "Server:", "User:", "Password:", "Remote path:"]
         let labels = texts.map { NSTextField(labelWithString: localized($0)) }
         // «cellSize» cuenta los 2 puntos de relleno a cada lado; el texto queda a 16 del borde y a 8 del campo.
         let column = ceil(labels.map { $0.cell?.cellSize.width ?? 0 }.max() ?? 0)
@@ -465,7 +471,7 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         place(port, portX, rows[2], 70, "Port")
         place(user, start, rows[3], right - start, "User")
         place(password, start, rows[4], right - start, "Password")
-        place(path, start, rows[5], right - start, "Folder")
+        place(path, start, rows[5], right - start, "Remote path")
         path.placeholderString = localized("The account’s home folder")
         for (box, y) in [(remember, CGFloat(222)), (passive, CGFloat(280))] {
             box.sizeToFit()
@@ -568,15 +574,6 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         portKind = next
         fit()
         changed()
-        warnIfPlain()
-    }
-
-    private func warnIfPlain() {
-        if kind.selectedIndex == Int(CE_FTP) {
-            FieldError.show(localized("The password and files are sent unencrypted"), on: kind, warning: true)
-        } else if marked !== kind {
-            FieldError.hide(on: kind)
-        }
     }
 
     private func show(_ message: String, on view: NSView) {
@@ -590,7 +587,6 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         guard let view = marked else { return }
         marked = nil
         FieldError.hide(on: view)
-        if view === kind { warnIfPlain() }
     }
 
     /// True si el perfil se puede usar; si no, señala el campo.
@@ -639,7 +635,7 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         case Int(CE_REMOTE_CERTIFICATE): show(localized("The server certificate is not valid"), on: host)
         case Int(CE_REMOTE_NETWORK): show(localized("The server was not found or does not respond"), on: host)
         case Int(CE_REMOTE_ENCRYPTION): show(localized("The server does not accept encryption"), on: kind)
-        case Int(CE_REMOTE_NOT_FOUND) where result.connected: show(localized("The folder does not exist"), on: path)
+        case Int(CE_REMOTE_NOT_FOUND) where result.connected: show(localized("The remote path does not exist"), on: path)
         case Int(CE_REMOTE_DENIED) where result.connected:
             show(localized("No permission to open the folder"), on: path)
         default: show(localized("Could not connect: %@", result.detail), on: testButton)

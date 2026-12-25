@@ -5,7 +5,7 @@ import AppKit
 final class RemoteSessions {
     struct Connection {
         let profile: String
-        let session: ServerTest
+        let tree: RemoteTree
     }
 
     /// Se crea al usarlo y es el mismo para todo: en él viven las contraseñas no recordadas.
@@ -44,7 +44,10 @@ final class RemoteSessions {
     func disconnect(_ window: UInt64) {
         connections[window] = nil
         host.applyTabbing()
+        host.remoteChanged(window)
     }
+
+    func tree(of window: UInt64) -> RemoteTree? { connections[window]?.tree }
 
     /// Las ventanas lógicas que desaparecen pierden su conexión.
     func keep(_ windows: Set<UInt64>) {
@@ -111,8 +114,16 @@ final class RemoteSessions {
                 saved.remember = remember
                 _ = store?.save(saved, password: password)
             }
-            connections[window] = Connection(profile: profile.id, session: session)
+            guard let tree = RemoteTree(session, name: profile.name) else { return }
+            let window = self.window
+            tree.onChange = { [weak self] in self?.host.remoteChanged(window) }
+            tree.onFailure = { [weak self, weak tree] folder, error, detail in
+                guard let self = self, let tree = tree else { return }
+                self.failed(folder, error: error, detail: detail, in: tree)
+            }
+            connections[window] = Connection(profile: profile.id, tree: tree)
             host.applyTabbing()
+            host.showRemote(window)
         case Int(CE_REMOTE_LOGIN):
             var shown = profile
             shown.remember = remember ?? profile.remember
@@ -142,19 +153,33 @@ final class RemoteSessions {
     }
 
     private func report(_ result: ServerTest.Result, profile: ServerProfile) {
-        let message: String
-        switch result.error {
-        case Int(CE_REMOTE_CHANGED_HOST): message = localized("The server key is not the accepted one")
-        case Int(CE_REMOTE_CERTIFICATE): message = localized("The server certificate is not valid")
-        case Int(CE_REMOTE_NETWORK): message = localized("The server was not found or does not respond")
-        case Int(CE_REMOTE_ENCRYPTION): message = localized("The server does not accept encryption")
-        case Int(CE_REMOTE_NOT_FOUND) where result.connected: message = localized("The folder does not exist")
-        case Int(CE_REMOTE_DENIED) where result.connected: message = localized("No permission to open the folder")
-        default: message = localized("Could not connect: %@", result.detail)
-        }
         let alert = NSAlert()
         alert.messageText = profile.name
-        alert.informativeText = message
+        alert.informativeText = result.error == Int(CE_REMOTE_NOT_FOUND) && result.connected
+            ? localized("The remote path does not exist")
+            : cause(result.error, detail: result.detail, connected: result.connected)
         alert.runModal()
+    }
+
+    private func cause(_ error: Int, detail: String, connected: Bool) -> String {
+        switch error {
+        case Int(CE_REMOTE_CHANGED_HOST): return localized("The server key is not the accepted one")
+        case Int(CE_REMOTE_CERTIFICATE): return localized("The server certificate is not valid")
+        case Int(CE_REMOTE_NETWORK): return localized("The server was not found or does not respond")
+        case Int(CE_REMOTE_ENCRYPTION): return localized("The server does not accept encryption")
+        case Int(CE_REMOTE_NOT_FOUND) where connected: return localized("The folder does not exist")
+        case Int(CE_REMOTE_DENIED) where connected: return localized("No permission to open the folder")
+        default: return localized("Could not connect: %@", detail)
+        }
+    }
+
+    /// Los fallos de una carpeta ya conectada salen en un aviso, con la opción de repetir.
+    private func failed(_ folder: String, error: Int, detail: String, in tree: RemoteTree) {
+        let alert = NSAlert()
+        alert.messageText = localized("Could not open the folder")
+        alert.informativeText = folder + "\n\n" + cause(error, detail: detail, connected: true)
+        alert.addButton(withTitle: localized("Retry"))
+        alert.addButton(withTitle: localized("Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn { tree.retry(folder) }
     }
 }

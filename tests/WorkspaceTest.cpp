@@ -84,6 +84,15 @@ TEST(WorkspaceTest, LazyRoots)
     // Carpetas primero; la subcarpeta queda sin leer.
     EXPECT_EQ(names(workspace), (std::vector<std::string>{"A", " sub", " a", " b", "B"}));
 
+    // Vacía solo se sabe tras leerla.
+    const auto nothing = workspace.expand(b);
+    EXPECT_FALSE(workspace.rows().back().empty);
+    ASSERT_TRUE(load(workspace, b, nothing));
+    EXPECT_TRUE(workspace.rows().back().empty);
+    EXPECT_FALSE(workspace.rows().front().empty);
+    workspace.collapse(b);
+    EXPECT_FALSE(workspace.rows().back().empty);
+
     workspace.collapse(a);
     EXPECT_EQ(names(workspace), (std::vector<std::string>{"A", "B"}));
     EXPECT_EQ(workspace.expand(a), 0u) << "ya estaba leída";

@@ -30,6 +30,13 @@ private final class Item {
         case section(String)
         case document(OpenDocument)
         case node(ProjectRow)
+        /// Lo remoto: el perfil, su carpeta raíz, una fila del árbol y la espera de todo el árbol.
+        case server(String)
+        case path(String)
+        case remote(RemoteTree.Row)
+        case connecting
+        /// Bajo una carpeta sin nada, local o remota.
+        case empty
     }
     var kind: Kind
     var children: [Item] = []
@@ -42,13 +49,50 @@ private final class Item {
         if case .node(let row) = kind { return row }
         return nil
     }
+    var remote: RemoteTree.Row? {
+        if case .remote(let row) = kind { return row }
+        return nil
+    }
+    /// Las que empiezan donde el galón: no son parte del árbol.
+    var isFlush: Bool {
+        switch kind {
+        case .server, .path, .connecting: return true
+        default: return false
+        }
+    }
+    var isSelectable: Bool {
+        switch kind {
+        case .document, .node: return true
+        case .remote(let row): return row.kind != Int(CE_ROW_LOADING) && row.kind != Int(CE_ROW_EMPTY)
+        default: return false
+        }
+    }
     var isSection: Bool {
         if case .section = kind { return true }
         return false
     }
 }
 
-/// Archivos abiertos y carpetas de la ventana. Cada pestaña tiene su vista del mismo proyecto.
+private final class SidebarOutline: NSOutlineView {
+    /// La fila sobre la que se abrió el menú. Sin llamar a «super», AppKit no le dibuja su borde alrededor.
+    private(set) var menuRow = -1
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuRow = row(at: convert(event.locationInWindow, from: nil))
+        return menu
+    }
+
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        var frame = super.frameOfCell(atColumn: column, row: row)
+        if (item(atRow: row) as? Item)?.isFlush == true {
+            frame.origin.x -= 14
+            frame.size.width += 14
+        }
+        return frame
+    }
+}
+
+/// Archivos abiertos, carpetas y árbol remoto de la ventana. Cada pestaña tiene su vista del mismo proyecto.
 final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     var openFile: ((URL) -> Void)?
     /// El divisor que la contiene la pliega o la despliega.
@@ -59,21 +103,42 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     var documents: [OpenDocument] = [] {
         // Se asigna en cada tecla: solo se recarga si algo cambió.
         didSet {
-            if documents.first(where: \.active)?.id != oldValue.first(where: \.active)?.id { markedFolder = nil }
+            if documents.first(where: \.active)?.id != oldValue.first(where: \.active)?.id {
+                markedNode = nil
+                markedPath = nil
+            }
             if documents != oldValue { refreshRows() }
         }
     }
-    /// La carpeta pulsada; sin ella, el árbol marca el archivo activo.
-    private var markedFolder: UInt64?
+    /// Lo pulsado en un árbol; sin ello, el árbol local marca el archivo activo.
+    private var markedNode: UInt64?
+    private var markedPath: String?
+    var disconnect: (() -> Void)?
+    var remote: RemoteTree? {
+        didSet {
+            if remote !== oldValue {
+                markedPath = nil
+                remoteItems = [:]
+                refreshRows()
+            }
+        }
+    }
     var project: ProjectWorkspace? {
         didSet { refreshRows() }
     }
-    let outline = NSOutlineView()
+    let outline: NSOutlineView = SidebarOutline()
+    private var menuItem: Item? {
+        (outline as? SidebarOutline).flatMap { outline.item(atRow: $0.menuRow) as? Item }
+    }
     private let scroll = NSScrollView()
     private var items: [UInt64: Item] = [:]
     private var documentItems: [UInt64: Item] = [:]
     private let openSection = Item(.section(localized("Open Files")))
     private let folderSection = Item(.section(localized("Folders")))
+    private let remoteSection = Item(.section(localized("Remote")))
+    /// Por ruta, para que las filas conserven su identidad entre lecturas.
+    private var remoteItems: [String: Item] = [:]
+    private var emptyItems: [UInt64: Item] = [:]
     private var sections: [Item] = []
     private var restoring = false
 
@@ -99,6 +164,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         outline.delegate = self
         outline.target = self
         outline.action = #selector(clickAction)
+        outline.doubleAction = #selector(doubleClickAction)
         let menu = NSMenu()
         menu.delegate = self
         outline.menu = menu
@@ -176,6 +242,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         outline.reloadData()
         sections.forEach { outline.expandItem($0) }
         expand(folderSection.children)
+        expand(remoteSection.children)
         selectActive()
         if let project = project {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: project.scrollOffset - scroll.contentInsets.top))
@@ -196,6 +263,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         documentItems = openItems
 
         var kept: [UInt64: Item] = [:]
+        var keptEmpty: [UInt64: Item] = [:]
         var parents: [Item] = []
         var roots: [Item] = []
         for row in project?.rows ?? [] {
@@ -206,17 +274,55 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             parents.removeLast(max(0, parents.count - row.depth))
             if let parent = parents.last { parent.children.append(item) } else { roots.append(item) }
             parents.append(item)
+            if row.empty {
+                let empty = emptyItems[row.id] ?? Item(.empty)
+                keptEmpty[row.id] = empty
+                item.children = [empty]
+            }
         }
         items = kept
+        emptyItems = keptEmpty
         folderSection.children = roots
-        sections = [openSection, folderSection].filter { !$0.children.isEmpty }
+        rebuildRemote()
+        sections = [openSection, folderSection, remoteSection].filter { !$0.children.isEmpty }
+    }
+
+    private func rebuildRemote() {
+        guard let remote = remote else {
+            remoteSection.children = []
+            return
+        }
+        var kept: [String: Item] = [:]
+        func item(_ key: String, _ kind: Item.Kind) -> Item {
+            let item = remoteItems[key] ?? Item(kind)
+            item.kind = kind
+            item.children = []
+            kept[key] = item
+            return item
+        }
+        var roots = [item("server", .server(remote.name)), item("path", .path(remote.root))]
+        if remote.isRefreshing {
+            roots.append(item("connecting", .connecting))
+        } else {
+            var parents: [Item] = []
+            for row in remote.rows {
+                let waiting = row.kind == Int(CE_ROW_LOADING) || row.kind == Int(CE_ROW_EMPTY)
+                let node = item((waiting ? "…" : "") + row.path, .remote(row))
+                parents.removeLast(max(0, parents.count - row.depth))
+                if let parent = parents.last { parent.children.append(node) } else { roots.append(node) }
+                parents.append(node)
+            }
+        }
+        remoteItems = kept
+        remoteSection.children = roots
     }
 
     /// Marca la pestaña activa en «Archivos abiertos» y, en el árbol, la carpeta pulsada o ese mismo archivo.
     /// No despliega nada: una fila oculta se marca cuando se abre su carpeta.
     private func selectActive() {
         let active = documents.first(where: \.active)
-        let marked = markedFolder.flatMap { items[$0] } ?? active?.path.flatMap(fileItem)
+        let marked = markedPath.flatMap { remoteItems[$0] } ?? markedNode.flatMap { items[$0] }
+            ?? active?.path.flatMap(fileItem)
         let rows = [active.flatMap { documentItems[$0.id] }, marked]
             .compactMap { $0.map(outline.row(forItem:)) }
             .filter { $0 >= 0 }
@@ -225,8 +331,9 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     /// Al volver a la pestaña, el árbol marca otra vez su archivo.
     func clearFolderMark() {
-        guard markedFolder != nil else { return }
-        markedFolder = nil
+        guard markedNode != nil || markedPath != nil else { return }
+        markedNode = nil
+        markedPath = nil
         selectActive()
     }
 
@@ -244,8 +351,15 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     private func expand(_ list: [Item]) {
         for item in list {
-            guard let row = item.node, row.directory else { continue }
-            if row.expanded {
+            let expanded: Bool
+            if let row = item.node, row.directory {
+                expanded = row.expanded
+            } else if let row = item.remote, row.kind == Int(CE_ROW_DIRECTORY) {
+                expanded = row.expanded
+            } else {
+                continue
+            }
+            if expanded {
                 outline.expandItem(item)
                 expand(item.children)
             } else {
@@ -267,17 +381,31 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     @objc private func clickAction() {
         switch clickedItem?.kind {
         case .document(let document):
-            markedFolder = nil
+            markedNode = nil
+            markedPath = nil
             selectDocument?(document.id)
             selectActive()
         case .node(let row):
             project?.sidebarFolder = (row.directory ? row.url : row.url.deletingLastPathComponent()).path
-            // La carpeta solo se selecciona: se despliega con su triángulo.
-            markedFolder = row.directory ? row.id : nil
-            if !row.directory { activate(row.id) }
+            // Un clic solo selecciona; el doble clic abre.
+            markedNode = row.id
+            markedPath = nil
+            selectActive()
+        case .remote(let row):
+            markedPath = row.path
+            markedNode = nil
             selectActive()
         default:
             selectActive()
+        }
+    }
+
+    @objc private func doubleClickAction() {
+        switch clickedItem?.kind {
+        case .node(let row): activate(row.id)
+        // Abrir un archivo remoto llega con su edición.
+        case .remote(let row) where row.kind == Int(CE_ROW_DIRECTORY): remote?.toggle(row.path)
+        default: break
         }
     }
 
@@ -291,7 +419,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         guard let item = item as? Item else { return false }
-        return item.isSection || item.node?.directory == true
+        return item.isSection || item.node?.directory == true || item.remote?.kind == Int(CE_ROW_DIRECTORY)
     }
 
     func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
@@ -299,12 +427,14 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
-        (item as? Item)?.isSection == false
+        (item as? Item)?.isSelectable == true
     }
 
     // El título queda arriba de su fila: el resto del alto es el margen inferior.
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? Item)?.isSection == true ? 28 : 24
+        guard let item = item as? Item else { return 24 }
+        if case .path = item.kind { return 20 }
+        return item.isSection ? 28 : 24
     }
 
     // El triángulo pide el cambio al modelo, que es quien expande después de leer.
@@ -322,6 +452,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         // Más tarde: recargar el árbol desde su propio delegado no es seguro.
         if let id = (item as? Item)?.node?.id {
             DispatchQueue.main.async { [weak self] in self?.activate(id) }
+        } else if let path = (item as? Item)?.remote?.path {
+            DispatchQueue.main.async { [weak self] in self?.remote?.toggle(path) }
         }
         return false
     }
@@ -353,6 +485,41 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             cell.imageView?.image = textColored(row.directory ? "folder" : "doc.text",
                                                 row.directory ? localized("Folder") : localized("File"))
             cell.toolTip = row.error.isEmpty ? row.url.path : row.error
+            return cell
+        case .server(let name):
+            let cell = ServerNameCell(name)
+            cell.onEject = { [weak self] in DispatchQueue.main.async { self?.disconnect?() } }
+            return cell
+        case .path(let path):
+            let text = NSTextField(labelWithString: path)
+            text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            text.textColor = .secondaryLabelColor
+            text.lineBreakMode = .byTruncatingMiddle
+            let cell = NSTableCellView()
+            cell.toolTip = path
+            text.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(text)
+            NSLayoutConstraint.activate([
+                text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+                text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+            ])
+            return cell
+        case .connecting:
+            return WaitingCell(localized("Connecting…"), centered: true)
+        case .empty:
+            return emptyCell()
+        case .remote(let row):
+            if row.kind == Int(CE_ROW_LOADING) { return WaitingCell(localized("Loading…"), centered: false) }
+            if row.kind == Int(CE_ROW_EMPTY) { return emptyCell() }
+            let identifier = NSUserInterfaceItemIdentifier("row")
+            let cell = outline.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+                ?? makeCell(identifier)
+            let directory = row.kind == Int(CE_ROW_DIRECTORY)
+            cell.textField?.stringValue = row.name
+            cell.imageView?.image = textColored(directory ? "folder" : "doc.text",
+                                                directory ? localized("Folder") : localized("File"))
+            cell.toolTip = row.path
             return cell
         }
     }
@@ -395,9 +562,36 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         return cell
     }
 
+    private func emptyCell() -> NSView {
+        let text = NSTextField(labelWithString: localized("Empty"))
+        text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        text.textColor = .secondaryLabelColor
+        let cell = NSTableCellView()
+        text.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(text)
+        NSLayoutConstraint.activate([
+            // Donde empieza el icono de un archivo de la carpeta.
+            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
+        return cell
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let row = clickedItem?.node, row.directory else { return }
+        switch menuItem?.kind {
+        case .remote(let row) where row.kind != Int(CE_ROW_EMPTY) && row.kind != Int(CE_ROW_LOADING):
+            // Sobre un archivo se actualiza todo.
+            let item = menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
+                                    keyEquivalent: "")
+            item.target = self
+            item.representedObject = row.kind == Int(CE_ROW_DIRECTORY) && row.expanded ? row.path : nil
+        case .server, .path:
+            menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
+                         keyEquivalent: "").target = self
+        default: break
+        }
+        guard let row = menuItem?.node, row.directory else { return }
         func add(_ title: String, _ action: Selector) {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
@@ -406,6 +600,10 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         add(localized("Find in This Folder…"), #selector(searchAction(_:)))
         add(localized("Refresh"), #selector(refreshAction(_:)))
         if row.depth == 0 { add(localized("Remove Folder"), #selector(removeAction(_:))) }
+    }
+
+    @objc private func refreshRemote(_ sender: NSMenuItem) {
+        remote?.refresh(sender.representedObject as? String)
     }
 
     @objc private func searchAction(_ sender: NSMenuItem) {
@@ -498,4 +696,74 @@ private final class DocumentCell: NSTableCellView {
         hovered = false
         update()
     }
+}
+
+/// El perfil conectado, con el botón para desconectar junto a su nombre.
+private final class ServerNameCell: NSTableCellView {
+    var onEject: (() -> Void)?
+
+    init(_ name: String) {
+        super.init(frame: .zero)
+        let image = NSImageView(image: textColored("server.rack", localized("Server")))
+        let text = NSTextField(labelWithString: name)
+        text.lineBreakMode = .byTruncatingTail
+        let eject = NSButton()
+        eject.isBordered = false
+        eject.imagePosition = .imageOnly
+        eject.image = NSImage(systemSymbolName: "eject.fill", accessibilityDescription: localized("Disconnect"))?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .regular))
+        eject.contentTintColor = .labelColor
+        eject.toolTip = localized("Disconnect")
+        eject.refusesFirstResponder = true
+        eject.target = self
+        eject.action = #selector(ejectAction)
+        for view in [image, text, eject] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        textField = text
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([
+            image.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            image.centerYAnchor.constraint(equalTo: centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: 18),
+            text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
+            text.centerYAnchor.constraint(equalTo: centerYAnchor),
+            eject.leadingAnchor.constraint(equalTo: text.trailingAnchor, constant: 8),
+            eject.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
+            eject.centerYAnchor.constraint(equalTo: centerYAnchor),
+            eject.widthAnchor.constraint(equalToConstant: 16)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("La fila se crea solo desde código") }
+
+    @objc private func ejectAction() { onEject?() }
+}
+
+/// El indicador y qué se espera: centrado para todo el árbol, o en el sitio de un archivo bajo su carpeta.
+private final class WaitingCell: NSTableCellView {
+    init(_ title: String, centered: Bool) {
+        super.init(frame: .zero)
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.startAnimation(nil)
+        let text = NSTextField(labelWithString: title)
+        text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        text.textColor = .secondaryLabelColor
+        let row = NSStackView(views: [spinner, text])
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            spinner.widthAnchor.constraint(equalToConstant: 16),
+            spinner.heightAnchor.constraint(equalToConstant: 16),
+            centered ? row.centerXAnchor.constraint(equalTo: centerXAnchor)
+                     : row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("La fila se crea solo desde código") }
 }

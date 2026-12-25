@@ -489,7 +489,8 @@ double FilePalette::statusStrip() const
 double FilePalette::preferredHeight(double available) const
 {
     const double field = m_field->sizeHint().height;
-    const double strip = statusStrip();
+    // Sin carpetas no hay nada que contar: queda solo el margen.
+    const double strip = m_offersFolder && !m_contentMode ? edge() : statusStrip();
     const double fixed = edge() + field + kListGap + strip;
     const double scale = window() ? window()->scale() : 1.0;
     if (m_contentMode) {
@@ -537,7 +538,7 @@ void FilePalette::layout()
     }
     m_field->setGeometry({edge(), edge(), std::max(0.0, width - edge() * 2), field});
     const double listTop = edge() + field + kListGap;
-    const double strip = statusStrip();
+    const double strip = m_offersFolder ? edge() : statusStrip();
     m_list->setVisible(rowCount() > 0);
     m_list->setGeometry({0, listTop, width, std::max(0.0, geometry().height - listTop - strip)});
     const double label = m_statusLabel->sizeHint().height;
@@ -596,7 +597,7 @@ void FilePalette::startSearch(const std::string &query)
     m_selected = -1;
     m_offersFolder = m_workspace.roots().empty();
     if (m_offersFolder) {
-        m_status = tr("No folders open");
+        m_status.clear();
         select(0);
     } else {
         m_status = tr("Indexing folders…");
@@ -604,7 +605,7 @@ void FilePalette::startSearch(const std::string &query)
         startStep();
     }
     m_statusLabel->setText(m_status);
-    m_statusLabel->setVisible(true);
+    m_statusLabel->setVisible(!m_offersFolder);
     m_list->setRowCount(rowCount());
     m_list->reload();
     relayout();

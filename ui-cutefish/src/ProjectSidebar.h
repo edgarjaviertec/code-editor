@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/thread_pool.h"
+#include "editor/RemoteTree.hpp"
 #include "editor/TabModel.hpp"
 #include "editor/Workspace.hpp"
 #include "ui/view.h"
@@ -29,16 +30,19 @@ struct OpenDocument {
     bool operator==(const OpenDocument &) const = default;
 };
 
-/// Archivos abiertos y carpetas de una ventana. Lee cada carpeta en segundo plano.
+/// Archivos abiertos, carpetas y árbol remoto de una ventana. Lee cada carpeta en segundo plano.
 class ProjectSidebar final : public cutefish::ui::View {
 public:
     explicit ProjectSidebar(editor::Workspace &workspace);
     ~ProjectSidebar() override;
 
     void activate(editor::NodeId id);
-    /// Lo que hace un clic en la fila: un archivo se abre; una carpeta solo se selecciona.
+    /// Lo que hace un clic en la fila: solo seleccionar. El doble clic abre, con `activate`.
     void choose(editor::NodeId id);
-    /// Si el árbol marca ese nodo: la carpeta pulsada o, sin ella, el archivo activo.
+    /// El árbol de la conexión de la ventana; sin él, no hay sección remota.
+    void setRemote(std::shared_ptr<editor::remote::Tree> tree, const std::string &name);
+    void retryRemote(const std::string &folder);
+    /// Si el árbol marca ese nodo: el pulsado o, sin él, el archivo activo.
     bool isMarked(editor::NodeId id) const;
     void refreshRows();
     void addRoot(const std::string &path);
@@ -53,6 +57,8 @@ public:
     /// La carpeta pulsada, o la del archivo pulsado.
     std::function<void(const std::string &path)> onPointFolder;
     std::function<void(const std::string &message)> onError;
+    std::function<void()> onDisconnect;
+    std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;
 
 protected:
     void layout() override;
@@ -61,9 +67,11 @@ protected:
 private:
     class Row;
     struct Entry {
-        enum class Kind { Section, Document, Node } kind;
+        enum class Kind { Section, Document, Node, Server, Path, Remote, Connecting, Empty } kind;
         std::size_t index = 0;
         const char *title = "";
+        /// Solo en `Empty`: `index` es la fila de la carpeta local; las remotas van como `Remote`.
+        bool local = false;
     };
     struct Load {
         cutefish::base::Job job;
@@ -75,10 +83,18 @@ private:
     /// Abandona las lecturas que ya no tienen dónde entregarse.
     void cancelLoad(editor::NodeId id);
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
+    void showRemoteMenu(const std::string &folder, cutefish::ui::View &source, cutefish::ui::PointF position);
+    void toggleRemote(const std::string &path);
+    void loadRemote(const std::string &folder);
 
     editor::Workspace &m_workspace;
-    /// La carpeta pulsada; 0 si el árbol marca el archivo activo.
-    editor::NodeId m_markedFolder = 0;
+    /// Lo pulsado en un árbol; sin ello, el árbol local marca el archivo activo.
+    editor::NodeId m_markedNode = 0;
+    std::string m_markedPath;
+    std::shared_ptr<editor::remote::Tree> m_remote;
+    std::string m_remoteName;
+    std::vector<editor::remote::TreeRow> m_remoteRows;
+    std::map<std::string, cutefish::base::Job> m_remoteLoads;
     std::vector<OpenDocument> m_documents;
     std::vector<Entry> m_entries;
     cutefish::ui::ListView *m_list;

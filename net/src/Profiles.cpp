@@ -405,8 +405,11 @@ TestResult testConnection(const Profile &profile, const std::string &password, c
         folder = joinPath(session->home(), folder);
     std::vector<Entry> entries;
     result.status = session->list(folder, entries, cancel);
-    if (result.status)
+    if (result.status) {
         result.session = std::move(session);
+        result.folder = std::move(folder);
+        result.entries = std::move(entries);
+    }
     return result;
 }
 

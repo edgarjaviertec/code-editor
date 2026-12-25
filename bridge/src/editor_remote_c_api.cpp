@@ -1,6 +1,7 @@
 #include "editor_remote_c_api.h"
 
 #include "editor/Profiles.hpp"
+#include "editor/RemoteTree.hpp"
 
 #include <cstring>
 #include <memory>
@@ -65,6 +66,15 @@ T guarded(T failure, Work work)
 }
 
 }
+
+struct CERemoteTree {
+    remote::Tree tree;
+    std::vector<remote::TreeRow> rows;
+};
+
+struct CERemoteLoad {
+    remote::TreeLoad load;
+};
 
 CEServers *ce_servers_open(const char *profiles_file, const char *passwords_file)
 {
@@ -196,4 +206,86 @@ const char *ce_server_test_detail(const CEServerTest *test)
 void ce_server_test_free(CEServerTest *test)
 {
     delete test;
+}
+
+CERemoteTree *ce_remote_tree_new(const CEServerTest *test)
+{
+    return guarded<CERemoteTree *>(nullptr, [&]() -> CERemoteTree * {
+        const remote::TestResult &result = test->result;
+        if (!result.session)
+            return nullptr;
+        return new CERemoteTree{
+            remote::Tree(std::make_shared<remote::Browser>(result.session), result.folder, result.entries), {}};
+    });
+}
+
+void ce_remote_tree_free(CERemoteTree *tree)
+{
+    delete tree;
+}
+
+const char *ce_remote_tree_root(const CERemoteTree *tree)
+{
+    return tree->tree.root().c_str();
+}
+
+int ce_remote_tree_count(CERemoteTree *tree)
+{
+    return guarded<int>(0, [&] {
+        tree->rows = tree->tree.rows();
+        return static_cast<int>(tree->rows.size());
+    });
+}
+
+int ce_remote_tree_get(const CERemoteTree *tree, int index, CERemoteRow *out)
+{
+    if (!out || index < 0 || index >= static_cast<int>(tree->rows.size()))
+        return 0;
+    const remote::TreeRow &row = tree->rows[static_cast<std::size_t>(index)];
+    *out = {static_cast<int>(row.kind), row.path.c_str(), row.name.c_str(), row.depth, row.expanded};
+    return 1;
+}
+
+int ce_remote_tree_expanded(const CERemoteTree *tree, const char *path)
+{
+    return guarded<int>(0, [&]() -> int { return tree->tree.expanded(path); });
+}
+
+int ce_remote_tree_refreshing(const CERemoteTree *tree)
+{
+    return guarded<int>(0, [&]() -> int { return tree->tree.refreshing(); });
+}
+
+int ce_remote_tree_toggle(CERemoteTree *tree, const char *path)
+{
+    return guarded<int>(0, [&]() -> int { return tree->tree.toggle(path); });
+}
+
+CERemoteLoad *ce_remote_load_new(CERemoteTree *tree, const char *folder)
+{
+    return guarded<CERemoteLoad *>(nullptr,
+                                   [&] { return new CERemoteLoad{remote::TreeLoad(tree->tree, folder)}; });
+}
+
+int ce_remote_load_run(CERemoteLoad *load)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] { return static_cast<int>(load->load.run().error); });
+}
+
+void ce_remote_load_apply(CERemoteLoad *load, CERemoteTree *tree)
+{
+    guarded<int>(0, [&] {
+        load->load.apply(tree->tree);
+        return 0;
+    });
+}
+
+const char *ce_remote_load_detail(const CERemoteLoad *load)
+{
+    return load->load.status().detail.c_str();
+}
+
+void ce_remote_load_free(CERemoteLoad *load)
+{
+    delete load;
 }

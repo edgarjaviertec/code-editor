@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add(file, localized("Open Folder…"), #selector(addFolder(_:)), "")
         let remoteItem = NSMenuItem(title: "FTP/SFTP", action: nil, keyEquivalent: "")
         remoteItem.submenu = NSMenu(title: "FTP/SFTP")
-        add(remoteItem.submenu!, localized("Browse Server…"), #selector(browseServer(_:)), "")
+        add(remoteItem.submenu!, localized("Connect to Server…"), #selector(browseServer(_:)), "")
         add(remoteItem.submenu!, localized("Manage Servers…"), #selector(manageServers(_:)), "")
         add(remoteItem.submenu!, localized("Disconnect"), #selector(disconnectServer(_:)), "")
         file.addItem(remoteItem)

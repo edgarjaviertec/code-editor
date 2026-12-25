@@ -275,7 +275,7 @@ typedef struct {
 typedef struct {
     uint64_t id, root;
     CEBytes path;
-    int depth, expanded, directory;
+    int depth, expanded, directory, empty;
     CEBytes error;
 } CERow;
 /* NULL si no hay memoria. */

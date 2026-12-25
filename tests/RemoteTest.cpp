@@ -1,6 +1,7 @@
 #include "Backends.hpp"
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
+#include "editor/RemoteTree.hpp"
 
 #include <gtest/gtest.h>
 
@@ -538,4 +539,75 @@ TEST(Connections, KeepsOneWindowPerProfile)
     EXPECT_FALSE(connections.profileOf(1).has_value());
     EXPECT_EQ(connections.windowOf("b"), 2u);
     EXPECT_TRUE(connections.reserve("a", 1));
+}
+
+TEST_P(RemoteServer, BrowsesAsATree)
+{
+    Profile profile = sample("x", server.user.c_str());
+    profile.protocol = server.protocol;
+    profile.host = server.host;
+    profile.port = server.port;
+    profile.fingerprint = server.fingerprint;
+    // La prueba de perfiles usa los certificados del sistema: el del servidor de ensayo no está.
+    if (server.protocol == Protocol::Ftps)
+        GTEST_SKIP();
+    ASSERT_TRUE(session->makeDirectory(at("arbol"), cancel));
+    ASSERT_TRUE(session->makeDirectory(at("arbol/b"), cancel));
+    ASSERT_TRUE(session->makeDirectory(at("arbol/b/c"), cancel));
+    ASSERT_TRUE(upload(at("arbol/a.txt"), "a"));
+    ASSERT_TRUE(upload(at("arbol/.oculto"), "o"));
+    profile.path = at("arbol");
+    TestResult result = testConnection(profile, server.password, cancel);
+    ASSERT_TRUE(result.session) << result.status.detail;
+    Tree tree(std::make_shared<Browser>(result.session), result.folder, result.entries);
+    const auto names = [&] {
+        std::string text;
+        for (const TreeRow &row : tree.rows())
+            text += std::to_string(row.depth) + row.name + " ";
+        return text;
+    };
+    // Carpetas primero, con los ocultos a la vista.
+    EXPECT_EQ(names(), "0b 0.oculto 0a.txt ");
+
+    const std::string b = at("arbol/b"), c = at("arbol/b/c");
+    ASSERT_TRUE(tree.toggle(b));
+    TreeLoad first(tree, b);
+    EXPECT_EQ(tree.rows()[1].kind, TreeRow::Kind::Loading);
+    ASSERT_TRUE(first.run());
+    first.apply(tree);
+    ASSERT_TRUE(tree.toggle(c));
+    TreeLoad second(tree, c);
+    ASSERT_TRUE(second.run());
+    second.apply(tree);
+    // «c» no tiene nada: lleva su fila de aviso.
+    EXPECT_EQ(names(), "0b 1c 2 0.oculto 0a.txt ");
+
+    // Plegar olvida lo desplegado dentro y no vuelve a leer.
+    EXPECT_FALSE(tree.toggle(b));
+    EXPECT_FALSE(tree.toggle(b));
+    EXPECT_FALSE(tree.expanded(c));
+
+    // Actualizar todo ve lo nuevo y conserva lo desplegado.
+    ASSERT_TRUE(upload(at("arbol/b/nuevo"), "n"));
+    TreeLoad all(tree, tree.root());
+    EXPECT_TRUE(tree.refreshing());
+    ASSERT_TRUE(all.run());
+    all.apply(tree);
+    EXPECT_FALSE(tree.refreshing());
+    EXPECT_EQ(names(), "0b 1c 1nuevo 0.oculto 0a.txt ");
+
+    // Una carpeta que ya no está se informa y queda sin desplegar.
+    ASSERT_TRUE(session->removeDirectory(c, cancel));
+    ASSERT_FALSE(tree.expanded(c));
+    ASSERT_TRUE(tree.toggle(c));
+    TreeLoad gone(tree, c);
+    EXPECT_FALSE(gone.run());
+    gone.apply(tree);
+    EXPECT_FALSE(tree.expanded(c));
+
+    // La limpieza común solo quita archivos: las carpetas se quitan aquí, de dentro afuera.
+    for (const char *file : {"arbol/a.txt", "arbol/.oculto", "arbol/b/nuevo"})
+        EXPECT_TRUE(session->removeFile(at(file), cancel));
+    for (const char *directory : {"arbol/b", "arbol"})
+        EXPECT_TRUE(session->removeDirectory(at(directory), cancel));
 }

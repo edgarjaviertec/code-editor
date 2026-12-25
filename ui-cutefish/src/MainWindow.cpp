@@ -387,6 +387,15 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
             m_chooser.open();
         });
     };
+    m_sidebar->onDisconnect = [this] { post([this] { m_remote->disconnect(); }); };
+    m_sidebar->onRemoteFailure = [this](const std::string &folder, const editor::remote::Status &status) {
+        ask(tr("Could not open the folder"),
+            folder + "\n\n" + remoteCause(status.error, status.detail, true), {tr("Cancel"), tr("Retry")},
+            [this, folder](int choice) {
+                if (choice == 1)
+                    m_sidebar->retryRemote(folder);
+            });
+    };
     m_sidebar->onSearchFolder = [this](const std::string &path) { openContentSearch(path); };
     m_palette->onUnsavedTexts = [this] { return m_files.engine().unsavedTexts(); };
     m_palette->onReplace = [this](FilePalette::ReplaceOrder order, FileActions::Replaced done) {
@@ -507,6 +516,10 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_remote->onManage = [this] { m_servers.open(m_window); };
     m_remote->onReport = [this](const std::string &title, const std::string &text) { report(title, text); };
     m_remote->onChanged = [this] {
+        m_sidebar->setRemote(m_remote->tree(), m_remote->name());
+        // Al conectar, la barra lateral se abre.
+        if (m_remote->connected() && !m_sidebar->isVisible())
+            toggleSidebar();
         if (m_remoteMenu)
             m_remoteMenu->setItemEnabled(m_disconnectItem, m_remote->connected());
     };
@@ -714,7 +727,7 @@ void MainWindow::buildMenu()
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
     m_remoteMenu = file->addSubmenu("FTP/SFTP");
-    m_remoteMenu->addItem(tr("Browse Server…"), [this] {
+    m_remoteMenu->addItem(tr("Connect to Server…"), [this] {
         m_palette->close(false);
         m_remote->browse();
     });

@@ -103,11 +103,6 @@ public:
         m_label->setText(m_items.at(static_cast<std::size_t>(index)));
         requestLayout();
     }
-    void setWarning(bool warning)
-    {
-        m_warning = warning;
-        requestPaint();
-    }
     std::function<void()> onChanged;
 
     bool acceptsPointer() const override { return true; }
@@ -125,9 +120,6 @@ protected:
     void paint(ui::Painter &painter) override
     {
         drawFieldBox(painter, localRect(), m_focused);
-        if (m_warning && !m_focused)
-            painter.drawRoundedRect(localRect(), {ui::Theme::current().mediumRadius, 0, ui::Corners::Circular},
-                                    ui::Color{0, 0, 0, 0}, 1, ui::Color{0xd6, 0x9e, 0x00, 0xff});
         painter.fillRect({geometry().width - 24, 1, 1, geometry().height - 2},
                          ui::Theme::current().text.withAlpha(0.16));
     }
@@ -180,7 +172,6 @@ private:
     ui::Icon *m_chevron;
     std::unique_ptr<ui::Menu> m_menu;
     bool m_focused = false;
-    bool m_warning = false;
 };
 
 /// Un perfil conectado: hay que desconectarlo en su ventana, y se ofrece ir a ella.
@@ -243,17 +234,6 @@ public:
     ~Form() override { cancelTest(); }
 
     void focusName() { m_name->focus(); }
-    /// El globo necesita la ventana colocada: se llama después de mostrarla.
-    void warnIfPlain()
-    {
-        const bool plain = m_kind->index() == static_cast<int>(remote::Protocol::Ftp);
-        m_kind->setWarning(plain);
-        if (plain)
-            m_warning.show(*m_kind, tr("The password and files are sent unencrypted"), false, true);
-        else
-            m_warning.hide();
-    }
-
     ui::SizeF sizeHint() const override { return {kFormWidth, buttonsTop() + buttonHeight() + kFormMargin}; }
 
 protected:
@@ -320,7 +300,7 @@ private:
     void build()
     {
         glyphs();
-        for (const char *text : {"Name:", "Protocol:", "Server:", "User:", "Password:", "Folder:"}) {
+        for (const char *text : {"Name:", "Protocol:", "Server:", "User:", "Password:", "Remote path:"}) {
             m_labels.push_back(addChild<ui::Label>(tr(text)));
             m_labels.back()->setTextAlignment(ui::Label::TextAlignment::Right);
         }
@@ -419,7 +399,6 @@ private:
         if (window())
             window()->setFitsContentHeight(true);
         requestLayout();
-        warnIfPlain();
     }
 
     void clearError()
@@ -500,7 +479,7 @@ private:
         else if (error == Error::Encryption)
             m_other.show(*m_kind, tr("The server does not accept encryption"));
         else if (error == Error::NotFound && result.connected)
-            show(m_path, tr("The folder does not exist"));
+            show(m_path, tr("The remote path does not exist"));
         else if (error == Error::Denied && result.connected)
             show(m_path, tr("No permission to open the folder"));
         else
@@ -582,7 +561,7 @@ private:
     Spinner *m_spinner = nullptr;
     TestMark *m_mark = nullptr;
     FilterField *m_errorField = nullptr;
-    FieldError m_warning, m_other;
+    FieldError m_other;
     std::shared_ptr<remote::CancelFlag> m_stop;
     cutefish::base::Job m_job;
     std::unique_ptr<ui::ConfirmDialog> m_question;
@@ -893,7 +872,6 @@ private:
         m_formDialog->window()->setFitsContentHeight(true);
         m_formDialog->show();
         view->focusName();
-        view->warnIfPlain();
     }
 
     void closeForm(const std::string &id)

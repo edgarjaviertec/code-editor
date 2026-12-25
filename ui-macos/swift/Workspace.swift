@@ -6,6 +6,8 @@ struct ProjectRow {
     let depth: Int
     let expanded: Bool
     let directory: Bool
+    /// Desplegada, ya leída y sin nada dentro.
+    let empty: Bool
     /// Vacío salvo que fallara la última lectura de la carpeta.
     let error: String
 
@@ -171,7 +173,7 @@ final class ProjectWorkspace {
         rows = raw.map { row in
             ProjectRow(id: row.id, path: Data(bytes: row.path.data, count: row.path.size),
                        depth: Int(row.depth), expanded: row.expanded != 0, directory: row.directory != 0,
-                       error: row.error.size == 0 ? "" : String(
+                       empty: row.empty != 0, error: row.error.size == 0 ? "" : String(
                            decoding: UnsafeBufferPointer(start: row.error.data, count: row.error.size), as: UTF8.self))
         }
     }

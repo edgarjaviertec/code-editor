@@ -111,6 +111,9 @@ struct TestResult {
     std::string fingerprint;
     /// La conexión abierta, si todo fue bien: se mantiene mientras se conserve.
     std::shared_ptr<Session> session;
+    /// Con `session`: la carpeta leída y su contenido, con los que empieza el árbol.
+    std::string folder;
+    std::vector<Entry> entries;
 };
 TestResult testConnection(const Profile &profile, const std::string &password, const CancelFlag &cancel);
 

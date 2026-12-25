@@ -24,12 +24,11 @@ constexpr std::chrono::milliseconds kSettle{30};
 
 class Balloon final : public ui::View {
 public:
-    explicit Balloon(const std::string &text, bool warning)
-        : m_warning(warning)
+    explicit Balloon(const std::string &text)
     {
         m_label = addChild<ui::Label>(text);
         m_label->setName("editor:fieldError");
-        m_label->setColor(warning ? ui::Color{70, 52, 0, 255} : ui::Color{60, 30, 30, 255});
+        m_label->setColor(ui::Color{60, 30, 30, 255});
     }
     ui::SizeF sizeHint() const override
     {
@@ -47,13 +46,12 @@ protected:
     void paint(ui::Painter &painter) override
     {
         painter.drawRoundedRect(localRect(), {kRadius, 0, ui::Corners::Circular},
-                                m_warning ? ui::Color{0xff, 0xf8, 0xdc, 0xff} : ui::Color{0xff, 0xf2, 0xf3, 0xff}, 1,
-                                m_warning ? ui::Color{0xe8, 0xc4, 0x54, 0xff} : ui::Color{0xed, 0x9b, 0xa3, 0xff});
+                                ui::Color{0xff, 0xf2, 0xf3, 0xff}, 1,
+                                ui::Color{0xed, 0x9b, 0xa3, 0xff});
     }
 
 private:
     ui::Label *m_label;
-    bool m_warning;
 };
 
 }
@@ -65,15 +63,14 @@ FieldError::~FieldError()
     hide();
 }
 
-void FieldError::show(ui::View &field, const std::string &message, bool below, bool warning)
+void FieldError::show(ui::View &field, const std::string &message, bool below)
 {
-    if (message == m_message && &field == m_field && warning == m_warning && (m_popup || m_timer >= 0))
+    if (message == m_message && &field == m_field && (m_popup || m_timer >= 0))
         return;
     hide();
     m_field = &field;
     m_message = message;
     m_below = below;
-    m_warning = warning;
     restore();
 }
 
@@ -109,7 +106,7 @@ void FieldError::place()
     placement.anchor = m_below ? ui::PopupAnchor::BottomRight : ui::PopupAnchor::TopRight;
     placement.gravity = m_below ? ui::PopupAnchor::BottomLeft : ui::PopupAnchor::TopLeft;
     placement.flipX = false;
-    auto balloon = std::make_unique<Balloon>(m_message, m_warning);
+    auto balloon = std::make_unique<Balloon>(m_message);
     const ui::SizeF size = balloon->sizeHint();
     m_popup = ui::Window::createPopup(window, placement, false);
     m_popup->setBackgroundColor(ui::Color{0, 0, 0, 0});

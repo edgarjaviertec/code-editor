@@ -101,7 +101,7 @@ final class ServerTest {
         let detail: String
     }
 
-    private let handle: OpaquePointer
+    fileprivate let handle: OpaquePointer
 
     init?(_ profile: ServerProfile, password: String) {
         guard let handle = profile.withC({ ce_server_test_new($0, password) }) else { return nil }
@@ -122,4 +122,72 @@ final class ServerTest {
     }
 
     func cancel() { ce_server_test_cancel(handle) }
+}
+
+/// El árbol de una conexión: lo que hay desplegado y las lecturas en curso.
+final class RemoteTree {
+    struct Row {
+        let kind: Int
+        let path: String
+        let name: String
+        let depth: Int
+        let expanded: Bool
+    }
+
+    /// El nombre del perfil.
+    let name: String
+    var onChange: (() -> Void)?
+    /// La carpeta que no se pudo leer y por qué.
+    var onFailure: ((_ folder: String, _ error: Int, _ detail: String) -> Void)?
+    private let handle: OpaquePointer
+
+    /// Con la conexión de una prueba que salió bien.
+    init?(_ test: ServerTest, name: String) {
+        guard let handle = ce_remote_tree_new(test.handle) else { return nil }
+        self.handle = handle
+        self.name = name
+    }
+
+    deinit { ce_remote_tree_free(handle) }
+
+    var root: String { String(cString: ce_remote_tree_root(handle)) }
+    var isRefreshing: Bool { ce_remote_tree_refreshing(handle) != 0 }
+
+    var rows: [Row] {
+        (0..<ce_remote_tree_count(handle)).compactMap { index in
+            var row = CERemoteRow()
+            guard ce_remote_tree_get(handle, index, &row) != 0 else { return nil }
+            return Row(kind: Int(row.kind), path: String(cString: row.path), name: String(cString: row.name),
+                       depth: Int(row.depth), expanded: row.expanded != 0)
+        }
+    }
+
+    func toggle(_ path: String) {
+        if ce_remote_tree_toggle(handle, path) != 0 { load(path) } else { onChange?() }
+    }
+
+    func refresh(_ folder: String? = nil) { load(folder ?? root) }
+
+    /// Tras un fallo: una carpeta que quedó sin desplegar se despliega otra vez.
+    func retry(_ folder: String) {
+        if folder != root, ce_remote_tree_expanded(handle, folder) == 0 { toggle(folder) } else { load(folder) }
+    }
+
+    private func load(_ folder: String) {
+        guard let load = ce_remote_load_new(handle, folder) else { return }
+        onChange?()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let error = Int(ce_remote_load_run(load))
+            DispatchQueue.main.async {
+                defer { ce_remote_load_free(load) }
+                // Desconectada mientras leía: no hay dónde ponerlo.
+                guard let self = self else { return }
+                ce_remote_load_apply(load, self.handle)
+                self.onChange?()
+                if error != Int(CE_REMOTE_OK), error != Int(CE_REMOTE_CANCELLED) {
+                    self.onFailure?(folder, error, String(cString: ce_remote_load_detail(load)))
+                }
+            }
+        }
+    }
 }

@@ -51,6 +51,24 @@ std::string lower(std::string text)
 
 }
 
+std::string remoteCause(remote::Error error, const std::string &detail, bool connected)
+{
+    using remote::Error;
+    if (error == Error::ChangedHost)
+        return tr("The server key is not the accepted one");
+    if (error == Error::Certificate)
+        return tr("The server certificate is not valid");
+    if (error == Error::Network)
+        return tr("The server was not found or does not respond");
+    if (error == Error::Encryption)
+        return tr("The server does not accept encryption");
+    if (error == Error::NotFound && connected)
+        return tr("The folder does not exist");
+    if (error == Error::Denied && connected)
+        return tr("No permission to open the folder");
+    return i18n::format(tr("Could not connect: {detail}"), {{"detail", detail}});
+}
+
 /// El contenido del panel: opaco y con filo, como la paleta de archivos.
 class ServerPalette::Panel : public ui::View {
 public:
@@ -358,7 +376,7 @@ ServerPalette::~ServerPalette()
     if (m_popup)
         m_popup->hide();
     // La de la sesión o la del intento en marcha.
-    if (m_session || m_stop)
+    if (m_tree || m_stop)
         RemoteStore::shared().connections.release(m_window);
 }
 
@@ -438,9 +456,9 @@ void ServerPalette::browse()
 
 void ServerPalette::disconnect()
 {
-    if (!m_session)
+    if (!m_tree)
         return;
-    m_session.reset();
+    m_tree.reset();
     RemoteStore::shared().connections.release(m_window);
     if (onChanged)
         onChanged();
@@ -505,7 +523,9 @@ void ServerPalette::finish(const remote::TestResult &result, remote::Profile pro
             store.profiles.save(profile);
             store.passwords.set(profile, password);
         }
-        m_session = result.session;
+        m_name = profile.name;
+        m_tree = std::make_shared<remote::Tree>(std::make_shared<remote::Browser>(result.session), result.folder,
+                                                result.entries);
         if (onChanged)
             onChanged();
         return;
@@ -535,21 +555,9 @@ void ServerPalette::finish(const remote::TestResult &result, remote::Profile pro
         m_question->show();
         return;
     }
-    std::string message;
-    if (error == Error::ChangedHost)
-        message = tr("The server key is not the accepted one");
-    else if (error == Error::Certificate)
-        message = tr("The server certificate is not valid");
-    else if (error == Error::Network)
-        message = tr("The server was not found or does not respond");
-    else if (error == Error::Encryption)
-        message = tr("The server does not accept encryption");
-    else if (error == Error::NotFound && result.connected)
-        message = tr("The folder does not exist");
-    else if (error == Error::Denied && result.connected)
-        message = tr("No permission to open the folder");
-    else
-        message = i18n::format(tr("Could not connect: {detail}"), {{"detail", result.status.detail}});
+    const std::string message = error == Error::NotFound && result.connected
+        ? std::string(tr("The remote path does not exist"))
+        : remoteCause(error, result.status.detail, result.connected);
     if (onReport)
         onReport(profile.name, message);
 }

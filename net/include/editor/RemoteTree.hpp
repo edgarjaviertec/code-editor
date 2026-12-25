@@ -1,0 +1,91 @@
+#pragma once
+
+#include "editor/Remote.hpp"
+
+#include <map>
+#include <mutex>
+#include <set>
+
+/// El árbol de carpetas de una conexión, igual para las dos interfaces.
+namespace editor::remote {
+
+/// La sesión compartida con los hilos que listan. Sus operaciones se hacen de una en una.
+class Browser {
+public:
+    explicit Browser(std::shared_ptr<Session> session)
+        : m_session(std::move(session))
+    {
+    }
+
+    /// Bloquea. Un enlace a una carpeta se entrega como carpeta. Si el servidor cerró la conexión por
+    /// inactividad, vuelve a conectar una vez.
+    Status list(const std::string &directory, std::vector<Entry> &entries);
+    /// Desde cualquier hilo: lo pendiente termina como cancelado.
+    void stop() { m_cancel = true; }
+
+private:
+    std::shared_ptr<Session> m_session;
+    std::mutex m_mutex;
+    CancelFlag m_cancel = false;
+};
+
+/// Carpetas primero y por nombre, sin distinguir mayúsculas.
+void sortEntries(std::vector<Entry> &entries);
+
+struct TreeRow {
+    /// `Loading` es la espera, bajo la carpeta que se está leyendo, y `Empty` avisa de que no tiene nada. Las dos
+    /// llevan la ruta de su carpeta.
+    enum class Kind { File, Directory, Loading, Empty };
+    Kind kind = Kind::File;
+    std::string path;
+    std::string name;
+    int depth = 0;
+    bool expanded = false;
+};
+
+/// Lo desplegado y lo leído. Se usa desde el hilo de la interfaz; las lecturas van aparte, con `TreeLoad`.
+class Tree {
+public:
+    /// `entries` es el contenido de la raíz, ya leído al conectar.
+    Tree(std::shared_ptr<Browser> browser, std::string root, std::vector<Entry> entries);
+    ~Tree();
+
+    const std::string &root() const { return m_root; }
+    std::vector<TreeRow> rows() const;
+    bool expanded(const std::string &path) const { return m_expanded.count(path) != 0; }
+    /// Despliega o pliega. True si hace falta leer la carpeta: quien llama crea un `TreeLoad` con ella.
+    bool toggle(const std::string &path);
+    /// Se está actualizando todo: en lugar del árbol va un indicador.
+    bool refreshing() const { return m_loading.count(m_root) != 0; }
+
+private:
+    friend class TreeLoad;
+    std::shared_ptr<Browser> m_browser;
+    std::string m_root;
+    std::map<std::string, std::vector<Entry>> m_listed;
+    std::set<std::string> m_expanded;
+    std::set<std::string> m_loading;
+};
+
+/// Lee una carpeta y las desplegadas dentro de ella. Se crea y se aplica en el hilo de la interfaz;
+/// `run` va en otro y no toca el árbol.
+class TreeLoad {
+public:
+    /// Con la raíz, actualiza todo el árbol.
+    TreeLoad(Tree &tree, std::string folder);
+
+    Status run();
+    /// Si falló, el árbol queda como estaba y la carpeta sin desplegar si aún no se había leído.
+    void apply(Tree &tree);
+
+    const std::string &folder() const { return m_folders.front(); }
+    const Status &status() const { return m_status; }
+
+private:
+    std::shared_ptr<Browser> m_browser;
+    std::vector<std::string> m_folders;
+    std::map<std::string, std::vector<Entry>> m_listed;
+    Status m_status;
+};
+
+}

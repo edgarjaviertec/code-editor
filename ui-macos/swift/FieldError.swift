@@ -5,18 +5,15 @@ protocol BoxedField: NSView {}
 
 /// Borde rojo y globo con el motivo para cualquier vista.
 /// Aparece y se quita al momento; `delay` permite esperar a que se deje de escribir. El globo va arriba; con
-/// `below`, debajo, para los campos pegados al borde superior de la ventana. Con `warning` va en amarillo:
-/// avisa de algo que no impide seguir.
+/// `below`, debajo, para los campos pegados al borde superior de la ventana.
 enum FieldError {
     private static var states: [ObjectIdentifier: State] = [:]
 
-    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0, below: Bool = false,
-                     warning: Bool = false) {
+    static func show(_ message: String, on control: NSView, delay: TimeInterval = 0, below: Bool = false) {
         let key = ObjectIdentifier(control)
         let state = states[key] ?? State(control)
         states[key] = state
         state.below = below
-        state.colors = warning ? amber : error
         state.schedule(message, after: delay)
     }
 
@@ -45,8 +42,6 @@ enum FieldError {
 
     private static let error = Colors(field: rgb(224, 82, 82), fill: rgb(255, 242, 243),
                                       edge: rgb(237, 155, 163), text: rgb(60, 30, 30))
-    private static let amber = Colors(field: rgb(214, 158, 0), fill: rgb(255, 248, 220),
-                                      edge: rgb(232, 196, 84), text: rgb(70, 52, 0))
     private static let gap: CGFloat = 8
 
     private final class Border: NSView {
@@ -57,7 +52,7 @@ enum FieldError {
         private weak var control: NSView?
         private var pending: Timer?
         var below = false
-        var colors = FieldError.error
+        let colors = FieldError.error
         private(set) var message = ""
         private var border: Border?
         private var panel: NSPanel?

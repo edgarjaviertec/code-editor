@@ -63,6 +63,37 @@ const char *ce_server_test_fingerprint(const CEServerTest *test);
 const char *ce_server_test_detail(const CEServerTest *test);
 void ce_server_test_free(CEServerTest *test);
 
+/* El árbol de una conexión. Todo se llama desde un hilo salvo ce_remote_load_run. */
+typedef struct CERemoteTree CERemoteTree;
+typedef struct CERemoteLoad CERemoteLoad;
+enum { CE_ROW_FILE = 0, CE_ROW_DIRECTORY = 1, CE_ROW_LOADING = 2, CE_ROW_EMPTY = 3 };
+typedef struct {
+    int kind;
+    const char *path;
+    const char *name;
+    int depth;
+    int expanded;
+} CERemoteRow;
+
+/* Tras una prueba con éxito, con su conexión; NULL si no la hay. */
+CERemoteTree *ce_remote_tree_new(const CEServerTest *test);
+void ce_remote_tree_free(CERemoteTree *tree);
+const char *ce_remote_tree_root(const CERemoteTree *tree);
+/* Vuelve a calcular las filas: lo que presta get vale hasta la siguiente llamada a count. */
+int ce_remote_tree_count(CERemoteTree *tree);
+int ce_remote_tree_get(const CERemoteTree *tree, int index, CERemoteRow *out);
+int ce_remote_tree_expanded(const CERemoteTree *tree, const char *path);
+int ce_remote_tree_refreshing(const CERemoteTree *tree);
+/* Despliega o pliega; 1 si hay que leer la carpeta. */
+int ce_remote_tree_toggle(CERemoteTree *tree, const char *path);
+/* Con la raíz, actualiza todo. */
+CERemoteLoad *ce_remote_load_new(CERemoteTree *tree, const char *folder);
+/* Bloquea y no toca el árbol. Devuelve CE_REMOTE_OK o el fallo. */
+int ce_remote_load_run(CERemoteLoad *load);
+void ce_remote_load_apply(CERemoteLoad *load, CERemoteTree *tree);
+const char *ce_remote_load_detail(const CERemoteLoad *load);
+void ce_remote_load_free(CERemoteLoad *load);
+
 #ifdef __cplusplus
 }
 #endif

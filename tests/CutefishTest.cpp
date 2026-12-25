@@ -898,7 +898,9 @@ TEST_F(CutefishTest, ProjectSidebarLoadsAndRecyclesRows)
     // La fila 0 es el título «Carpetas».
     list->scrollToRow(5001);
     driver->layout();
-    // El clic cae en una fila reciclada y abre lo que muestra ahora.
+    // El clic cae en una fila reciclada: uno solo selecciona y el doble abre lo que muestra ahora.
+    ASSERT_TRUE(driver->clickText("f104999"));
+    EXPECT_TRUE(opened.empty());
     ASSERT_TRUE(driver->clickText("f104999"));
     EXPECT_EQ(opened, std::vector<std::string>{"f104999"});
     sidebar->activate(9999999);
