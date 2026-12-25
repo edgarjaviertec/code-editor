@@ -114,7 +114,7 @@ public:
     /// Sin cambiar la selección.
     void restoreFocus();
     /// Borde rojo y globo con el motivo; vacío, los quita.
-    void setError(const std::string &message, bool below = true);
+    void setError(const std::string &message);
     FieldError &error() { return m_error; }
     bool hasInputFocus() const;
     /// Vacío oculta el recuento.

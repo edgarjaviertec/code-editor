@@ -38,7 +38,7 @@ void drawFieldBox(ui::Painter &painter, const ui::RectF &bounds, bool focused, b
     const ui::Theme &theme = ui::Theme::current();
     const ui::Color background = fill ? *fill : theme.text.withAlpha(enabled ? 0.06 : 0.0);
     // En reposo no hay filo; apagado, solo el filo dice dónde está.
-    const ui::Color border = invalid ? ui::Color{0xe0, 0x52, 0x52, 0xff}
+    const ui::Color border = invalid ? FieldError::edge(focused)
         : focused                    ? theme.highlight
         : enabled                    ? background
                                      : theme.text.withAlpha(0.12);
@@ -237,12 +237,14 @@ protected:
     void focusIn(ui::FocusReason reason) override
     {
         ui::TextArea::focusIn(reason);
+        m_owner.error().restore();
         m_owner.requestPaint();
     }
 
     void focusOut() override
     {
         ui::TextArea::focusOut();
+        m_owner.error().hide();
         m_owner.requestPaint();
     }
 
@@ -306,6 +308,7 @@ private:
 SearchArea::SearchArea(const std::string &glyph, const std::string &placeholder)
 {
     registerEditorGlyphs();
+    m_error.focused = [this] { return hasInputFocus(); };
     m_icon = addChild<ui::Icon>(glyph, kGlyph);
     m_scroll = addChild<ui::ScrollView>();
     m_scroll->setScrollDirections(true, true);
@@ -344,9 +347,9 @@ void SearchArea::setText(const std::string &text)
     m_editor->setText(text);
 }
 
-void SearchArea::setError(const std::string &message, bool below)
+void SearchArea::setError(const std::string &message)
 {
-    m_error.show(*this, message, below);
+    m_error.show(*this, message);
     requestPaint();
 }
 

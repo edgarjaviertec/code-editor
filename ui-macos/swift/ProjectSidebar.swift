@@ -29,15 +29,22 @@ func textColored(_ name: String, _ description: String) -> NSImage {
     return image
 }
 
+/// Los símbolos anchos miden 19 puntos: en un hueco menor se encogen y se ven borrosos.
+private let iconWidth: CGFloat = 20
+
+private func fixIconSize(_ image: NSImageView) {
+    image.imageScaling = .scaleNone
+    image.widthAnchor.constraint(equalToConstant: iconWidth).isActive = true
+}
+
 /// NSOutlineView identifica sus filas por referencia: hay un objeto por fila.
 private final class Item {
     enum Kind {
         case section(String)
         case document(OpenDocument)
         case node(ProjectRow)
-        /// Lo remoto: el perfil, su carpeta raíz, una fila del árbol y la espera de todo el árbol.
+        /// Lo remoto: el perfil, una fila del árbol y la espera de todo el árbol.
         case server(String)
-        case path(String)
         case remote(RemoteTree.Row)
         case connecting
         /// Bajo una carpeta sin nada, local o remota.
@@ -61,7 +68,7 @@ private final class Item {
     /// Las que empiezan donde el galón: no son parte del árbol.
     var isFlush: Bool {
         switch kind {
-        case .server, .path, .connecting: return true
+        case .server, .connecting: return true
         default: return false
         }
     }
@@ -308,7 +315,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             kept[key] = item
             return item
         }
-        var roots = [item("server", .server(remote.name)), item("path", .path(remote.root))]
+        var roots = [item("server", .server(remote.name))]
         if remote.isRefreshing {
             roots.append(item("connecting", .connecting))
         } else {
@@ -441,7 +448,6 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     // El título queda arriba de su fila: el resto del alto es el margen inferior.
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
         guard let item = item as? Item else { return 24 }
-        if case .path = item.kind { return 20 }
         return item.isSection ? 28 : 24
     }
 
@@ -498,21 +504,6 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             let cell = ServerNameCell(name)
             cell.onEject = { [weak self] in DispatchQueue.main.async { self?.disconnect?() } }
             return cell
-        case .path(let path):
-            let text = NSTextField(labelWithString: path)
-            text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            text.textColor = .secondaryLabelColor
-            text.lineBreakMode = .byTruncatingMiddle
-            let cell = NSTableCellView()
-            cell.toolTip = path
-            text.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(text)
-            NSLayoutConstraint.activate([
-                text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-                text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
-                text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
-            ])
-            return cell
         case .connecting:
             return WaitingCell(localized("Connecting…"), centered: true)
         case .empty:
@@ -559,10 +550,10 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         }
         cell.imageView = image
         cell.textField = text
+        fixIconSize(image)
         NSLayoutConstraint.activate([
             image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
             image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 18),
             text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
             text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
             text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
@@ -579,7 +570,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         cell.addSubview(text)
         NSLayoutConstraint.activate([
             // Donde empieza el icono de un archivo de la carpeta.
-            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
             text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
         ])
         return cell
@@ -594,7 +585,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
                                     keyEquivalent: "")
             item.target = self
             item.representedObject = row.kind == Int(CE_ROW_DIRECTORY) && row.expanded ? row.path : nil
-        case .server, .path:
+        case .server:
             menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
                          keyEquivalent: "").target = self
         default: break
@@ -657,13 +648,13 @@ private final class DocumentCell: NSTableCellView {
         }
         imageView = image
         textField = text
+        fixIconSize(image)
         NSLayoutConstraint.activate([
             close.leadingAnchor.constraint(equalTo: leadingAnchor),
             close.centerYAnchor.constraint(equalTo: centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 14),
             image.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 2),
             image.centerYAnchor.constraint(equalTo: centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 18),
             text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
             text.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             text.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -762,10 +753,10 @@ private final class ServerNameCell: NSTableCellView {
         }
         textField = text
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        fixIconSize(image)
         NSLayoutConstraint.activate([
             image.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             image.centerYAnchor.constraint(equalTo: centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 18),
             text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
             text.centerYAnchor.constraint(equalTo: centerYAnchor),
             eject.leadingAnchor.constraint(equalTo: text.trailingAnchor, constant: 8),

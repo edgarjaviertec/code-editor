@@ -70,7 +70,7 @@ protected:
 private:
     class Row;
     struct Entry {
-        enum class Kind { Section, Document, Node, Server, Path, Remote, Connecting, Empty } kind;
+        enum class Kind { Section, Document, Node, Server, Remote, Connecting, Empty } kind;
         std::size_t index = 0;
         const char *title = "";
         /// Solo en `Empty`: `index` es la fila de la carpeta local; las remotas van como `Remote`.

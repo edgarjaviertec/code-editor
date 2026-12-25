@@ -412,6 +412,8 @@ private:
     {
         clearError();
         m_errorField = at;
+        // El motivo solo se ve con el foco en su campo.
+        at->focus();
         at->setError(message);
     }
 

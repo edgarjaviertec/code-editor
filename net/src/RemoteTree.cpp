@@ -95,12 +95,22 @@ std::vector<TreeRow> Tree::rows() const
                 self(self, path, depth + 1);
         }
     };
-    add(add, m_root, 0);
+    const std::size_t slash = m_root.find_last_of('/');
+    const std::string name = m_root == "/" || slash == std::string::npos ? m_root : m_root.substr(slash + 1);
+    rows.push_back({TreeRow::Kind::Directory, m_root, name, 0, m_rootExpanded});
+    if (m_rootExpanded)
+        add(add, m_root, 1);
     return rows;
 }
 
 bool Tree::toggle(const std::string &path)
 {
+    if (path == m_root) {
+        m_rootExpanded = !m_rootExpanded;
+        if (!m_rootExpanded)
+            m_expanded.clear();
+        return false;
+    }
     if (expanded(path)) {
         // Al plegar, las subcarpetas quedan plegadas.
         std::erase_if(m_expanded, [&](const std::string &other) { return other == path || inside(other, path); });

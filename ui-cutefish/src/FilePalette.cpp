@@ -88,7 +88,10 @@ constexpr double kLineButton = 80;
 /// El campo reparte flechas, Enter y Escape a la paleta.
 class FilePalette::Field final : public ui::SearchField {
 public:
-    explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette) {}
+    explicit Field(FilePalette &palette) : ui::SearchField(tr("Go to File")), m_palette(palette)
+    {
+        m_error.focused = [this] { return hasFocus(); };
+    }
 
     void setHint(const std::string &hint) { setPlaceholder(hint); }
 
@@ -127,12 +130,14 @@ protected:
     void focusIn(ui::FocusReason reason) override
     {
         SearchField::focusIn(reason);
+        m_error.restore();
         requestPaint();
     }
 
     void focusOut() override
     {
         SearchField::focusOut();
+        m_error.hide();
         requestPaint();
     }
 
@@ -1233,7 +1238,7 @@ void FilePalette::startContentSearch()
         const std::string reason = !options.regex ? tr("No results")
             : text.find('\n') != std::string::npos ? tr("Regular expressions can't span lines")
                                                   : tr("Invalid regular expression");
-        m_contentField->setError(options.regex ? reason : std::string(), false);
+        m_contentField->setError(options.regex ? reason : std::string());
         fail(reason);
         return;
     }

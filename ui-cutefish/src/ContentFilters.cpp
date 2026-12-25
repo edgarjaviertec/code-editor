@@ -100,11 +100,13 @@ protected:
     void focusIn(ui::FocusReason reason) override
     {
         TextField::focusIn(reason);
+        m_owner.error().restore();
         m_owner.requestPaint();
     }
     void focusOut() override
     {
         TextField::focusOut();
+        m_owner.error().hide();
         m_owner.requestPaint();
     }
 
@@ -115,6 +117,7 @@ private:
 FilterField::FilterField(const std::string &placeholder)
 {
     m_input = addChild<Input>(*this);
+    m_error.focused = [this] { return m_input->hasFocus(); };
     m_input->setPlaceholder(placeholder);
     m_input->setTextMargins(10, 4);
     m_input->onTextChanged = [this] {

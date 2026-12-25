@@ -55,8 +55,12 @@ public:
 
     const std::shared_ptr<Browser> &browser() const { return m_browser; }
     const std::string &root() const { return m_root; }
+    /// La primera fila es la carpeta raíz, con su nombre; lo demás va un nivel dentro.
     std::vector<TreeRow> rows() const;
-    bool expanded(const std::string &path) const { return m_expanded.count(path) != 0; }
+    bool expanded(const std::string &path) const
+    {
+        return path == m_root ? m_rootExpanded : m_expanded.count(path) != 0;
+    }
     /// Despliega o pliega. True si hace falta leer la carpeta: quien llama crea un `TreeLoad` con ella.
     bool toggle(const std::string &path);
     /// Se está actualizando todo: en lugar del árbol va un indicador.
@@ -69,6 +73,7 @@ private:
     std::map<std::string, std::vector<Entry>> m_listed;
     std::set<std::string> m_expanded;
     std::set<std::string> m_loading;
+    bool m_rootExpanded = true;
 };
 
 /// Lee una carpeta y las desplegadas dentro de ella. Se crea y se aplica en el hilo de la interfaz;

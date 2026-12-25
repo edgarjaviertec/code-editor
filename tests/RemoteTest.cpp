@@ -667,13 +667,13 @@ TEST_P(RemoteServer, BrowsesAsATree)
             text += std::to_string(row.depth) + row.name + " ";
         return text;
     };
-    // Carpetas primero, con los ocultos a la vista.
-    EXPECT_EQ(names(), "0b 0.oculto 0a.txt ");
+    // La carpeta conectada encabeza el árbol, abierta; dentro, carpetas primero y con los ocultos a la vista.
+    EXPECT_EQ(names(), "0arbol 1b 1.oculto 1a.txt ");
 
     const std::string b = at("arbol/b"), c = at("arbol/b/c");
     ASSERT_TRUE(tree.toggle(b));
     TreeLoad first(tree, b);
-    EXPECT_EQ(tree.rows()[1].kind, TreeRow::Kind::Loading);
+    EXPECT_EQ(tree.rows()[2].kind, TreeRow::Kind::Loading);
     ASSERT_TRUE(first.run());
     first.apply(tree);
     ASSERT_TRUE(tree.toggle(c));
@@ -681,7 +681,7 @@ TEST_P(RemoteServer, BrowsesAsATree)
     ASSERT_TRUE(second.run());
     second.apply(tree);
     // «c» no tiene nada: lleva su fila de aviso.
-    EXPECT_EQ(names(), "0b 1c 2 0.oculto 0a.txt ");
+    EXPECT_EQ(names(), "0arbol 1b 2c 3 1.oculto 1a.txt ");
 
     // Plegar olvida lo desplegado dentro y no vuelve a leer.
     EXPECT_FALSE(tree.toggle(b));
@@ -695,7 +695,7 @@ TEST_P(RemoteServer, BrowsesAsATree)
     ASSERT_TRUE(all.run());
     all.apply(tree);
     EXPECT_FALSE(tree.refreshing());
-    EXPECT_EQ(names(), "0b 1c 1nuevo 0.oculto 0a.txt ");
+    EXPECT_EQ(names(), "0arbol 1b 2c 2nuevo 1.oculto 1a.txt ");
 
     // Una carpeta que ya no está se informa y queda sin desplegar.
     ASSERT_TRUE(session->removeDirectory(c, cancel));
@@ -705,6 +705,13 @@ TEST_P(RemoteServer, BrowsesAsATree)
     EXPECT_FALSE(gone.run());
     gone.apply(tree);
     EXPECT_FALSE(tree.expanded(c));
+
+    // Plegar la carpeta conectada deja solo su fila y olvida lo desplegado dentro.
+    EXPECT_FALSE(tree.toggle(tree.root()));
+    EXPECT_EQ(names(), "0arbol ");
+    EXPECT_FALSE(tree.expanded(b));
+    EXPECT_FALSE(tree.toggle(tree.root()));
+    EXPECT_EQ(names(), "0arbol 1b 1.oculto 1a.txt ");
 
     // La limpieza común solo quita archivos: las carpetas se quitan aquí, de dentro afuera.
     for (const char *file : {"arbol/a.txt", "arbol/.oculto", "arbol/b/nuevo"})

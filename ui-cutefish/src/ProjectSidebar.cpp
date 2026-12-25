@@ -93,8 +93,6 @@ public:
             text = tr("Empty");
         } else if (entry.kind == Entry::Kind::Server) {
             text = m_sidebar.m_remoteName;
-        } else if (entry.kind == Entry::Kind::Path) {
-            text = tip = m_sidebar.m_remote->root();
         } else if (entry.kind == Entry::Kind::Connecting) {
             text = tr("Connecting…");
         } else if (entry.kind == Entry::Kind::Remote) {
@@ -135,8 +133,7 @@ public:
             return !m_sidebar.m_remote;
         if (m_entry.kind == Entry::Kind::Remote)
             return !m_sidebar.m_remote || m_entry.index >= m_sidebar.m_remoteRows.size();
-        if (m_entry.kind == Entry::Kind::Server || m_entry.kind == Entry::Kind::Path
-            || m_entry.kind == Entry::Kind::Connecting)
+        if (m_entry.kind == Entry::Kind::Server || m_entry.kind == Entry::Kind::Connecting)
             return !m_sidebar.m_remote;
         return false;
     }
@@ -188,7 +185,7 @@ protected:
             // Sobre una carpeta desplegada se actualiza ella; en lo demás, todo.
             const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
             m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(), *this, event.position);
-        } else if (m_entry.kind == Entry::Kind::Server || m_entry.kind == Entry::Kind::Path) {
+        } else if (m_entry.kind == Entry::Kind::Server) {
             m_sidebar.showRemoteMenu(m_sidebar.m_remote->root(), *this, event.position);
         }
     }
@@ -252,7 +249,6 @@ private:
         const double width = geometry().width;
         const double height = geometry().height;
         const bool section = m_entry.kind == Entry::Kind::Section;
-        const bool path = m_entry.kind == Entry::Kind::Path;
         const bool connecting = m_entry.kind == Entry::Kind::Connecting;
         const bool loading = m_entry.kind == Entry::Kind::Remote
             && m_sidebar.m_remoteRows[m_entry.index].kind == editor::remote::TreeRow::Kind::Loading;
@@ -260,14 +256,14 @@ private:
         const bool nothing = m_entry.kind == Entry::Kind::Empty
             || (m_entry.kind == Entry::Kind::Remote
                 && m_sidebar.m_remoteRows[m_entry.index].kind == editor::remote::TreeRow::Kind::Empty);
-        const ui::Color color = section || path || waiting || nothing ? theme.disabledText : theme.text;
+        const ui::Color color = section || waiting || nothing ? theme.disabledText : theme.text;
         double x = kInset + 6;
 
         m_lead->setVisible(false);
         m_eject->setVisible(m_entry.kind == Entry::Kind::Server);
         m_spinner->setVisible(waiting);
         m_spinner->setActive(waiting);
-        m_icon->setVisible(!section && !path && !waiting && !nothing);
+        m_icon->setVisible(!section && !waiting && !nothing);
         if (m_entry.kind == Entry::Kind::Document) {
             const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
             m_lead->setIconName("close");
@@ -557,7 +553,6 @@ void ProjectSidebar::refreshRows()
     if (m_remote) {
         m_entries.push_back({Entry::Kind::Section, 0, tr("Remote")});
         m_entries.push_back({Entry::Kind::Server});
-        m_entries.push_back({Entry::Kind::Path});
         if (m_remote->refreshing()) {
             m_entries.push_back({Entry::Kind::Connecting});
         } else {

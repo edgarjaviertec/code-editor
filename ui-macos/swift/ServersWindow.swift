@@ -580,6 +580,8 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         clearError()
         marked = view
         FieldError.hide(on: view)
+        // El motivo solo se ve con el foco en su campo.
+        view.window?.makeFirstResponder(view)
         FieldError.show(message, on: view)
     }
 

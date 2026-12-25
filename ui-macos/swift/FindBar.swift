@@ -373,7 +373,7 @@ final class FindBar: NSView {
             query.countText = ""
             status.stringValue = ""
             status.isHidden = true
-            FieldError.show(patternError, on: query, below: true)
+            FieldError.show(patternError, on: query)
         case Int32(CE_CANCELLED): message(localized("Search cancelled"))
         case Int32(CE_LIMIT_EXCEEDED):
             message(localized("Costly expression"), detail: localized("The expression takes too long to evaluate. Simplify it; avoid nested repetitions such as (a+)+."))
