@@ -67,10 +67,15 @@ public:
     Status publish(bool overwrite, FileState &state);
 
 private:
+    /// Tras un corte al publicar, mira si el servidor ya tiene lo que se envió.
+    Status settle(Session &session, const CancelFlag &cancel);
+
     std::shared_ptr<Browser> m_browser;
     std::string m_path, m_local;
     FileStamp m_stamp;
     bool m_unverifiedAccepted = false;
+    /// La última subida se cortó sin saber si llegó a publicarse; lo enviado está en «.sent».
+    bool m_uncertain = false;
 };
 
 }

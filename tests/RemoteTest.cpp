@@ -287,6 +287,129 @@ protected:
     CancelFlag cancel = false;
 };
 
+namespace {
+
+/// Un solo archivo en memoria cuyo renombrado llega a hacerse pero se queda sin respuesta.
+class CutSession final : public editor::remote::Session {
+public:
+    struct Files {
+        std::map<std::string, std::pair<std::string, std::int64_t>> content;
+        std::int64_t clock = 0;
+        bool cutRename = false;
+        int uploads = 0;
+    };
+    explicit CutSession(Files &files) : m_files(files) {}
+
+    editor::remote::Status connect(const editor::remote::CancelFlag &) override { return {}; }
+    void disconnect() override {}
+    std::string home() const override { return "/"; }
+    std::unique_ptr<Session> another() const override { return std::make_unique<CutSession>(m_files); }
+    editor::remote::Status list(const std::string &, std::vector<editor::remote::Entry> &,
+                                const editor::remote::CancelFlag &) override { return {}; }
+    editor::remote::Status stat(const std::string &path, editor::remote::Entry &out,
+                                const editor::remote::CancelFlag &) override
+    {
+        const auto found = m_files.content.find(path);
+        if (found == m_files.content.end())
+            return {editor::remote::Error::NotFound};
+        out = {};
+        out.name = editor::remote::fileName(path);
+        out.type = editor::remote::Entry::Type::File;
+        out.size = found->second.first.size();
+        out.modified = found->second.second;
+        return {};
+    }
+    editor::remote::Status read(const std::string &path, const editor::remote::Sink &sink,
+                                const editor::remote::CancelFlag &, const editor::remote::Progress &) override
+    {
+        const std::string &data = m_files.content[path].first;
+        sink(data.data(), data.size());
+        return {};
+    }
+    editor::remote::Status write(const std::string &path, const editor::remote::Source &source, std::uint64_t,
+                                 const editor::remote::CancelFlag &, const editor::remote::Progress &) override
+    {
+        std::string data;
+        char block[64];
+        for (std::ptrdiff_t got; (got = source(block, sizeof block)) > 0;)
+            data.append(block, static_cast<std::size_t>(got));
+        m_files.content[path] = {data, ++m_files.clock};
+        m_files.uploads += !data.empty();
+        return {};
+    }
+    editor::remote::Status makeDirectory(const std::string &, const editor::remote::CancelFlag &) override { return {}; }
+    editor::remote::Status rename(const std::string &from, const std::string &to, bool,
+                                  const editor::remote::CancelFlag &) override
+    {
+        m_files.content[to] = m_files.content[from];
+        m_files.content.erase(from);
+        if (std::exchange(m_files.cutRename, false))
+            return {editor::remote::Error::Network};
+        return {};
+    }
+    editor::remote::Status removeFile(const std::string &path, const editor::remote::CancelFlag &) override
+    {
+        m_files.content.erase(path);
+        return {};
+    }
+    editor::remote::Status removeDirectory(const std::string &, const editor::remote::CancelFlag &) override { return {}; }
+    editor::remote::Status setMode(const std::string &, std::uint32_t, const editor::remote::CancelFlag &) override
+    {
+        return {};
+    }
+
+private:
+    Files &m_files;
+};
+
+}
+
+TEST(Remote, RecognizesWhatItPublishedBeforeTheCut)
+{
+    using editor::remote::FileState;
+    CutSession::Files files;
+    files.content["/a.txt"] = {"uno", ++files.clock};
+    const auto local = std::filesystem::temp_directory_path() / "ce-corte-publicado.txt";
+    editor::remote::OpenFile file(
+        std::make_shared<editor::remote::Browser>(std::make_shared<CutSession>(files)), "/a.txt", local.string());
+    ASSERT_TRUE(file.fetch());
+    const auto save = [&](const char *text) {
+        std::ofstream(local, std::ios::trunc) << text;
+        ASSERT_TRUE(file.snapshot());
+    };
+    FileState state = FileState::Unchanged;
+
+    save("dos");
+    files.cutRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    // Reintentar lo mismo: ya está, ni conflicto ni otra subida.
+    EXPECT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Unchanged);
+    EXPECT_EQ(files.uploads, 1);
+
+    // Se siguió editando antes de reintentar: sube lo nuevo sin preguntar.
+    save("tres");
+    files.cutRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    save("cuatro");
+    EXPECT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Unchanged);
+    EXPECT_EQ(files.content["/a.txt"].first, "cuatro");
+
+    // Si otro escribió después del corte, sigue siendo un conflicto.
+    save("cinco");
+    files.cutRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    files.content["/a.txt"] = {"ajeno", ++files.clock};
+    EXPECT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Changed);
+    EXPECT_EQ(files.content["/a.txt"].first, "ajeno");
+
+    std::error_code ignored;
+    for (const char *suffix : {"", ".upload", ".sent"})
+        std::filesystem::remove(local.string() + suffix, ignored);
+}
+
 TEST_P(RemoteServer, TransfersListsAndRenames)
 {
     std::string big(3 * 1024 * 1024 + 7, 'x');

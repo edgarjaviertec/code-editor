@@ -1,8 +1,10 @@
 #include "editor/RemoteFile.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 
 namespace editor::remote {
@@ -35,6 +37,14 @@ Status writeFile(Session &session, const std::string &local, const std::string &
         input.read(data, static_cast<std::streamsize>(capacity));
         return input.bad() ? -1 : static_cast<std::ptrdiff_t>(input.gcount());
     }, size, cancel, progress);
+}
+
+bool sameContent(const std::string &first, const std::string &second)
+{
+    std::ifstream one(fs::path(first), std::ios::binary), other(fs::path(second), std::ios::binary);
+    std::error_code failed;
+    return one && other && fs::file_size(first, failed) == fs::file_size(second, failed)
+        && std::equal(std::istreambuf_iterator<char>(one), {}, std::istreambuf_iterator<char>(other));
 }
 
 }
@@ -163,10 +173,48 @@ Status OpenFile::snapshot()
     return failed ? Status{Error::Failed, "local"} : Status{};
 }
 
+Status OpenFile::settle(Session &session, const CancelFlag &cancel)
+{
+    const std::string sent = m_local + ".sent", check = m_local + ".check";
+    Entry entry;
+    Status status = session.stat(m_path, entry, cancel);
+    std::error_code ignored;
+    // El tamaño descarta la mayoría sin descargar.
+    if (status && entry.type == Entry::Type::File && entry.size == fs::file_size(sent, ignored)) {
+        FileStamp stamp;
+        status = download(session, m_path, check, stamp, cancel);
+        if (status && sameContent(sent, check))
+            m_stamp = stamp;
+        fs::remove(check, ignored);
+    }
+    if (status || status.error == Error::NotFound) {
+        m_uncertain = false;
+        return {};
+    }
+    return status;
+}
+
 Status OpenFile::publish(bool overwrite, FileState &state)
 {
     return m_browser->run([&](Session &session, const CancelFlag &cancel) {
         state = FileState::Unchanged;
+        std::error_code ignored;
+        const std::string pending = m_local + ".upload", sent = m_local + ".sent";
+        if (m_uncertain) {
+            Status status = settle(session, cancel);
+            if (status.error == Error::Network && !cancel)
+                status = settle(session, cancel);
+            if (!status)
+                return status;
+            Entry entry;
+            // Ya está publicado justo esto: no hay nada que volver a subir.
+            if (sameContent(pending, sent) && session.stat(m_path, entry, cancel) && entry.size == m_stamp.size
+                && entry.modified == m_stamp.modified) {
+                fs::remove(pending, ignored);
+                fs::remove(sent, ignored);
+                return Status{};
+            }
+        }
         if (overwrite) {
             m_unverifiedAccepted = true;
         } else {
@@ -181,10 +229,14 @@ Status OpenFile::publish(bool overwrite, FileState &state)
             if (state != FileState::Unchanged)
                 return Status{};
         }
-        Status status = upload(session, m_local + ".upload", m_path, m_stamp, cancel, {}, m_stamp.mode);
-        std::error_code ignored;
+        Status status = upload(session, pending, m_path, m_stamp, cancel, {}, m_stamp.mode);
+        // El corte pudo llegar después del renombrado.
+        m_uncertain = (status.error == Error::Network || status.error == Error::Cancelled)
+            && fs::copy_file(pending, sent, fs::copy_options::overwrite_existing, ignored);
+        if (!m_uncertain)
+            fs::remove(sent, ignored);
         if (status)
-            fs::remove(m_local + ".upload", ignored);
+            fs::remove(pending, ignored);
         return status;
     });
 }
