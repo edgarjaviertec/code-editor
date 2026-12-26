@@ -231,6 +231,11 @@ void RemoteEdits::upload(editor::DocumentId id, std::function<void(bool)> done)
         return;
     }
     Edit &edit = found->second;
+    // Un guardado nuevo vuelve a intentarlo, y si sigue sin red vuelve a avisar.
+    if (std::none_of(m_edits.begin(), m_edits.end(), [&edit](const auto &other) {
+            return other.second.profile == edit.profile && other.second.uploading;
+        }))
+        m_lost.erase(edit.profile);
     edit.unsent = true;
     if (done)
         edit.waiting.push_back(std::move(done));
@@ -286,8 +291,10 @@ void RemoteEdits::finished(editor::DocumentId id, const remote::Status &status, 
     Edit &edit = found->second;
     edit.uploading = false;
     refresh(id);
+    if (status)
+        m_lost.erase(edit.profile);
     if (!status) {
-        failed(id, cause(status));
+        failed(id, cause(status), status.error == remote::Error::Network);
     } else if (state != remote::FileState::Unchanged) {
         conflict(id, state);
     } else if (edit.outdated) {
@@ -319,11 +326,11 @@ void RemoteEdits::resolve(editor::DocumentId id, bool published)
         done(published);
 }
 
-void RemoteEdits::failed(editor::DocumentId id, const std::string &reason)
+void RemoteEdits::failed(editor::DocumentId id, const std::string &reason, bool network)
 {
     whenIdle = nullptr;
     if (MainWindow *busy = m_files.windowOf(id); busy && busy->hasDialog()) {
-        busy->whenNoDialog([this, id, reason] { failed(id, reason); });
+        busy->whenNoDialog([this, id, reason, network] { failed(id, reason, network); });
         return;
     }
     MainWindow *host = m_files.windowOf(id);
@@ -331,8 +338,13 @@ void RemoteEdits::failed(editor::DocumentId id, const std::string &reason)
     if (!host || found == m_edits.end())
         return resolve(id, false);
     const std::string path = found->second.file->path();
-    host->ask(i18n::format(tr("Could not upload “{name}”"), {{"name", name(path)}}), path + "\n\n" + reason,
-              {tr("Cancel"), tr("Save a Local Copy…"), tr("Retry")}, [this, id](int choice) {
+    // Sigue pendiente, con su nube.
+    if (network && !m_lost.insert(found->second.profile).second)
+        return resolve(id, false);
+    host->ask(network ? i18n::format(tr("Connection to {name} lost"), {{"name", found->second.server}})
+                      : i18n::format(tr("Could not upload “{name}”"), {{"name", name(path)}}),
+              path + "\n\n" + reason,
+              {tr("Cancel"), tr("Save a Local Copy…"), network ? tr("Reconnect") : tr("Retry")}, [this, id](int choice) {
         if (choice == 2)
             start(id, false);
         else if (choice == 1)

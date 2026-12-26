@@ -546,6 +546,12 @@ void ServerPalette::pick(const remote::Profile &profile)
             store.showWindow(*owner);
         return;
     }
+    // Cambiar de servidor pasa primero por la desconexión, con sus preguntas.
+    if (m_tree && onSwitch) {
+        close();
+        onSwitch([this, profile] { later([this, profile] { pick(profile); }); });
+        return;
+    }
     const std::optional<std::string> password = store.passwords.get(profile);
     if (!password)
         askPassword(profile);

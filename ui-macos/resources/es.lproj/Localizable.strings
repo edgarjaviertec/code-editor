@@ -326,3 +326,5 @@
 "The server copy will be duplicated" = "Se duplicará la copia del servidor";
 "“%@” has unsaved changes, which the copy will not include." = "«%@» tiene cambios sin subir, que la copia no incluirá.";
 "Could not complete the operation" = "No se pudo completar la operación";
+"Connection to %@ lost" = "Se perdió la conexión con %@";
+"Reconnect" = "Reconectar";

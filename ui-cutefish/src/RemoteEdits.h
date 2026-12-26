@@ -82,7 +82,7 @@ private:
     void start(editor::DocumentId id, bool overwrite);
     void finished(editor::DocumentId id, const editor::remote::Status &status, editor::remote::FileState state);
     void resolve(editor::DocumentId id, bool published);
-    void failed(editor::DocumentId id, const std::string &reason);
+    void failed(editor::DocumentId id, const std::string &reason, bool network = false);
     void conflict(editor::DocumentId id, editor::remote::FileState state);
     void saveCopy(editor::DocumentId id);
     void notifyIdle();
@@ -91,6 +91,8 @@ private:
     FileActions &m_files;
     std::map<editor::DocumentId, Edit> m_edits;
     std::map<std::string, Fetch> m_fetching;
+    /// Perfiles cuyo aviso de conexión perdida ya salió: un solo aviso aunque fallen varias subidas.
+    std::set<std::string> m_lost;
     std::filesystem::path m_folder;
     std::uint64_t m_copies = 0;
 };

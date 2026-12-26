@@ -170,7 +170,11 @@ Status OpenFile::publish(bool overwrite, FileState &state)
         if (overwrite) {
             m_unverifiedAccepted = true;
         } else {
-            if (Status status = inspect(session, m_path, m_stamp, state, cancel); !status)
+            Status status = inspect(session, m_path, m_stamp, state, cancel);
+            // El servidor pudo cerrar la sesión por inactividad. Solo se ha leído: repetir vuelve a conectar.
+            if (status.error == Error::Network && !cancel)
+                status = inspect(session, m_path, m_stamp, state, cancel);
+            if (!status)
                 return status;
             if (state == FileState::Unverifiable && m_unverifiedAccepted)
                 state = FileState::Unchanged;

@@ -86,6 +86,8 @@ public:
     void saveAs(editor::DocumentId id, Done done = {});
     void closeDocument(editor::DocumentId id);
     void closeWindow(editor::WindowId id);
+    /// Pregunta por cada archivo sin publicar y solo con todo resuelto cierra las pestañas remotas y la conexión.
+    void disconnect(editor::WindowId id, std::function<void()> then = {});
     void quit();
 
 private:

@@ -19,6 +19,8 @@ final class RemoteEdits {
     /// Lo que se está trayendo, con la ventana que lo pidió.
     private var fetching: [String: (window: UInt64, name: String, number: Int)] = [:]
     private var copies = 0
+    /// Perfiles cuyo aviso de conexión perdida ya salió: un solo aviso aunque fallen varias subidas.
+    private var lost: Set<String> = []
     private unowned let host: MainWindow
     private let queue = DispatchQueue(label: "editor.remote-files", qos: .userInitiated, attributes: .concurrent)
     private lazy var folder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
@@ -118,7 +120,9 @@ final class RemoteEdits {
 
     /// Con la copia ya guardada. «done» recibe true solo si quedó publicada.
     func upload(_ id: UInt64, done: @escaping (Bool) -> Void) {
-        guard edits[id] != nil else { return done(false) }
+        guard let edit = edits[id] else { return done(false) }
+        // Un guardado nuevo vuelve a intentarlo, y si sigue sin red vuelve a avisar.
+        if !edits.values.contains(where: { $0.profile == edit.profile && $0.uploading }) { lost.remove(edit.profile) }
         edits[id]?.unsent = true
         edits[id]?.waiting.append(done)
         // La subida en marcha, al terminar, vuelve a empezar con lo último.
@@ -149,8 +153,10 @@ final class RemoteEdits {
         edits[id]?.uploading = false
         host.refresh(id)
         if result.error != Int(CE_REMOTE_OK) {
-            return failed(id, cause(result.error, detail: file.detail))
+            return failed(id, cause(result.error, detail: file.detail),
+                          lost: result.error == Int(CE_REMOTE_NETWORK))
         }
+        lost.remove(edit.profile)
         if result.state != Int(CE_FILE_UNCHANGED) {
             return conflict(id, state: result.state)
         }
@@ -166,12 +172,15 @@ final class RemoteEdits {
         waiting.forEach { $0(published) }
     }
 
-    private func failed(_ id: UInt64, _ reason: String) {
+    private func failed(_ id: UInt64, _ reason: String, lost network: Bool = false) {
         guard let edit = edits[id] else { return }
+        // Sigue pendiente, con su nube.
+        if network && !lost.insert(edit.profile).inserted { return resolve(id, false) }
         let alert = NSAlert()
-        alert.messageText = localized("Could not upload “%@”", (edit.file.path as NSString).lastPathComponent)
+        alert.messageText = network ? localized("Connection to %@ lost", edit.server)
+            : localized("Could not upload “%@”", (edit.file.path as NSString).lastPathComponent)
         alert.informativeText = edit.file.path + "\n\n" + reason
-        alert.addButton(withTitle: localized("Retry"))
+        alert.addButton(withTitle: network ? localized("Reconnect") : localized("Retry"))
         alert.addButton(withTitle: localized("Save a Local Copy…"))
         alert.addButton(withTitle: localized("Cancel"))
         switch alert.runModal() {

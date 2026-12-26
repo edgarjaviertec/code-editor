@@ -76,6 +76,18 @@ final class RemoteSessions {
             palette.close()
             return
         }
+        // Cambiar de servidor pasa primero por la desconexión, con sus preguntas.
+        if connections[window] != nil {
+            palette.close()
+            let target = window
+            return host.disconnect(target) { [weak self] in
+                // Otra hoja o aviso pudo cerrarse justo ahora.
+                DispatchQueue.main.async {
+                    self?.window = target
+                    self?.pick(profile)
+                }
+            }
+        }
         guard let password = store?.password(profile.id) else {
             return askPassword(profile)
         }

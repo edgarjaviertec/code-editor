@@ -669,6 +669,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
 
     m_remote = std::make_unique<ServerPalette>(m_window, static_cast<std::uint64_t>(m_id));
     m_remote->onManage = [this] { m_servers.open(m_window); };
+    m_remote->onSwitch = [this](std::function<void()> then) { m_files.disconnect(m_id, std::move(then)); };
     m_remote->onReport = [this](const std::string &title, const std::string &text) { report(title, text); };
     m_remote->onChanged = [this] {
         m_sidebar->setRemote(m_remote->tree(), m_remote->name());
@@ -1110,19 +1111,11 @@ void MainWindow::post(std::function<void()> task)
 
 void MainWindow::disconnect()
 {
-    for (const editor::DocumentId id : m_files.edits().documents(m_remote->profile())) {
-        if (m_files.isDirty(id)) {
-            report(tr("There are files that have not been uploaded"), tr("Save or close them before disconnecting."));
-            return;
-        }
-    }
-    if (m_files.transfers().isBusy(m_id)) {
-        m_files.askDuringTransfer(m_id, tr("Disconnect When Done"), tr("Stay Connected"), [this](bool succeeded) {
-            if (succeeded)
-                disconnect();
-        });
-        return;
-    }
+    m_files.disconnect(m_id);
+}
+
+void MainWindow::dropConnection()
+{
     m_remote->disconnect();
 }
 

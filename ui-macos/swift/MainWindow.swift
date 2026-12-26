@@ -169,19 +169,44 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     }
 
     func disconnect() {
-        guard let logical = currentLogicalWindow else { return }
-        let open = remote.profile(of: logical).map { edits.documents(of: $0) } ?? []
-        if open.contains(where: isDirty) {
-            let alert = NSAlert()
-            alert.messageText = localized("There are files that have not been uploaded")
-            alert.informativeText = localized("Save or close them before disconnecting.")
-            alert.runModal()
-            return
+        if let logical = currentLogicalWindow { disconnect(logical) }
+    }
+
+    /// Pregunta por cada archivo sin publicar y solo con todo resuelto cierra las pestañas remotas y la conexión.
+    /// Cancelar en cualquiera deja todo como está; lo ya guardado queda publicado.
+    func disconnect(_ logical: UInt64, then: @escaping () -> Void = {}) {
+        guard let profile = remote.profile(of: logical) else { return then() }
+        guard !transfers.isBusy(logical) else {
+            return askDuringTransfer(logical, proceed: localized("Disconnect When Done"),
+                                     stay: localized("Stay Connected")) { [weak self] succeeded in
+                if succeeded { self?.disconnect(logical, then: then) }
+            }
         }
-        guard transfers.isBusy(logical) else { return remote.disconnect(logical) }
-        askDuringTransfer(logical, proceed: localized("Disconnect When Done"), stay: localized("Stay Connected")) {
-            [weak self] succeeded in
-            if succeeded { self?.disconnect() }
+        resolve(edits.documents(of: profile).sorted()) { [weak self] in
+            guard let self = self else { return }
+            let remotes = self.edits.documents(of: profile)
+            // La ventana no se cierra con su última pestaña remota: queda una vacía.
+            let owned = self.windows.keys.filter { self.engine.tabOwner($0) == logical }
+            if !owned.isEmpty, owned.allSatisfy(remotes.contains), let id = owned.first {
+                self.selectDocument(id)
+                self.newDocument(inNewWindow: false)
+            }
+            remotes.forEach {
+                self.discard($0)
+                self.edits.forget($0)
+            }
+            self.remote.disconnect(logical)
+            then()
+        }
+    }
+
+    private func resolve(_ pending: [UInt64], then: @escaping () -> Void) {
+        guard let id = pending.first else { return then() }
+        let rest = Array(pending.dropFirst())
+        guard isDirty(id) else { return resolve(rest, then: then) }
+        files.confirmClose(id) { [weak self] proceed in
+            // La hoja debe cerrarse antes de la siguiente pregunta.
+            if proceed { DispatchQueue.main.async { self?.resolve(rest, then: then) } }
         }
     }
 

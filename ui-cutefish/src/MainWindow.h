@@ -47,6 +47,8 @@ public:
     std::shared_ptr<editor::remote::Tree> remoteTree() const { return m_remote->tree(); }
     std::string remoteProfile() const { return m_remote->profile(); }
     std::string remoteName() const { return m_remote->name(); }
+    /// Suelta la conexión sin preguntar; quien llama ya resolvió los archivos abiertos.
+    void dropConnection();
     /// Se niega mientras queden archivos suyos sin subir.
     void disconnect();
     /// La trae al frente.

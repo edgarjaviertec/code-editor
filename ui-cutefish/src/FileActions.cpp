@@ -514,6 +514,42 @@ void FileActions::closeWindow(editor::WindowId id)
     });
 }
 
+void FileActions::disconnect(editor::WindowId id, std::function<void()> then)
+{
+    MainWindow *host = window(id);
+    if (!host || !host->isConnected()) {
+        if (then)
+            then();
+        return;
+    }
+    if (m_transfers.isBusy(id)) {
+        askDuringTransfer(id, tr("Disconnect When Done"), tr("Stay Connected"), [this, id, then](bool succeeded) {
+            if (succeeded)
+                disconnect(id, then);
+        });
+        return;
+    }
+    const std::string profile = host->remoteProfile();
+    // Cancelar en cualquiera deja todo como está; lo ya guardado queda publicado.
+    confirmAll(m_edits.documents(profile), [this, id, profile, then](bool proceed) {
+        MainWindow *host = window(id);
+        if (!proceed || !host)
+            return;
+        const std::vector<editor::DocumentId> remotes = m_edits.documents(profile);
+        const auto tabs = m_engine.tabs().tabs(id);
+        // La ventana no se cierra con su última pestaña remota: queda una vacía.
+        if (std::all_of(tabs.begin(), tabs.end(), [&remotes](editor::DocumentId tab) {
+                return std::find(remotes.begin(), remotes.end(), tab) != remotes.end();
+            }))
+            newTab(*host);
+        for (const editor::DocumentId document : remotes)
+            discard(document);
+        host->dropConnection();
+        if (then)
+            then();
+    });
+}
+
 void FileActions::quit()
 {
     // Primero terminan las subidas; después se pregunta por lo que quede.

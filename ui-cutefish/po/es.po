@@ -946,3 +946,9 @@ msgstr "«{name}» tiene cambios sin subir, que la copia no incluirá."
 
 msgid "Could not complete the operation"
 msgstr "No se pudo completar la operación"
+
+msgid "Connection to {name} lost"
+msgstr "Se perdió la conexión con {name}"
+
+msgid "Reconnect"
+msgstr "Reconectar"

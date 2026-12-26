@@ -44,6 +44,8 @@ public:
     bool isOpen() const { return m_popup != nullptr; }
 
     std::function<void()> onManage;
+    /// Antes de conectar a otro servidor: desconectar y, si se completó, seguir.
+    std::function<void(std::function<void()> then)> onSwitch;
     std::function<void(const std::string &title, const std::string &text)> onReport;
     /// Cambió la conexión: el menú ofrece o no «Desconectar».
     std::function<void()> onChanged;
