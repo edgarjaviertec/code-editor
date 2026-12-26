@@ -155,6 +155,9 @@ public:
 
     bool canDrop(const ui::DropOffer &offer) const override { return m_owner.acceptsTab(offer); }
 
+    // Sin responder a cada movimiento, el toolkit rechaza la pestaña al soltarla.
+    uint32_t dragUpdate(const ui::DragEvent &) override { return ui::MoveAction; }
+
     uint32_t drop(const ui::DragEvent &event) override { return m_owner.receiveTab(event, -1); }
 
 protected:
