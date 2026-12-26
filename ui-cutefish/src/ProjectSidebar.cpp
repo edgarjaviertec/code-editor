@@ -16,6 +16,7 @@
 #include "ui/window.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace i18n = cutefish::i18n;
@@ -37,6 +38,8 @@ const char *fileGlyph = "editor-file";
 // Ancho pulsable del botón de expulsar.
 constexpr double kEjectWidth = 24;
 constexpr const char *kUriList = "text/uri-list";
+/// Lo que hay que mover el ratón para que un clic pase a ser arrastre.
+constexpr double kDragDistance = 8;
 
 void registerGlyphs()
 {
@@ -185,6 +188,9 @@ protected:
         if (stale())
             return;
         m_clicks = event.clickCount;
+        m_press.reset();
+        if (event.button == ui::MouseButton::Left && m_entry.kind == Entry::Kind::Remote)
+            m_press = event.position;
         if (event.button != ui::MouseButton::Right)
             return;
         if (m_entry.kind == Entry::Kind::Node) {
@@ -206,8 +212,21 @@ protected:
         }
     }
 
+    void pointerMove(const ui::PointerEvent &event) override
+    {
+        if (!m_press || stale()
+            || std::hypot(event.position.x - m_press->x, event.position.y - m_press->y) < kDragDistance)
+            return;
+        m_press.reset();
+        const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
+        using Kind = editor::remote::TreeRow::Kind;
+        if ((row.kind == Kind::File || row.kind == Kind::Directory) && m_sidebar.onDragOut)
+            m_sidebar.onDragOut(row.path, *this);
+    }
+
     void pointerRelease(const ui::PointerEvent &event) override
     {
+        m_press.reset();
         const bool inside = event.position.x >= 0 && event.position.y >= 0
             && event.position.x < geometry().width && event.position.y < geometry().height;
         if (event.button != ui::MouseButton::Left || !inside || stale())
@@ -378,6 +397,7 @@ private:
     ui::Icon *m_eject;
     Spinner *m_spinner;
     int m_clicks = 1;
+    std::optional<cutefish::ui::PointF> m_press;
     Entry m_entry{Entry::Kind::Section};
     bool m_hovered = false;
 };
@@ -759,7 +779,9 @@ void ProjectSidebar::dragEnter(const ui::DragEvent &event)
             return;
         std::vector<std::string> paths;
         for (const std::string &url : cutefish::base::url::parseUriList(data)) {
-            if (const auto path = cutefish::base::url::toLocalFile(url))
+            const auto path = cutefish::base::url::toLocalFile(url);
+            // Lo que sale del árbol no se vuelve a subir.
+            if (path && !(isDragCopy && isDragCopy(*path)))
                 paths.push_back(*path);
         }
         m_dragPaths = std::move(paths);

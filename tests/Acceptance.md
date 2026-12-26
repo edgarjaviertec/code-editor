@@ -182,3 +182,31 @@ estas cifras.
   no hay nada que optimizar en esa frontera con estos datos. El coste real está en el cliente
   (crear cadenas y componer glifos) y se mide en cada app.
 
+
+## Edición remota (FTP, FTPS y SFTP)
+
+Usar un servidor de ensayo y una carpeta desechable. `tests/remote_server.py` levanta uno local. Repetir en
+los dos sistemas.
+
+| Gesto | Esperado |
+| --- | --- |
+| Soltar un archivo local sobre una carpeta del árbol remoto | Se sube a esa carpeta |
+| Soltarlo sobre un archivo remoto | Se sube a su carpeta; el archivo bajo el puntero no cambia |
+| Soltarlo en el espacio libre de «Remoto» | Se sube a la raíz visible |
+| Soltarlo en el editor o en las carpetas locales | Se abre como antes, sin subir |
+| Arrastrar del árbol remoto al escritorio o a una carpeta | Llega una copia; el original sigue en el servidor |
+
+1. **Carpetas.** Subir y descargar una carpeta con varios niveles, un archivo oculto, una carpeta vacía y un
+   enlace simbólico; repetir sobre el mismo destino. *Esperado:* bytes iguales (`cmp`), el enlace omitido
+   con aviso y nada borrado en el destino.
+2. **Conflictos.** Subir varios archivos que ya existen. *Esperado:* Cancelar, Reemplazar, Omitir y «aplicar
+   a todos»; un destino abierto con cambios no se sobrescribe.
+3. **Indicador.** Copiar un archivo grande en cada sentido, con la barra lateral visible y oculta, y
+   cancelar con «×». *Esperado:* anillo en la barra lateral o en la de estado, nunca en las dos; no queda
+   ningún archivo a medias y en una carpeta se avisa de lo no copiado.
+4. **Operaciones.** Nuevo archivo y carpeta, renombrar, duplicar, copiar ruta y eliminar, con `.htaccess` y
+   nombres con espacios y acentos. *Esperado:* nunca sobrescribe; lo abierto exige cerrar su pestaña.
+5. **Cerrar y desconectar.** Con cambios sin publicar, y con una copia en curso, desconectar, cerrar la
+   ventana y salir. *Esperado:* pregunta antes; cancelar conserva la sesión y el texto.
+6. **Corte de red.** Cortar la conexión al guardar, seguir editando, recuperar la red y reconectar.
+   *Esperado:* un aviso, nada se publica solo y al guardar se comprueba el servidor.

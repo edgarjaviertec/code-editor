@@ -1,5 +1,8 @@
 # La búsqueda del toolkit queda aquí para que el motor no dependa de él.
 find_package(CutefishToolkit REQUIRED)
+find_package(PkgConfig REQUIRED)
+# La carpeta virtual del arrastre hacia fuera.
+pkg_check_modules(FUSE3 REQUIRED IMPORTED_TARGET fuse3)
 
 add_executable(code_editor_linux
     src/main.cpp
@@ -7,6 +10,7 @@ add_executable(code_editor_linux
     src/RemoteEdits.cpp
     src/RemoteTransfers.cpp
     src/RemoteOperations.cpp
+    src/DragOut.cpp
     src/TransferView.cpp
     src/PathBar.cpp
     src/FilePalette.cpp
@@ -32,7 +36,7 @@ target_compile_definitions(code_editor_linux PRIVATE
     EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}"
     EDITOR_EXECUTABLE="${EDITOR_EXECUTABLE}"
 )
-target_link_libraries(code_editor_linux PRIVATE editor_core editor_remote Cutefish::Toolkit)
+target_link_libraries(code_editor_linux PRIVATE editor_core editor_remote Cutefish::Toolkit PkgConfig::FUSE3)
 
 # Instalación (también la usa CPack, ver cmake/Package.cmake). El nombre del ejecutable, el del
 # escritorio y el del icono salen de Product.cmake para que un cambio de nombre no toque nada más.

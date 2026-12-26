@@ -167,6 +167,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     var operate: ((RemoteAction, String) -> Void)?
     /// Archivos soltados sobre una carpeta remota.
     var uploadDropped: (([URL], String) -> Void)?
+    /// Una fila remota soltada fuera: descargarla en esa dirección y avisar al terminar.
+    var deliver: ((String, URL, @escaping (Bool) -> Void) -> Void)?
     var openRemote: ((String) -> Void)?
     var remote: RemoteTree? {
         didSet {
@@ -225,6 +227,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         menu.delegate = self
         outline.menu = menu
         outline.registerForDraggedTypes([.fileURL])
+        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
 
         scroll.documentView = outline
         scroll.drawsBackground = false
@@ -303,6 +306,16 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         guard row >= title else { return nil }
         guard let node = (outline.item(atRow: row) as? Item)?.remote else { return remote.root }
         return node.kind == Int(CE_ROW_FILE) ? (node.path as NSString).deletingLastPathComponent : node.path
+    }
+
+    /// Las filas remotas salen como promesa de archivo: se descargan al soltarlas.
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+        guard case .remote(let row) = (item as? Item)?.kind,
+              row.kind != Int(CE_ROW_LOADING), row.kind != Int(CE_ROW_EMPTY), row.path != "/" else { return nil }
+        let type = row.kind == Int(CE_ROW_DIRECTORY) ? "public.folder" : "public.data"
+        let promise = NSFilePromiseProvider(fileType: type, delegate: self)
+        promise.userInfo = row.path
+        return promise
     }
 
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
@@ -956,4 +969,21 @@ private final class WaitingCell: NSTableCellView {
     }
 
     required init?(coder: NSCoder) { fatalError("La fila se crea solo desde código") }
+}
+
+extension ProjectSidebar: NSFilePromiseProviderDelegate {
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        ((provider.userInfo as? String ?? "") as NSString).lastPathComponent
+    }
+
+    func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { .main }
+
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+                             completionHandler: @escaping (Error?) -> Void) {
+        guard let path = provider.userInfo as? String, let deliver = deliver else {
+            return completionHandler(CocoaError(.userCancelled))
+        }
+        // Con un fallo no se entrega nada a medias: quien recibe lo da por cancelado.
+        deliver(path, url) { completionHandler($0 ? nil : CocoaError(.userCancelled)) }
+    }
 }

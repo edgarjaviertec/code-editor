@@ -90,6 +90,19 @@ std::unique_ptr<Tree> Tree::branch(const std::string &folder) const
     return tree;
 }
 
+const Entry *Tree::entry(const std::string &path) const
+{
+    const auto folder = m_listed.find(parentPath(path));
+    if (folder == m_listed.end())
+        return nullptr;
+    const std::string name = fileName(path);
+    for (const Entry &entry : folder->second) {
+        if (entry.name == name)
+            return &entry;
+    }
+    return nullptr;
+}
+
 std::vector<TreeRow> Tree::rows() const
 {
     std::vector<TreeRow> rows;

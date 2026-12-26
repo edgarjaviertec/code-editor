@@ -491,8 +491,111 @@ void FileActions::askDuringTransfer(editor::WindowId id, const std::string &proc
               });
 }
 
+void FileActions::askDuringDrag(editor::WindowId id, const std::string &proceed, const std::string &stay,
+                                std::function<void()> then)
+{
+    MainWindow *host = window(id);
+    if (!host)
+        return;
+    host->window().activate();
+    host->ask(tr("A transfer is in progress"), tr("You can continue when it finishes."), {stay, proceed},
+              [this, id, then](int choice) {
+                  if (choice != 1)
+                      return;
+                  if (!m_dragOut.copying(id))
+                      return then();
+                  m_dragWaiting[id] = then;
+              });
+}
+
+std::optional<std::string> FileActions::startDrag(std::unique_ptr<editor::remote::Session> session,
+                                                  const std::string &path, const editor::remote::Entry &entry,
+                                                  editor::WindowId window)
+{
+    if (!m_dragOut.onActivity) {
+        // El aviso llega desde el hilo del montaje: el reloj se arranca en el de la interfaz.
+        m_dragOut.onActivity = [this, loop = cutefish::base::EventLoop::current()->handle()] {
+            loop.post([this] { m_dragTicker.start(std::chrono::milliseconds{100}); });
+        };
+        m_dragTicker.onTimeout = [this] {
+            const bool running = m_dragOut.active();
+            for (const editor::WindowId id : m_dragWindows)
+                publishTransfer(id);
+            std::vector<std::function<void()>> ready;
+            std::erase_if(m_dragWaiting, [this, &ready](const auto &waiting) {
+                if (m_dragOut.copying(waiting.first))
+                    return false;
+                ready.push_back(waiting.second);
+                return true;
+            });
+            for (const auto &then : ready)
+                then();
+            if (!running)
+                m_dragTicker.stop();
+        };
+    }
+    m_dragWindows.insert(window);
+    return m_dragOut.add(std::move(session), path, entry, window);
+}
+
+void FileActions::publishTransfer(editor::WindowId id)
+{
+    MainWindow *host = window(id);
+    if (!host)
+        return;
+    std::optional<TransferProgress> shown = m_transfers.progress(id);
+    if (const auto drag = shown ? std::nullopt : m_dragOut.progress(id))
+        shown = TransferProgress{false, drag->name, drag->file, drag->count, drag->done, drag->total,
+                                 drag->cancelling};
+    host->setTransfer(shown);
+}
+
+void FileActions::cancelTransfer(editor::WindowId id)
+{
+    // Se cancela lo que se está enseñando.
+    if (m_transfers.progress(id)) {
+        m_transfers.cancel(id);
+        return;
+    }
+    const std::vector<std::string> missing = m_dragOut.cancel(id);
+    publishTransfer(id);
+    MainWindow *host = window(id);
+    if (missing.empty() || !host)
+        return;
+    // El mismo aviso que deja un lote cancelado.
+    std::string text = i18n::format(tr("Not copied: {count}"), {{"count", std::to_string(missing.size())}});
+    for (std::size_t i = 0; i < missing.size() && i < 5; ++i)
+        text += "\n" + missing[i];
+    if (missing.size() > 5)
+        text += "\n…";
+    host->ask(tr("Some items were not copied"), text, {tr("OK")}, [](int) {});
+}
+
+bool FileActions::confirmDragCopy(editor::WindowId id, std::function<void()> then)
+{
+    MainWindow *host = window(id);
+    if (m_abandonDrag || !m_dragOut.busy() || !host)
+        return false;
+    host->ask(tr("A file is still being copied"), tr("Quitting now would leave the copy incomplete."),
+              {tr("Quit Anyway"), tr("Don’t Quit")}, [this, then](int choice) {
+                  if (choice == 0) {
+                      m_abandonDrag = true;
+                      then();
+                  }
+              });
+    return true;
+}
+
 void FileActions::closeWindow(editor::WindowId id)
 {
+    // Con la última ventana se va la aplicación.
+    if (m_windows.size() == 1 && confirmDragCopy(id, [this, id] { closeWindow(id); }))
+        return;
+    // La copia seguiría, pero ya sin indicador ni forma de cancelarla.
+    if (m_windows.size() > 1 && m_dragOut.copying(id)) {
+        askDuringDrag(id, tr("Close When Done"), tr("Don’t Close"), [this, id] { closeWindow(id); });
+        return;
+    }
     // Con la ventana se va la conexión, y el lote con ella.
     if (m_transfers.isBusy(id)) {
         askDuringTransfer(id, tr("Close When Done"), tr("Don’t Close"), [this, id](bool succeeded) {
@@ -520,6 +623,10 @@ void FileActions::disconnect(editor::WindowId id, std::function<void()> then)
     if (!host || !host->isConnected()) {
         if (then)
             then();
+        return;
+    }
+    if (m_dragOut.copying(id)) {
+        askDuringDrag(id, tr("Disconnect When Done"), tr("Stay Connected"), [this, id, then] { disconnect(id, then); });
         return;
     }
     if (m_transfers.isBusy(id)) {
@@ -552,6 +659,8 @@ void FileActions::disconnect(editor::WindowId id, std::function<void()> then)
 
 void FileActions::quit()
 {
+    if (!m_windows.empty() && confirmDragCopy(m_windows.begin()->first, [this] { quit(); }))
+        return;
     // Primero terminan las subidas; después se pregunta por lo que quede.
     if (const auto uploading = m_edits.uploadingDocument()) {
         askWhileUploading(*uploading, [this](bool wait) {

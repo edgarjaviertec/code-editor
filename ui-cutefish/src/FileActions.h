@@ -3,6 +3,7 @@
 #include "CodeCanvas.h"
 #include "ContentSearch.h"
 #include "RemoteEdits.h"
+#include "DragOut.h"
 #include "RemoteOperations.h"
 #include "RemoteTransfers.h"
 #include "base/thread_pool.h"
@@ -36,6 +37,16 @@ public:
     RemoteEdits &edits() { return m_edits; }
     RemoteTransfers &transfers() { return m_transfers; }
     RemoteOperations &operations() { return m_operations; }
+    DragOut &dragOut() { return m_dragOut; }
+    /// Como «askDuringTransfer», para lo que se esté copiando de un arrastre hacia fuera.
+    void askDuringDrag(editor::WindowId window, const std::string &proceed, const std::string &stay,
+                       std::function<void()> then);
+    /// Como «DragOut::add», y además sigue el avance en esa ventana.
+    std::optional<std::string> startDrag(std::unique_ptr<editor::remote::Session> session, const std::string &path,
+                                         const editor::remote::Entry &entry, editor::WindowId window);
+    /// El indicador de esa ventana: su lote o, si no hay, lo que se copia de un arrastre hacia fuera.
+    void publishTransfer(editor::WindowId window);
+    void cancelTransfer(editor::WindowId window);
     /// Con un lote en marcha: esperar a que termine y seguir, o dejarlo todo como está.
     void askDuringTransfer(editor::WindowId window, const std::string &proceed, const std::string &stay, Done done);
     /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
@@ -86,6 +97,8 @@ public:
     void saveAs(editor::DocumentId id, Done done = {});
     void closeDocument(editor::DocumentId id);
     void closeWindow(editor::WindowId id);
+    /// Si algo arrastrado hacia fuera se está copiando, salir lo cortaría: pregunta y, si se acepta, sigue.
+    bool confirmDragCopy(editor::WindowId id, std::function<void()> then);
     /// Pregunta por cada archivo sin publicar y solo con todo resuelto cierra las pestañas remotas y la conexión.
     void disconnect(editor::WindowId id, std::function<void()> then = {});
     void quit();
@@ -115,4 +128,11 @@ private:
     RemoteEdits m_edits{*this};
     RemoteTransfers m_transfers{*this};
     RemoteOperations m_operations{*this};
+    cutefish::base::Timer m_dragTicker;
+    std::set<editor::WindowId> m_dragWindows;
+    /// Lo que espera a que una ventana termine de copiar.
+    std::map<editor::WindowId, std::function<void()>> m_dragWaiting;
+    DragOut m_dragOut;
+    /// Ya se aceptó salir con una copia a medias.
+    bool m_abandonDrag = false;
 };

@@ -66,15 +66,17 @@ endif()
 if(TARGET code_editor_linux)
     # Los objetivos importados solo se ven en el directorio que los busca.
     find_package(CutefishToolkit REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FUSE3 REQUIRED IMPORTED_TARGET fuse3)
     set(ui_dir "${PROJECT_SOURCE_DIR}/ui-cutefish/src")
-    add_executable(cutefish_test CutefishTest.cpp
-        "${ui_dir}/FileActions.cpp" "${ui_dir}/RemoteEdits.cpp" "${ui_dir}/RemoteTransfers.cpp" "${ui_dir}/RemoteOperations.cpp" "${ui_dir}/TransferView.cpp" "${ui_dir}/PathBar.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
+    add_executable(cutefish_test CutefishTest.cpp DragOutTest.cpp
+        "${ui_dir}/FileActions.cpp" "${ui_dir}/RemoteEdits.cpp" "${ui_dir}/RemoteTransfers.cpp" "${ui_dir}/RemoteOperations.cpp" "${ui_dir}/DragOut.cpp" "${ui_dir}/TransferView.cpp" "${ui_dir}/PathBar.cpp" "${ui_dir}/MainWindow.cpp" "${ui_dir}/CodeCanvas.cpp"
         "${ui_dir}/CodeLayout.cpp" "${ui_dir}/EditorTheme.cpp" "${ui_dir}/LineGutter.cpp" "${ui_dir}/StatusBar.cpp" "${ui_dir}/FindBar.cpp" "${ui_dir}/FieldError.cpp" "${ui_dir}/SearchArea.cpp" "${ui_dir}/FilePalette.cpp" "${ui_dir}/ContentSearch.cpp" "${ui_dir}/ContentFilters.cpp" "${ui_dir}/ContentPreview.cpp" "${ui_dir}/SurroundField.cpp" "${ui_dir}/ServersDialog.cpp" "${ui_dir}/ServerPalette.cpp" "${ui_dir}/ProjectSidebar.cpp")
     target_include_directories(cutefish_test PRIVATE "${ui_dir}")
     target_compile_definitions(cutefish_test PRIVATE
         EDITOR_DISPLAY_NAME="${EDITOR_DISPLAY_NAME}"
         EDITOR_EXECUTABLE="${EDITOR_EXECUTABLE}")
-    target_link_libraries(cutefish_test PRIVATE editor_core Cutefish::Toolkit GTest::gtest_main editor_remote)
+    target_link_libraries(cutefish_test PRIVATE editor_core Cutefish::Toolkit GTest::gtest_main editor_remote PkgConfig::FUSE3)
     gtest_discover_tests(cutefish_test)
 endif()
 

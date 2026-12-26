@@ -688,6 +688,12 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
             guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
             self.transfers.download(path, from: logical)
         }
+        split.sidebar.deliver = { [weak self, weak split] path, url, done in
+            guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else {
+                return done(false)
+            }
+            self.transfers.deliver(path, to: url, from: logical, done: done)
+        }
         split.sidebar.operate = { [weak self, weak split] action, path in
             guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
             self.operations.perform(action, path, in: logical)

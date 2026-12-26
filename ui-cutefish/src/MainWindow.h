@@ -120,6 +120,7 @@ public:
                        const std::string &accept, const std::string &error,
                        std::function<void(const std::string &)> done);
     void selectRemote(const std::string &path);
+    void dragOut(const std::string &path, cutefish::ui::View &source);
     void chooseFolderForUpload(const std::string &title, std::function<void(const std::string &)> answer);
     void chooseDownloadFolder(const std::string &title, std::function<void(const std::string &)> answer);
     /// Tras una transferencia: vuelve a leer esa carpeta del servidor, o del disco donde esté a la vista.

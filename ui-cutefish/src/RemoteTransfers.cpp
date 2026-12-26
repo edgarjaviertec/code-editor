@@ -88,8 +88,7 @@ std::optional<TransferProgress> RemoteTransfers::progress(editor::WindowId windo
 
 void RemoteTransfers::publish(editor::WindowId window)
 {
-    if (MainWindow *host = m_files.window(window))
-        host->setTransfer(progress(window));
+    m_files.publishTransfer(window);
 }
 
 void RemoteTransfers::whenFinished(editor::WindowId window, std::function<void(bool)> done)

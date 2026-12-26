@@ -952,3 +952,18 @@ msgstr "Se perdió la conexión con {name}"
 
 msgid "Reconnect"
 msgstr "Reconectar"
+
+msgid "A file is still being copied"
+msgstr "Todavía se está copiando un archivo"
+
+msgid "Quitting now would leave the copy incomplete."
+msgstr "Si sales ahora, la copia quedará incompleta."
+
+msgid "Quit Anyway"
+msgstr "Salir de todos modos"
+
+msgid "Dragging out is not available"
+msgstr "No se puede arrastrar hacia fuera"
+
+msgid "Use “Download To…” instead."
+msgstr "Usa «Descargar en…»."

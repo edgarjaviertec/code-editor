@@ -386,6 +386,11 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_window.resize({720, 428});
 
     auto root = std::make_unique<ui::FileDropArea>();
+    // Lo arrastrado del árbol remoto no se abre ni se descarga por pasar por encima.
+    root->filter = [this](const std::string &url) {
+        const auto path = cutefish::base::url::toLocalFile(url);
+        return !path || !m_files.dragOut().contains(*path);
+    };
     root->onDropped = [this](const std::vector<std::string> &urls) {
         std::vector<std::string> paths;
         for (const std::string &url : urls) {
@@ -521,7 +526,7 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         });
     };
     m_sidebar->onDisconnect = [this] { post([this] { disconnect(); }); };
-    m_sidebar->onCancelTransfer = [this] { post([this] { m_files.transfers().cancel(m_id); }); };
+    m_sidebar->onCancelTransfer = [this] { post([this] { m_files.cancelTransfer(m_id); }); };
     m_status->onCancelTransfer = m_sidebar->onCancelTransfer;
     m_sidebar->onOpenRemote = [this](const std::string &path) { m_files.edits().open(path, *this); };
     // Más tarde: el menú que lo lanza sigue abierto hasta que vuelve.
@@ -534,6 +539,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_sidebar->onOperation = [this](RemoteAction action, const std::string &path) {
         post([this, action, path] { m_files.operations().perform(action, path, *this); });
     };
+    m_sidebar->isDragCopy = [this](const std::string &path) { return m_files.dragOut().contains(path); };
+    m_sidebar->onDragOut = [this](const std::string &path, ui::View &source) { dragOut(path, source); };
     m_sidebar->onUploadDropped = [this](const std::vector<std::string> &paths, const std::string &folder) {
         post([this, paths, folder] { m_files.transfers().upload(paths, folder, *this); });
     };
@@ -1347,6 +1354,24 @@ void MainWindow::detachTab(int index, ui::PointF position)
         m_tabBar->cancelDetach();
         carried->m_window.activate();
     }
+}
+
+void MainWindow::dragOut(const std::string &path, ui::View &source)
+{
+    const std::shared_ptr<editor::remote::Tree> tree = remoteTree();
+    const editor::remote::Entry *entry = tree ? tree->entry(path) : nullptr;
+    if (!entry)
+        return;
+    const auto local = m_files.startDrag(tree->browser()->another(), path, *entry, m_id);
+    if (!local) {
+        post([this] { report(tr("Dragging out is not available"), tr("Use “Download To…” instead.")); });
+        return;
+    }
+    ui::DragSource drag;
+    drag.mimeTypes = {"text/uri-list"};
+    drag.data = [url = cutefish::base::url::fromLocalFile(*local)](const std::string &) { return url + "\r\n"; };
+    drag.actions = ui::CopyAction;
+    source.startDrag(std::move(drag));
 }
 
 void MainWindow::chooseFiles()

@@ -120,6 +120,22 @@ final class RemoteTransfers {
         }
     }
 
+    /// Lo arrastrado fuera, a la dirección que eligió quien lo recibe. Varias filas llegan a la vez: cada una
+    /// espera su turno, y si una se cancela o falla, las que esperan no empiezan.
+    func deliver(_ path: String, to url: URL, from window: UInt64, done: @escaping (Bool) -> Void) {
+        if isBusy(window) {
+            return whenFinished(window) { [weak self] succeeded in
+                guard succeeded, let self = self else { return done(false) }
+                self.deliver(path, to: url, from: window, done: done)
+            }
+        }
+        guard let profile = host.remote.profile(of: window) else { return done(false) }
+        start(upload: false, files: [(url.path, path)], window: window, profile: profile,
+              folder: url.deletingLastPathComponent().path)
+        guard isBusy(window) else { return done(false) }
+        whenFinished(window, done: done)
+    }
+
     private func refuseIfBusy(_ window: UInt64) -> Bool {
         guard isBusy(window) else { return false }
         let alert = NSAlert()

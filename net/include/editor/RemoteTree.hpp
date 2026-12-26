@@ -59,6 +59,8 @@ public:
     /// carpeta ya se leyó, la trae; si no, quien llama crea un `TreeLoad` con ella.
     std::unique_ptr<Tree> branch(const std::string &folder) const;
     bool listed(const std::string &path) const { return m_listed.count(path) != 0; }
+    /// Lo leído de esa ruta, o nulo si su carpeta no se ha leído.
+    const Entry *entry(const std::string &path) const;
 
     const std::shared_ptr<Browser> &browser() const { return m_browser; }
     const std::string &root() const { return m_root; }

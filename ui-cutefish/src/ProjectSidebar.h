@@ -79,6 +79,10 @@ public:
     std::function<void(RemoteAction action, const std::string &path)> onOperation;
     /// Queda marcada en cuanto el árbol la enseñe.
     void selectRemote(const std::string &path);
+    /// Una fila remota que se empieza a arrastrar; «source» es la vista que sostiene el botón.
+    std::function<void(const std::string &path, cutefish::ui::View &source)> onDragOut;
+    /// Las rutas que no se aceptan al soltar: las de la carpeta virtual de arrastre.
+    std::function<bool(const std::string &path)> isDragCopy;
     std::function<void(const std::string &path)> onDownload;
     std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;

@@ -195,6 +195,8 @@ else()
         message(FATAL_ERROR "dpkg-shlibdeps no dio dependencias (código ${code}): ${error}")
     endif()
     set(depends "${CMAKE_MATCH_1}")
+    # «fusermount3», que dpkg-shlibdeps no ve porque se ejecuta y no se enlaza.
+    string(APPEND depends ", fuse3")
     message(STATUS "Depends: ${depends}")
 
     execute_process(
