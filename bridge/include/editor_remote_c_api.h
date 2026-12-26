@@ -78,6 +78,9 @@ typedef struct {
 /* Tras una prueba con éxito, con su conexión; NULL si no la hay. */
 CERemoteTree *ce_remote_tree_new(const CEServerTest *test);
 void ce_remote_tree_free(CERemoteTree *tree);
+/* Otro árbol de la misma conexión con raíz en folder. Si no está leída, se pide con ce_remote_load_new. */
+CERemoteTree *ce_remote_tree_branch(const CERemoteTree *tree, const char *folder);
+int ce_remote_tree_listed(const CERemoteTree *tree, const char *path);
 const char *ce_remote_tree_root(const CERemoteTree *tree);
 /* Vuelve a calcular las filas: lo que presta get vale hasta la siguiente llamada a count. */
 int ce_remote_tree_count(CERemoteTree *tree);

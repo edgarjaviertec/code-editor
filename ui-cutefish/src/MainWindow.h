@@ -20,6 +20,7 @@ class FileActions;
 class FilePalette;
 struct ContentMatch;
 class FindBar;
+class PathBar;
 class ProjectSidebar;
 class StatusBar;
 
@@ -172,10 +173,14 @@ private:
     ProjectSidebar *m_sidebar = nullptr;
     std::optional<TransferProgress> m_transfer;
     void placeTransfer();
+    void updatePath();
+    /// La ventana conectada con ese perfil, que puede no ser esta.
+    MainWindow *connectedTo(const std::string &profile);
     // Se declaran después de la ventana para destruirse antes que ella.
     ui::FileChooser m_chooser{&m_window};
     std::unique_ptr<ui::Window> m_popup;
     ServersDialog m_servers;
+    PathBar *m_path = nullptr;
     std::unique_ptr<ServerPalette> m_remote;
     ui::Menu *m_remoteMenu = nullptr;
     std::size_t m_disconnectItem = 0;

@@ -338,10 +338,13 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             roots.append(item("connecting", .connecting))
         } else {
             var parents: [Item] = []
-            for row in remote.rows {
+            // La fila del servidor ya representa «/»; una carpeta conectada sí se muestra.
+            let rows = remote.rows
+            let hidden = rows.first?.path == "/" ? 1 : 0
+            for row in rows.dropFirst(hidden) {
                 let waiting = row.kind == Int(CE_ROW_LOADING) || row.kind == Int(CE_ROW_EMPTY)
                 let node = item((waiting ? "…" : "") + row.path, .remote(row))
-                parents.removeLast(max(0, parents.count - row.depth))
+                parents.removeLast(max(0, parents.count - (row.depth - hidden)))
                 if let parent = parents.last { parent.children.append(node) } else { roots.append(node) }
                 parents.append(node)
             }

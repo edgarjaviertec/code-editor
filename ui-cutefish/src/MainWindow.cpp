@@ -1,5 +1,7 @@
 #include "SearchArea.h"
 #include "MainWindow.h"
+
+#include "PathBar.h"
 #include "RemoteStore.h"
 
 #include "FileActions.h"
@@ -364,6 +366,25 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         post([this, path] { m_files.open({path}, *this); });
     };
     m_sidebar->onError = [this](const std::string &message) { report(tr("Could not add the folder"), message); };
+
+    m_path = editing->addChild<PathBar>();
+    m_path->setLayoutHints({.fillWidth = true});
+    m_path->setVisible(false);
+    m_path->defer = [this](std::function<void()> work) { post(std::move(work)); };
+    m_path->branch = [this](const PathSegment &segment) -> std::unique_ptr<PathBranch> {
+        const std::string &profile = m_path->trail()->profile;
+        if (profile.empty())
+            return PathBranch::local(segment.folder);
+        const MainWindow *host = connectedTo(profile);
+        return host ? PathBranch::remote(*host->remoteTree(), segment.folder) : nullptr;
+    };
+    m_path->onOpen = [this](const std::string &file) {
+        const std::string &profile = m_path->trail()->profile;
+        if (profile.empty())
+            m_files.open({file}, *this);
+        else if (MainWindow *host = connectedTo(profile))
+            m_files.edits().open(file, *host);
+    };
 
     auto *scroll = editing->addChild<ui::ScrollView>();
     scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
@@ -1083,6 +1104,33 @@ void MainWindow::selectDocument(editor::DocumentId id)
     updateStatus();
     m_window.setTitle(title(id) + " — " + EDITOR_DISPLAY_NAME + " " + editor::version::display());
     updateDocuments();
+    updatePath();
+}
+
+MainWindow *MainWindow::connectedTo(const std::string &profile)
+{
+    if (isConnected() && remoteProfile() == profile)
+        return this;
+    for (MainWindow *other : m_files.windows()) {
+        if (other->isConnected() && other->remoteProfile() == profile)
+            return other;
+    }
+    return nullptr;
+}
+
+void MainWindow::updatePath()
+{
+    std::optional<PathTrail> trail;
+    const std::string profile = m_files.edits().profile(m_current);
+    if (!profile.empty()) {
+        const MainWindow *host = connectedTo(profile);
+        trail = PathTrail::remote(m_files.edits().path(m_current), profile, m_files.edits().server(m_current),
+                                  host ? host->remoteTree()->root() : std::string());
+    } else if (const editor::Document *document = m_files.engine().document(m_current);
+               document && !document->file().path.empty()) {
+        trail = PathTrail::local(document->file().path.string());
+    }
+    m_path->setTrail(std::move(trail));
 }
 
 void MainWindow::updateDocuments()

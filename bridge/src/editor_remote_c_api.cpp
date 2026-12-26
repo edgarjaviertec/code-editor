@@ -247,6 +247,19 @@ void ce_remote_tree_free(CERemoteTree *tree)
     delete tree;
 }
 
+CERemoteTree *ce_remote_tree_branch(const CERemoteTree *tree, const char *folder)
+{
+    return guarded<CERemoteTree *>(nullptr, [&] {
+        std::unique_ptr<remote::Tree> branch = tree->tree.branch(folder);
+        return new CERemoteTree{std::move(*branch), {}};
+    });
+}
+
+int ce_remote_tree_listed(const CERemoteTree *tree, const char *path)
+{
+    return guarded<int>(0, [&]() -> int { return tree->tree.listed(path); });
+}
+
 const char *ce_remote_tree_root(const CERemoteTree *tree)
 {
     return tree->tree.root().c_str();

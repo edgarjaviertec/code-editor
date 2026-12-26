@@ -52,6 +52,12 @@ std::string RemoteEdits::server(editor::DocumentId id) const
     return found == m_edits.end() ? std::string() : found->second.server;
 }
 
+std::string RemoteEdits::profile(editor::DocumentId id) const
+{
+    const auto found = m_edits.find(id);
+    return found == m_edits.end() ? std::string() : found->second.profile;
+}
+
 std::string RemoteEdits::local(editor::DocumentId id) const
 {
     const auto found = m_edits.find(id);

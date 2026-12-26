@@ -35,6 +35,7 @@ final class RemoteEdits {
     }
     func isRemote(_ id: UInt64) -> Bool { edits[id] != nil }
     func server(_ id: UInt64) -> String? { edits[id]?.server }
+    func profile(_ id: UInt64) -> String? { edits[id]?.profile }
     func local(_ id: UInt64) -> String? { edits[id]?.file.local }
     /// La ruta en el servidor.
     func path(_ id: UInt64) -> String? { edits[id]?.file.path }

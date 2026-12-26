@@ -40,6 +40,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/RemoteEdits.swift
     swift/RemoteTransfers.swift
     swift/TransferViews.swift
+    swift/PathBar.swift
     swift/Workspace.swift
     swift/TextLayout.swift
     swift/CodeCanvasView.swift

@@ -760,6 +760,18 @@ TEST_P(RemoteServer, BrowsesAsATree)
     // «c» no tiene nada: lleva su fila de aviso.
     EXPECT_EQ(names(), "0arbol 1b 2c 3 1.oculto 1a.txt ");
 
+    // Una rama trae lo ya leído, no despliega nada en el árbol y al irse no corta la conexión.
+    {
+        std::unique_ptr<Tree> branch = tree.branch(b);
+        EXPECT_TRUE(branch->listed(b));
+        ASSERT_EQ(branch->rows().size(), 2u);
+        EXPECT_EQ(branch->rows()[1].name, "c");
+        EXPECT_FALSE(branch->rows()[1].expanded);
+        EXPECT_FALSE(tree.branch(c + "/no")->listed(c + "/no"));
+    }
+    std::vector<Entry> entries;
+    EXPECT_TRUE(tree.browser()->list(b, entries));
+
     // Plegar olvida lo desplegado dentro y no vuelve a leer.
     EXPECT_FALSE(tree.toggle(b));
     EXPECT_FALSE(tree.toggle(b));

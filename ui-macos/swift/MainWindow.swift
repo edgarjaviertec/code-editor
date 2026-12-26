@@ -253,6 +253,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         let url = path.isEmpty ? nil : URL(fileURLWithPath: path)
         // La copia de un archivo remoto es temporal: no se ofrece como el archivo de la ventana.
         window.representedURL = edits.isRemote(id) ? nil : url
+        updatePath(id)
         window.title = url?.lastPathComponent ?? localized("Untitled")
         window.isDocumentEdited = isDirty(id)
         showUploadState(of: window, id)
@@ -354,6 +355,18 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.sidebar.project = project
         split.sidebar.remote = remote.tree(of: logical)
         split.transfer = transfers.progress(logical)
+        updatePath(id)
+    }
+
+    private func updatePath(_ id: UInt64) {
+        guard let page = split(of: id)?.page else { return }
+        if let profile = edits.profile(id), let path = edits.path(id) {
+            page.setTrail(.remote(path, profile: profile, server: edits.server(id) ?? "",
+                                  root: remote.tree(of: profile)?.root))
+        } else {
+            let path = (try? engine.path(of: id)) ?? ""
+            page.setTrail(path.isEmpty ? nil : .local(path))
+        }
     }
 
     /// Avanzó o terminó el lote de una ventana: lo enseñan todas sus pestañas.
@@ -641,6 +654,19 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
                   let tree = self.remote.tree(of: logical) else { return }
             self.edits.open(path, profile: profile, tree: tree, from: logical)
         }
+        split.page.branch = { [weak self, weak split] segment in
+            guard let self = self, let split = split, let folder = segment.folder,
+                  let trail = split.page.path.trail else { return nil }
+            guard let profile = trail.profile else { return LocalBranch(folder) }
+            return self.remote.tree(of: profile).flatMap { RemoteBranch($0, folder: folder) }
+        }
+        split.page.openFromPath = { [weak self, weak split] file in
+            guard let self = self, let split = split, let trail = split.page.path.trail else { return }
+            guard let profile = trail.profile else { return self.files.open([URL(fileURLWithPath: file)]) }
+            guard let logical = self.logicalWindow(of: split), let tree = self.remote.tree(of: profile)
+            else { return NSSound.beep() }
+            self.edits.open(file, profile: profile, tree: tree, from: logical)
+        }
         window.contentViewController = split
         // Asignar el controlador ajusta la ventana a su vista.
         window.setContentSize(NSSize(width: 640, height: 400))
@@ -872,6 +898,15 @@ private final class EditorPage: NSView {
     let find: FindBar
     let palette: FilePalette
     let status: StatusBar
+    let path = PathBar()
+    private var pathHeight: NSLayoutConstraint?
+    private var popover: PathPopover?
+    private var openSegment = 0
+    private var monitor: Any?
+    private var resignObserver: NSObjectProtocol?
+    /// La carpeta del nivel pulsado, ya lista para recorrerse.
+    var branch: ((PathSegment) -> PathBranch?)?
+    var openFromPath: ((String) -> Void)?
     private var paletteWindow: PaletteWindow?
 
     init(scroll: NSScrollView, find: FindBar, palette: FilePalette, status: StatusBar) {
@@ -884,9 +919,19 @@ private final class EditorPage: NSView {
         addSubview(body)
         status.translatesAutoresizingMaskIntoConstraints = false
         addSubview(status)
+        path.translatesAutoresizingMaskIntoConstraints = false
+        path.isHidden = true
+        addSubview(path)
+        path.onPick = { [weak self] index, center in self?.showFolder(index, center: center) }
+        let pathHeight = path.heightAnchor.constraint(equalToConstant: 0)
+        self.pathHeight = pathHeight
         // Con restricciones, AppKit reacomoda el texto cuando aparece o se va la barra de pestañas.
         NSLayoutConstraint.activate([
-            body.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            path.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            path.leadingAnchor.constraint(equalTo: leadingAnchor),
+            path.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pathHeight,
+            body.topAnchor.constraint(equalTo: path.bottomAnchor),
             body.bottomAnchor.constraint(equalTo: status.topAnchor),
             status.bottomAnchor.constraint(equalTo: bottomAnchor),
             status.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -899,6 +944,83 @@ private final class EditorPage: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("La página se crea solo desde código") }
+
+    /// Sin archivo guardado no hay ruta que mostrar.
+    func setTrail(_ trail: PathTrail?) {
+        if trail != path.trail { closeFolder() }
+        path.trail = trail
+        path.isHidden = trail == nil
+        pathHeight?.constant = trail == nil ? 0 : PathBar.height
+    }
+
+    private func showFolder(_ index: Int, center: CGFloat) {
+        closeFolder()
+        guard let trail = path.trail, let host = window else { return }
+        let found: PathBranch?
+        if index == PathBar.more {
+            found = LevelsBranch(trail, levels: path.hiddenLevels)
+        } else {
+            found = trail.segments.indices.contains(index) ? branch?(trail.segments[index]) : nil
+        }
+        guard let branch = found else { return NSSound.beep() }
+        let popover = PathPopover(branch: branch, current: trail.file)
+        popover.onLevel = { [weak self, weak popover] level in
+            guard let next = self?.branch?(trail.segments[level]) else { return NSSound.beep() }
+            popover?.replace(next)
+        }
+        popover.onOpen = { [weak self] file in
+            self?.closeFolder()
+            self?.openFromPath?(file)
+        }
+        self.popover = popover
+        openSegment = index
+        path.openIndex = index
+        popover.show(at: path.convert(NSPoint(x: center, y: 0), to: nil), over: host)
+        // El panel no sigue al pasar a otra ventana o aplicación.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: host, queue: .main) { [weak self] _ in
+            self?.closeFolder()
+        }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
+            [weak self] event in
+            // `?? event` devolvería también lo que `filter` retiene con nil.
+            guard let self = self else { return event }
+            return self.filter(event)
+        }
+    }
+
+    /// Un clic fuera o una tecla lo cierran. Escape y el clic en el mismo nivel no pasan de aquí.
+    private func filter(_ event: NSEvent) -> NSEvent? {
+        guard let popover = popover else { return event }
+        if event.type == .keyDown {
+            closeFolder()
+            return event.keyCode == 53 ? nil : event
+        }
+        if event.window === popover.window { return event }
+        if event.window === window {
+            let same = path.contains(segment: openSegment, windowPoint: event.locationInWindow)
+            closeFolder()
+            return same ? nil : event
+        }
+        closeFolder()
+        return event
+    }
+
+    func closeFolder() {
+        if let monitor = monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if let observer = resignObserver { NotificationCenter.default.removeObserver(observer) }
+        resignObserver = nil
+        popover?.dismiss()
+        popover = nil
+        path.openIndex = nil
+    }
+
+    // Con otro tamaño, el panel ya no quedaría bajo su nivel.
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { closeFolder() }
+        super.setFrameSize(newSize)
+    }
 }
 
 private final class EditorBody: NSView {

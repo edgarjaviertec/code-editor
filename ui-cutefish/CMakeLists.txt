@@ -7,6 +7,7 @@ add_executable(code_editor_linux
     src/RemoteEdits.cpp
     src/RemoteTransfers.cpp
     src/TransferView.cpp
+    src/PathBar.cpp
     src/FilePalette.cpp
     src/ContentSearch.cpp
     src/ContentFilters.cpp

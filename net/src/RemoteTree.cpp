@@ -68,9 +68,26 @@ Tree::Tree(std::shared_ptr<Browser> browser, std::string root, std::vector<Entry
     m_listed[m_root] = std::move(entries);
 }
 
+Tree::Tree(std::shared_ptr<Browser> browser, std::string root)
+    : m_browser(std::move(browser))
+    , m_root(std::move(root))
+    , m_owner(false)
+{
+}
+
 Tree::~Tree()
 {
-    m_browser->stop();
+    if (m_owner)
+        m_browser->stop();
+}
+
+std::unique_ptr<Tree> Tree::branch(const std::string &folder) const
+{
+    std::unique_ptr<Tree> tree(new Tree(m_browser, folder));
+    const auto found = m_listed.find(folder);
+    if (found != m_listed.end())
+        tree->m_listed.insert(*found);
+    return tree;
 }
 
 std::vector<TreeRow> Tree::rows() const

@@ -55,6 +55,11 @@ public:
     Tree(std::shared_ptr<Browser> browser, std::string root, std::vector<Entry> entries);
     ~Tree();
 
+    /// Otro árbol de la misma conexión con raíz en «folder», para verla sin tocar lo desplegado en este. Si la
+    /// carpeta ya se leyó, la trae; si no, quien llama crea un `TreeLoad` con ella.
+    std::unique_ptr<Tree> branch(const std::string &folder) const;
+    bool listed(const std::string &path) const { return m_listed.count(path) != 0; }
+
     const std::shared_ptr<Browser> &browser() const { return m_browser; }
     const std::string &root() const { return m_root; }
     /// La primera fila es la carpeta raíz, con su nombre; lo demás va un nivel dentro.
@@ -70,12 +75,16 @@ public:
 
 private:
     friend class TreeLoad;
+    Tree(std::shared_ptr<Browser> browser, std::string root);
+
     std::shared_ptr<Browser> m_browser;
     std::string m_root;
     std::map<std::string, std::vector<Entry>> m_listed;
     std::set<std::string> m_expanded;
     std::set<std::string> m_loading;
     bool m_rootExpanded = true;
+    /// Una rama comparte la conexión y no la corta al destruirse.
+    bool m_owner = true;
 };
 
 /// Lee una carpeta y las desplegadas dentro de ella. Se crea y se aplica en el hilo de la interfaz;

@@ -148,7 +148,20 @@ final class RemoteTree {
         self.name = name
     }
 
+    private init(_ handle: OpaquePointer, name: String) {
+        self.handle = handle
+        self.name = name
+    }
+
     deinit { ce_remote_tree_free(handle) }
+
+    /// La misma conexión vista desde «folder», sin tocar lo desplegado aquí.
+    func branch(_ folder: String) -> RemoteTree? {
+        guard let handle = ce_remote_tree_branch(self.handle, folder) else { return nil }
+        let branch = RemoteTree(handle, name: name)
+        if ce_remote_tree_listed(handle, folder) == 0 { branch.load(folder) }
+        return branch
+    }
 
     /// La copia local de un archivo de esta conexión.
     func file(_ path: String, local: String) -> RemoteFile? {

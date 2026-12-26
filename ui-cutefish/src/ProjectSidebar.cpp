@@ -578,6 +578,12 @@ void ProjectSidebar::refreshRows()
             m_entries.push_back({Entry::Kind::Connecting});
         } else {
             m_remoteRows = m_remote->rows();
+            // La fila del servidor ya representa «/»; una carpeta conectada sí se muestra.
+            if (!m_remoteRows.empty() && m_remoteRows.front().path == "/") {
+                m_remoteRows.erase(m_remoteRows.begin());
+                for (editor::remote::TreeRow &row : m_remoteRows)
+                    --row.depth;
+            }
             for (std::size_t i = 0; i < m_remoteRows.size(); ++i)
                 m_entries.push_back({Entry::Kind::Remote, i});
         }

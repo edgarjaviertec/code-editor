@@ -36,6 +36,7 @@ public:
     bool isRemote(editor::DocumentId id) const { return m_edits.count(id) != 0; }
     /// Vacío si no es remoto.
     std::string server(editor::DocumentId id) const;
+    std::string profile(editor::DocumentId id) const;
     std::string local(editor::DocumentId id) const;
     /// La ruta en el servidor.
     std::string path(editor::DocumentId id) const;
