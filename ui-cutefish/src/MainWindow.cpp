@@ -528,6 +528,9 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_sidebar->onUpload = [this](const std::string &folder) {
         post([this, folder] { m_files.transfers().upload(folder, *this); });
     };
+    m_sidebar->onUploadFolder = [this](const std::string &folder) {
+        post([this, folder] { m_files.transfers().uploadFolder(folder, *this); });
+    };
     m_sidebar->onUploadDropped = [this](const std::vector<std::string> &paths, const std::string &folder) {
         post([this, paths, folder] { m_files.transfers().upload(paths, folder, *this); });
     };
@@ -1620,6 +1623,24 @@ void MainWindow::chooseForUpload(const std::string &title,
         post([this, answer, paths] {
             resetChooser();
             answer(paths);
+        });
+    };
+    m_chooser.onRejected = [this] { post([this] { resetChooser(); }); };
+    m_chooser.open();
+}
+
+void MainWindow::chooseFolderForUpload(const std::string &title, std::function<void(const std::string &)> answer)
+{
+    if (m_chooser.isOpen())
+        return;
+    m_chooser.setMode(ui::FileChooser::Mode::OpenFolder);
+    m_chooser.setTitle(title);
+    m_chooser.setAcceptLabel(tr("Upload"));
+    m_chooser.onAccepted = [this, answer](const std::vector<std::string> &paths, const std::string &) {
+        post([this, answer, path = paths.empty() ? std::string() : paths.front()] {
+            resetChooser();
+            if (!path.empty())
+                answer(path);
         });
     };
     m_chooser.onRejected = [this] { post([this] { resetChooser(); }); };

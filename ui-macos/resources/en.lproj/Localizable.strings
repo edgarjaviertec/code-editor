@@ -290,6 +290,12 @@
 "Could not download “%@”" = "Could not download “%@”";
 "Continue" = "Continue";
 "Stop" = "Stop";
+"Upload Folder…" = "Upload Folder…";
+"The folder could not be read" = "The folder could not be read";
+"A file with that name already exists" = "A file with that name already exists";
+"Not copied: %@" = "Not copied: %@";
+"Skipped links and invalid names: %@" = "Skipped links and invalid names: %@";
+"Some items were not copied" = "Some items were not copied";
 "The local file could not be read or written" = "The local file could not be read or written";
 "A transfer is in progress" = "A transfer is in progress";
 "You can continue when it finishes." = "You can continue when it finishes.";

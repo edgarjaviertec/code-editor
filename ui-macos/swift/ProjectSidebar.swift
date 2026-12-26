@@ -158,6 +158,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     let footer = TransferView(.sidebar)
     /// Sin ruta, la carpeta conectada.
     var uploadTo: ((String?) -> Void)?
+    var uploadFolderTo: ((String?) -> Void)?
     var downloadFile: ((String) -> Void)?
     /// Archivos soltados sobre una carpeta remota.
     var uploadDropped: (([URL], String) -> Void)?
@@ -309,11 +310,6 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             outline.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
             return .copy
         }
-        // Las carpetas todavía no se suben.
-        let directory = urls.contains {
-            (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        }
-        guard !directory else { return [] }
         outline.draggingDestinationFeedbackStyle = .sourceList
         // Sin fila propia para la raíz, la representa la del servidor.
         outline.setDropItem(remoteItems[folder] ?? remoteItems["server"],
@@ -678,18 +674,19 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             item.target = self
             item.representedObject = row.kind == Int(CE_ROW_DIRECTORY) && row.expanded ? row.path : nil
             let directory = row.kind == Int(CE_ROW_DIRECTORY)
-            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)),
-                        directory ? row.path : (row.path as NSString).deletingLastPathComponent)
-            if !directory {
-                addTransfer(menu, localized("Download To…"), #selector(downloadAction(_:)), row.path)
-            }
+            let target = directory ? row.path : (row.path as NSString).deletingLastPathComponent
+            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), target)
+            addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), target)
+            addTransfer(menu, localized("Download To…"), #selector(downloadAction(_:)), row.path)
         // La carpeta que se ve vacía también recibe archivos.
         case .remote(let row) where row.kind == Int(CE_ROW_EMPTY):
             addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), row.path)
+            addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), row.path)
         case .server:
             menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
                          keyEquivalent: "").target = self
             addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), nil)
+            addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), nil)
         default: break
         }
         guard let row = menuItem?.node, row.directory else { return }
@@ -712,6 +709,10 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     /// Sin ruta, a la carpeta conectada.
     @objc private func uploadAction(_ sender: NSMenuItem) {
         uploadTo?(sender.representedObject as? String)
+    }
+
+    @objc private func uploadFolderAction(_ sender: NSMenuItem) {
+        uploadFolderTo?(sender.representedObject as? String)
     }
 
     @objc private func downloadAction(_ sender: NSMenuItem) {

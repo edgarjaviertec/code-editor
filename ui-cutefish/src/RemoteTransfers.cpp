@@ -44,6 +44,8 @@ std::string cause(const remote::Status &status)
         return tr("The file does not exist");
     if (status.error == remote::Error::Denied)
         return tr("No permission");
+    if (status.error == remote::Error::Exists)
+        return tr("A file with that name already exists");
     if (status.detail == "local")
         return tr("The local file could not be read or written");
     return remoteCause(status.error, status.detail, true);
@@ -80,7 +82,7 @@ std::optional<TransferProgress> RemoteTransfers::progress(editor::WindowId windo
         return {};
     const bool upload = transfer.direction() == Direction::Upload;
     return TransferProgress{upload, remote::fileName(upload ? transfer.item().local : transfer.item().remote),
-                            transfer.index() + 1, transfer.count(), transfer.done(), transfer.total(),
+                            transfer.shownIndex() + 1, transfer.shownCount(), transfer.done(), transfer.total(),
                             transfer.cancelled()};
 }
 
@@ -133,6 +135,18 @@ void RemoteTransfers::upload(const std::string &folder, MainWindow &window)
     });
 }
 
+void RemoteTransfers::uploadFolder(const std::string &folder, MainWindow &window)
+{
+    if (!window.isConnected() || refuseIfBusy(window))
+        return;
+    const editor::WindowId id = window.id();
+    const std::string profile = window.remoteProfile();
+    window.chooseFolderForUpload(i18n::format(tr("Upload to {folder}"), {{"folder", folder}}),
+                                 [this, folder, id, profile](const std::string &path) {
+        send({path}, folder, id, profile);
+    });
+}
+
 void RemoteTransfers::upload(const std::vector<std::string> &paths, const std::string &folder, MainWindow &window)
 {
     if (!window.isConnected() || refuseIfBusy(window))
@@ -177,7 +191,37 @@ void RemoteTransfers::start(Direction direction, std::vector<remote::Transfer::I
     batch->folder = folder;
     m_batches[window] = std::move(batch);
     m_ticker.start(std::chrono::milliseconds{100});
-    step(window);
+    scan(window);
+}
+
+void RemoteTransfers::scan(editor::WindowId window)
+{
+    Batch *batch = find(window);
+    if (!batch)
+        return;
+    batch->job = cutefish::base::runInThread(
+        [transfer = batch->transfer] { return transfer->scan(); },
+        [this, window](remote::Status status) { scanned(window, status); });
+}
+
+void RemoteTransfers::scanned(editor::WindowId window, const remote::Status &status)
+{
+    Batch *batch = find(window);
+    MainWindow *host = m_files.window(window);
+    if (!batch || !host)
+        return;
+    if (batch->transfer->cancelled())
+        return finish(window);
+    if (status) {
+        batch->transfer->apply();
+        return step(window);
+    }
+    if (host->hasDialog()) {
+        host->whenNoDialog([this, window, status] { scanned(window, status); });
+        return;
+    }
+    batch->failed = true;
+    host->ask(tr("The folder could not be read"), cause(status), {tr("OK")}, [this, window](int) { stop(window); });
 }
 
 void RemoteTransfers::step(editor::WindowId window)
@@ -316,10 +360,10 @@ void RemoteTransfers::copy(editor::WindowId window)
         });
 }
 
-void RemoteTransfers::advance(editor::WindowId window)
+void RemoteTransfers::advance(editor::WindowId window, bool failed)
 {
     if (Batch *batch = find(window)) {
-        batch->transfer->next();
+        batch->transfer->next(failed);
         step(window);
     }
 }
@@ -338,7 +382,7 @@ void RemoteTransfers::failed(editor::WindowId window, const std::string &reason)
     const remote::Transfer &transfer = *batch->transfer;
     const bool upload = transfer.direction() == Direction::Upload;
     const std::string path = upload ? transfer.item().local : transfer.item().remote;
-    const bool more = transfer.index() + 1 < transfer.count();
+    const bool more = transfer.hasMore();
     const std::string title = i18n::format(upload ? tr("Could not upload “{name}”")
                                                   : tr("Could not download “{name}”"),
                                            {{"name", remote::fileName(path)}});
@@ -346,7 +390,7 @@ void RemoteTransfers::failed(editor::WindowId window, const std::string &reason)
                                             : std::vector<std::string>{tr("OK")};
     host->ask(title, path + "\n\n" + reason, std::move(buttons), [this, window, more](int choice) {
         if (more && choice == 1)
-            advance(window);
+            advance(window, true);
         else
             stop(window);
     });
@@ -380,6 +424,30 @@ void RemoteTransfers::finish(editor::WindowId window)
         for (MainWindow *host : m_files.windows())
             host->refreshLocalFolder(batch->folder);
     }
+    report(*batch, !succeeded);
     for (const auto &done : batch->waiting)
         done(succeeded);
+}
+
+void RemoteTransfers::report(const Batch &batch, bool stopped)
+{
+    const remote::Transfer &transfer = *batch.transfer;
+    const std::vector<std::string> missing = stopped && transfer.hasFolders() ? transfer.missing()
+                                                                              : std::vector<std::string>();
+    MainWindow *host = m_files.window(batch.window);
+    if ((missing.empty() && transfer.skipped().empty()) || !host || host->remoteProfile() != batch.profile)
+        return;
+    std::string text;
+    const auto list = [&text](const std::string &title, const std::vector<std::string> &paths) {
+        if (paths.empty())
+            return;
+        text += (text.empty() ? "" : "\n\n") + i18n::format(title, {{"count", std::to_string(paths.size())}});
+        for (std::size_t i = 0; i < paths.size() && i < 5; ++i)
+            text += "\n" + paths[i];
+        if (paths.size() > 5)
+            text += "\n…";
+    };
+    list(tr("Not copied: {count}"), missing);
+    list(tr("Skipped links and invalid names: {count}"), transfer.skipped());
+    host->ask(tr("Some items were not copied"), text, {tr("OK")}, [](int) {});
 }

@@ -196,7 +196,8 @@ protected:
             const bool file = row.kind == Kind::File;
             m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(),
                                      file ? editor::remote::parentPath(row.path) : row.path,
-                                     file ? row.path : std::string(), *this, event.position);
+                                     file || row.kind == Kind::Directory ? row.path : std::string(), *this,
+                                     event.position);
         } else if (m_entry.kind == Entry::Kind::Server) {
             const std::string &root = m_sidebar.m_remote->root();
             m_sidebar.showRemoteMenu(root, root, {}, *this, event.position);
@@ -769,12 +770,7 @@ void ProjectSidebar::dragEnter(const ui::DragEvent &event)
 uint32_t ProjectSidebar::dragUpdate(const ui::DragEvent &event)
 {
     std::string folder = uploadFolder(event.position);
-    // Las carpetas todavía no se suben.
-    const bool refused = m_dragPaths
-        && (m_dragPaths->empty()
-            || (!folder.empty()
-                && std::any_of(m_dragPaths->begin(), m_dragPaths->end(),
-                               [](const std::string &path) { return std::filesystem::is_directory(path); })));
+    const bool refused = m_dragPaths && m_dragPaths->empty();
     setDropFolder(refused ? std::string() : folder);
     // Nunca «mover»: el gestor de archivos borraría el original.
     return refused ? ui::NoAction : ui::CopyAction;
@@ -810,9 +806,7 @@ void ProjectSidebar::deliverDrop(const std::vector<std::string> &paths, const st
             onOpenDropped(paths);
         return;
     }
-    const bool directory = std::any_of(paths.begin(), paths.end(),
-                                       [](const std::string &path) { return std::filesystem::is_directory(path); });
-    if (!directory && onUploadDropped)
+    if (onUploadDropped)
         onUploadDropped(paths, folder);
 }
 
@@ -826,6 +820,10 @@ void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::strin
     m_menu->addItem(tr("Upload Files…"), [this, upload] {
         if (onUpload)
             onUpload(upload);
+    });
+    m_menu->addItem(tr("Upload Folder…"), [this, upload] {
+        if (onUploadFolder)
+            onUploadFolder(upload);
     });
     if (!download.empty()) {
         m_menu->addItem(tr("Download To…"), [this, download] {

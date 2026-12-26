@@ -122,11 +122,25 @@ typedef struct {
 } CEFileInfo;
 CERemoteTransfer *ce_remote_transfer_new(CERemoteTree *tree, int upload);
 void ce_remote_transfer_free(CERemoteTransfer *transfer);
-/* Antes del primer check. */
+/* Antes de scan. */
 void ce_remote_transfer_add(CERemoteTransfer *transfer, const char *local, const char *remote);
 int ce_remote_transfer_count(const CERemoteTransfer *transfer);
 int ce_remote_transfer_index(const CERemoteTransfer *transfer);
-void ce_remote_transfer_next(CERemoteTransfer *transfer);
+void ce_remote_transfer_next(CERemoteTransfer *transfer, int failed);
+int ce_remote_transfer_has_more(const CERemoteTransfer *transfer);
+/* Para el indicador: cuentan los archivos. */
+int ce_remote_transfer_shown_count(const CERemoteTransfer *transfer);
+int ce_remote_transfer_shown_index(const CERemoteTransfer *transfer);
+/* Recorre las carpetas, antes del primer check; bloquea. apply, después y en el hilo de la interfaz. */
+int ce_remote_transfer_scan(CERemoteTransfer *transfer);
+void ce_remote_transfer_apply(CERemoteTransfer *transfer);
+int ce_remote_transfer_has_folders(const CERemoteTransfer *transfer);
+/* Enlaces y nombres no válidos que no se copian, y lo que quedó sin copiar. Las rutas de missing valen hasta
+   la siguiente llamada a missing_count. */
+int ce_remote_transfer_skipped_count(const CERemoteTransfer *transfer);
+const char *ce_remote_transfer_skipped(const CERemoteTransfer *transfer, int index);
+int ce_remote_transfer_missing_count(CERemoteTransfer *transfer);
+const char *ce_remote_transfer_missing(const CERemoteTransfer *transfer, int index);
 /* Del elemento actual; NULL al terminar. */
 const char *ce_remote_transfer_local(const CERemoteTransfer *transfer);
 const char *ce_remote_transfer_remote(const CERemoteTransfer *transfer);

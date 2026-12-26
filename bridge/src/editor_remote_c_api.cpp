@@ -84,6 +84,7 @@ struct CERemoteTransfer {
     std::unique_ptr<remote::Session> session;
     remote::Transfer::Direction direction;
     std::string detail;
+    std::vector<std::string> missing;
 
     /// El lote se forma con la primera consulta, ya con todos los archivos.
     remote::Transfer &batch()
@@ -427,9 +428,69 @@ int ce_remote_transfer_index(const CERemoteTransfer *transfer)
     return transfer->transfer ? static_cast<int>(transfer->transfer->index()) : 0;
 }
 
-void ce_remote_transfer_next(CERemoteTransfer *transfer)
+void ce_remote_transfer_next(CERemoteTransfer *transfer, int failed)
 {
-    transfer->batch().next();
+    guarded<int>(0, [&] {
+        transfer->batch().next(failed != 0);
+        return 0;
+    });
+}
+
+int ce_remote_transfer_has_more(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer && transfer->transfer->hasMore();
+}
+
+int ce_remote_transfer_shown_count(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer ? static_cast<int>(transfer->transfer->shownCount()) : 0;
+}
+
+int ce_remote_transfer_shown_index(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer ? static_cast<int>(transfer->transfer->shownIndex()) : 0;
+}
+
+int ce_remote_transfer_scan(CERemoteTransfer *transfer)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] {
+        const remote::Status status = transfer->batch().scan();
+        transfer->detail = status.detail;
+        return static_cast<int>(status.error);
+    });
+}
+
+void ce_remote_transfer_apply(CERemoteTransfer *transfer)
+{
+    transfer->batch().apply();
+}
+
+int ce_remote_transfer_has_folders(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer && transfer->transfer->hasFolders();
+}
+
+int ce_remote_transfer_skipped_count(const CERemoteTransfer *transfer)
+{
+    return transfer->transfer ? static_cast<int>(transfer->transfer->skipped().size()) : 0;
+}
+
+const char *ce_remote_transfer_skipped(const CERemoteTransfer *transfer, int index)
+{
+    return transfer->transfer->skipped()[static_cast<std::size_t>(index)].c_str();
+}
+
+int ce_remote_transfer_missing_count(CERemoteTransfer *transfer)
+{
+    return guarded<int>(0, [&] {
+        transfer->missing = transfer->batch().missing();
+        return static_cast<int>(transfer->missing.size());
+    });
+}
+
+const char *ce_remote_transfer_missing(const CERemoteTransfer *transfer, int index)
+{
+    return transfer->missing[static_cast<std::size_t>(index)].c_str();
 }
 
 const char *ce_remote_transfer_local(const CERemoteTransfer *transfer)

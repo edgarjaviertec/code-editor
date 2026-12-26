@@ -72,6 +72,7 @@ public:
     void setTransfer(const std::optional<TransferProgress> &progress);
     std::function<void()> onCancelTransfer;
     std::function<void(const std::string &folder)> onUpload;
+    std::function<void(const std::string &folder)> onUploadFolder;
     std::function<void(const std::string &path)> onDownload;
     std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;

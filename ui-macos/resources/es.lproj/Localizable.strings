@@ -290,6 +290,12 @@
 "Could not download “%@”" = "No se pudo descargar «%@»";
 "Continue" = "Continuar";
 "Stop" = "Detener";
+"Upload Folder…" = "Subir carpeta…";
+"The folder could not be read" = "No se pudo leer la carpeta";
+"A file with that name already exists" = "Ya existe un archivo con ese nombre";
+"Not copied: %@" = "Sin copiar: %@";
+"Skipped links and invalid names: %@" = "Enlaces y nombres no válidos omitidos: %@";
+"Some items were not copied" = "No se copió todo";
 "The local file could not be read or written" = "No se pudo leer o escribir el archivo local";
 "A transfer is in progress" = "Hay una transferencia en curso";
 "You can continue when it finishes." = "Podrás continuar cuando termine.";

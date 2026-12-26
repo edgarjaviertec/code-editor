@@ -263,7 +263,20 @@ final class RemoteTransfer {
     func add(local: String, remote: String) { ce_remote_transfer_add(handle, local, remote) }
     var count: Int { Int(ce_remote_transfer_count(handle)) }
     var index: Int { Int(ce_remote_transfer_index(handle)) }
-    func next() { ce_remote_transfer_next(handle) }
+    func next(failed: Bool = false) { ce_remote_transfer_next(handle, failed ? 1 : 0) }
+    var hasMore: Bool { ce_remote_transfer_has_more(handle) != 0 }
+    var shownCount: Int { Int(ce_remote_transfer_shown_count(handle)) }
+    var shownIndex: Int { Int(ce_remote_transfer_shown_index(handle)) }
+    /// Bloquea. Después hay que llamar a `apply` en el hilo principal.
+    func scan() -> Int { Int(ce_remote_transfer_scan(handle)) }
+    func apply() { ce_remote_transfer_apply(handle) }
+    var hasFolders: Bool { ce_remote_transfer_has_folders(handle) != 0 }
+    var skipped: [String] {
+        (0..<ce_remote_transfer_skipped_count(handle)).map { String(cString: ce_remote_transfer_skipped(handle, $0)) }
+    }
+    var missing: [String] {
+        (0..<ce_remote_transfer_missing_count(handle)).map { String(cString: ce_remote_transfer_missing(handle, $0)) }
+    }
     var local: String { ce_remote_transfer_local(handle).map { String(cString: $0) } ?? "" }
     var remote: String { ce_remote_transfer_remote(handle).map { String(cString: $0) } ?? "" }
     var detail: String { String(cString: ce_remote_transfer_detail(handle)) }

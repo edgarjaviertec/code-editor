@@ -16,13 +16,14 @@
 class FileActions;
 class MainWindow;
 
-/// «Subir archivos…» y «Descargar en…»: un lote a la vez por ventana, archivo por archivo. Todo se llama desde
+/// Subidas y descargas de archivos y carpetas: un lote a la vez por ventana, archivo por archivo. Todo se llama desde
 /// el hilo de la interfaz.
 class RemoteTransfers {
 public:
     explicit RemoteTransfers(FileActions &files);
 
     void upload(const std::string &folder, MainWindow &window);
+    void uploadFolder(const std::string &folder, MainWindow &window);
     /// Lo soltado en el árbol remoto.
     void upload(const std::vector<std::string> &paths, const std::string &folder, MainWindow &window);
     void download(const std::string &path, MainWindow &window);
@@ -54,6 +55,8 @@ private:
               const std::string &profile);
     void start(editor::remote::Transfer::Direction direction, std::vector<editor::remote::Transfer::Item> items,
                editor::WindowId window, const std::string &profile, const std::string &folder);
+    void scan(editor::WindowId window);
+    void scanned(editor::WindowId window, const editor::remote::Status &status);
     void step(editor::WindowId window);
     void checked(editor::WindowId window, const editor::remote::Status &status,
                  const editor::remote::FileInfo &source, const editor::remote::FileInfo &destination);
@@ -61,10 +64,12 @@ private:
     void conflict(editor::WindowId window, const editor::remote::FileInfo &source,
                   const editor::remote::FileInfo &destination);
     void copy(editor::WindowId window);
-    void advance(editor::WindowId window);
+    void advance(editor::WindowId window, bool failed = false);
     void failed(editor::WindowId window, const std::string &reason);
     void stop(editor::WindowId window);
     void finish(editor::WindowId window);
+    /// Lo omitido y, si el lote no terminó, lo que faltó por copiar de sus carpetas.
+    void report(const Batch &batch, bool stopped);
     void publish(editor::WindowId window);
     /// El lote de esa ventana, si sigue siendo ese.
     Batch *find(editor::WindowId window);

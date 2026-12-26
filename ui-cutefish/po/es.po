@@ -868,3 +868,21 @@ msgstr "{done} de {total}"
 
 msgid "{file} of {count}"
 msgstr "{file} de {count}"
+
+msgid "Upload Folder…"
+msgstr "Subir carpeta…"
+
+msgid "The folder could not be read"
+msgstr "No se pudo leer la carpeta"
+
+msgid "A file with that name already exists"
+msgstr "Ya existe un archivo con ese nombre"
+
+msgid "Not copied: {count}"
+msgstr "Sin copiar: {count}"
+
+msgid "Skipped links and invalid names: {count}"
+msgstr "Enlaces y nombres no válidos omitidos: {count}"
+
+msgid "Some items were not copied"
+msgstr "No se copió todo"

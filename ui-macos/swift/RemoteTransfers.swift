@@ -1,6 +1,6 @@
 import AppKit
 
-/// «Subir archivos…» y «Descargar en…»: un lote a la vez por ventana lógica, archivo por archivo. Todo se
+/// Subidas y descargas de archivos y carpetas: un lote a la vez por ventana lógica, archivo por archivo. Todo se
 /// llama desde el hilo principal.
 final class RemoteTransfers {
     private final class Batch {
@@ -58,7 +58,7 @@ final class RemoteTransfers {
         let path = transfer.upload ? transfer.local : transfer.remote
         let bytes = transfer.progress
         return TransferProgress(upload: transfer.upload, name: (path as NSString).lastPathComponent,
-                                file: transfer.index + 1, count: transfer.count,
+                                file: transfer.shownIndex + 1, count: transfer.shownCount,
                                 done: bytes.done, total: bytes.total, cancelling: cancelling)
     }
 
@@ -78,10 +78,11 @@ final class RemoteTransfers {
         batches.keys.filter { !windows.contains($0) }.forEach(cancel)
     }
 
-    func upload(into folder: String, from window: UInt64) {
+    func upload(into folder: String, from window: UInt64, folders: Bool = false) {
         guard let profile = host.remote.profile(of: window), !refuseIfBusy(window) else { return }
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
+        panel.canChooseFiles = !folders
+        panel.canChooseDirectories = folders
         panel.allowsMultipleSelection = true
         panel.showsHiddenFiles = true
         panel.prompt = localized("Upload")
@@ -150,7 +151,29 @@ final class RemoteTransfers {
         let batch = Batch(transfer, window: window, profile: profile, folder: folder)
         batches[window] = batch
         watch()
-        step(batch)
+        scan(batch)
+    }
+
+    private func scan(_ batch: Batch) {
+        let transfer = batch.transfer
+        queue.async {
+            let error = transfer.scan()
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if self.cancelled.contains(batch.window) { return self.finish(batch) }
+                guard error == Int(CE_REMOTE_OK) else {
+                    batch.failed = true
+                    let alert = NSAlert()
+                    alert.messageText = localized("The folder could not be read")
+                    alert.informativeText = self.cause(error, detail: transfer.detail)
+                    return self.present(alert, over: batch.window) { _ in
+                        DispatchQueue.main.async { self.stop(batch) }
+                    }
+                }
+                transfer.apply()
+                self.step(batch)
+            }
+        }
     }
 
     private func step(_ batch: Batch) {
@@ -167,6 +190,7 @@ final class RemoteTransfers {
         if found.error != Int(CE_REMOTE_OK) {
             return failed(batch, cause(found.error, detail: batch.transfer.detail))
         }
+        // De una carpeta, el núcleo no informa del destino que ya es carpeta.
         if found.destination.folder != 0 {
             return failed(batch, localized("A folder with that name already exists"))
         }
@@ -261,28 +285,32 @@ final class RemoteTransfers {
         }
     }
 
-    private func advance(_ batch: Batch) {
-        batch.transfer.next()
+    private func advance(_ batch: Batch, failed: Bool = false) {
+        batch.transfer.next(failed: failed)
         step(batch)
     }
 
     private func failed(_ batch: Batch, _ reason: String) {
         batch.failed = true
         let transfer = batch.transfer
-        let remaining = transfer.count - transfer.index - 1
+        let more = transfer.hasMore
         let path = transfer.upload ? transfer.local : transfer.remote
         let name = (path as NSString).lastPathComponent
         let alert = NSAlert()
         alert.messageText = transfer.upload ? localized("Could not upload “%@”", name)
             : localized("Could not download “%@”", name)
         alert.informativeText = path + "\n\n" + reason
-        if remaining > 0 {
+        if more {
             alert.addButton(withTitle: localized("Continue"))
             alert.addButton(withTitle: localized("Stop"))
         }
         present(alert, over: batch.window) { [weak self] response in
             DispatchQueue.main.async {
-                if remaining > 0, response == .alertFirstButtonReturn { self?.advance(batch) } else { self?.stop(batch) }
+                if more, response == .alertFirstButtonReturn {
+                    self?.advance(batch, failed: true)
+                } else {
+                    self?.stop(batch)
+                }
             }
         }
     }
@@ -309,13 +337,35 @@ final class RemoteTransfers {
         } else {
             host.refreshFolder(batch.folder)
         }
-        batch.waiting.forEach { $0(!stopped && !batch.failed) }
+        report(batch, stopped: stopped || batch.failed) {
+            batch.waiting.forEach { $0(!stopped && !batch.failed) }
+        }
+    }
+
+    /// Lo omitido y, si el lote no terminó, lo que faltó por copiar de sus carpetas.
+    private func report(_ batch: Batch, stopped: Bool, then: @escaping () -> Void) {
+        let skipped = batch.transfer.skipped
+        let missing = stopped && batch.transfer.hasFolders ? batch.transfer.missing : []
+        guard !skipped.isEmpty || !missing.isEmpty, host.remote.profile(of: batch.window) == batch.profile
+        else { return then() }
+        func list(_ title: String, _ paths: [String]) -> String {
+            let names = paths.prefix(5).joined(separator: "\n")
+            return localized(title, String(paths.count)) + "\n" + names + (paths.count > 5 ? "\n…" : "")
+        }
+        var text: [String] = []
+        if !missing.isEmpty { text.append(list("Not copied: %@", missing)) }
+        if !skipped.isEmpty { text.append(list("Skipped links and invalid names: %@", skipped)) }
+        let alert = NSAlert()
+        alert.messageText = localized("Some items were not copied")
+        alert.informativeText = text.joined(separator: "\n\n")
+        present(alert, over: batch.window) { _ in DispatchQueue.main.async(execute: then) }
     }
 
     private func cause(_ error: Int, detail: String) -> String {
         switch error {
         case Int(CE_REMOTE_NOT_FOUND): return localized("The file does not exist")
         case Int(CE_REMOTE_DENIED): return localized("No permission")
+        case Int(CE_REMOTE_EXISTS): return localized("A file with that name already exists")
         default:
             if detail == "local" { return localized("The local file could not be read or written") }
             return host.remote.cause(error, detail: detail, connected: true)

@@ -710,6 +710,71 @@ TEST_P(RemoteServer, TransfersInBatches)
     fs::remove_all(here);
 }
 
+TEST_P(RemoteServer, TransfersWholeFolders)
+{
+    namespace fs = std::filesystem;
+    const fs::path here = fs::temp_directory_path() / ("ce-carpeta-" + std::to_string(::getpid()));
+    fs::remove_all(here);
+    fs::create_directories(here / "sitio" / "img" / "vacia");
+    fs::create_directories(here / "bajada");
+    std::ofstream(here / "sitio" / ".htaccess") << "oculto";
+    std::ofstream(here / "sitio" / "img" / "foto.txt") << "foto";
+    fs::create_symlink(here / "sitio" / ".htaccess", here / "sitio" / "enlace");
+    const auto run = [](Transfer &transfer) {
+        ASSERT_TRUE(transfer.scan());
+        transfer.apply();
+        FileInfo source, destination;
+        while (!transfer.finished()) {
+            Status status = transfer.check(source, destination);
+            ASSERT_TRUE(status) << transfer.item().remote << ' ' << status.detail;
+            status = transfer.copy();
+            ASSERT_TRUE(status) << transfer.item().remote << ' ' << status.detail;
+            transfer.next();
+        }
+    };
+
+    Transfer up(session->another(), Transfer::Direction::Upload, {{(here / "sitio").string(), at("sitio")}});
+    run(up);
+    EXPECT_TRUE(up.hasFolders());
+    EXPECT_EQ(up.shownCount(), 2u);
+    EXPECT_EQ(up.skipped().size(), 1u);
+    EXPECT_TRUE(up.missing().empty());
+    EXPECT_EQ(download(at("sitio/.htaccess")), "oculto");
+    EXPECT_EQ(download(at("sitio/img/foto.txt")), "foto");
+
+    // Sobre lo ya subido se combina: lo que solo está en el destino se queda.
+    ASSERT_TRUE(upload(at("sitio/propio.txt"), "propio"));
+    Transfer again(session->another(), Transfer::Direction::Upload, {{(here / "sitio").string(), at("sitio")}});
+    run(again);
+    EXPECT_EQ(download(at("sitio/propio.txt")), "propio");
+
+    const fs::path target = here / "bajada" / "sitio";
+    Transfer down(session->another(), Transfer::Direction::Download, {{target.string(), at("sitio")}});
+    run(down);
+    EXPECT_TRUE(fs::is_directory(target / "img" / "vacia"));
+    EXPECT_EQ(fs::file_size(target / "img" / "foto.txt"), 4u);
+    EXPECT_EQ(fs::file_size(target / "propio.txt"), 6u);
+
+    // Si una carpeta falla, se salta lo que llevaba dentro y se nombra.
+    fs::remove_all(target / "img");
+    std::ofstream(target / "img") << "archivo";
+    Transfer blocked(session->another(), Transfer::Direction::Download, {{target.string(), at("sitio")}});
+    ASSERT_TRUE(blocked.scan());
+    blocked.apply();
+    FileInfo source, destination;
+    while (!blocked.finished()) {
+        const bool failed = !blocked.check(source, destination) || !blocked.copy();
+        blocked.next(failed);
+    }
+    EXPECT_EQ(blocked.missing(), std::vector<std::string>{at("sitio/img/foto.txt")});
+
+    for (const char *file : {"sitio/img/foto.txt", "sitio/.htaccess", "sitio/propio.txt"})
+        EXPECT_TRUE(session->removeFile(at(file), cancel));
+    for (const char *directory : {"sitio/img/vacia", "sitio/img", "sitio"})
+        EXPECT_TRUE(session->removeDirectory(at(directory), cancel));
+    fs::remove_all(here);
+}
+
 TEST(Remote, SaysWhichFileIsNewerOnlyWithBothDates)
 {
     FileInfo old{true, false, 1, 10}, recent{true, false, 1, 20}, undated{true, false, 1, std::nullopt};
