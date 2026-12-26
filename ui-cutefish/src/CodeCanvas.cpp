@@ -651,18 +651,6 @@ void CodeCanvas::paint(ui::Painter &painter)
                 currentRowTop = y;
                 painter.fillRect({0, y, geometry().width, height}, theme.currentLine);
             }
-            std::vector<ui::RectF> marked;
-            if (const auto found = m_marks.find(i); found != m_marks.end() && view.markers.empty()) {
-                for (const Mark &mark : found->second) {
-                    if (mark.to > length || text.compare(mark.from, mark.to - mark.from, mark.bytes) != 0)
-                        continue;
-                    box(mark.from, mark.to, y + 2, height - 4, theme.matchMark);
-                    const int low = std::max(mark.from, start);
-                    const int high = std::min(mark.to, end);
-                    if (low < high)
-                        marked.push_back({x(low), y + 2, x(std::min(high, length)) - x(low), height - 4});
-                }
-            }
             for (auto index = current; index < after; ++index) {
                 const auto item = displayed(index);
                 if (item.cursor == item.anchor)
@@ -692,6 +680,19 @@ void CodeCanvas::paint(ui::Painter &painter)
                     if (inView(part.start) && !marked)
                         box(view.column(part.start), view.column(part.end), y + 1, height - 2,
                             theme.text.withAlpha(0.22));
+                }
+            }
+            // Después de la pareja de etiquetas, que si no oscurece la marca de la vista previa.
+            std::vector<ui::RectF> marked;
+            if (const auto found = m_marks.find(i); found != m_marks.end() && view.markers.empty()) {
+                for (const Mark &mark : found->second) {
+                    if (mark.to > length || text.compare(mark.from, mark.to - mark.from, mark.bytes) != 0)
+                        continue;
+                    box(mark.from, mark.to, y + 2, height - 4, theme.matchMark);
+                    const int low = std::max(mark.from, start);
+                    const int high = std::min(mark.to, end);
+                    if (low < high)
+                        marked.push_back({x(low), y + 2, x(std::min(high, length)) - x(low), height - 4});
                 }
             }
             if (count == 1) {

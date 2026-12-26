@@ -597,17 +597,6 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     theme.currentLine.setFill()
                     NSRect(x: 0, y: rowTop, width: bounds.width, height: height).fill()
                 }
-                let highlights = NSBezierPath()
-                for mark in matchMarks[index] ?? [] {
-                    let bytes = line.text.utf8
-                    guard view.pieces.isEmpty, mark.range.upperBound <= bytes.count,
-                          bytes.dropFirst(mark.range.lowerBound).prefix(mark.range.count).elementsEqual(mark.bytes),
-                          let rect = box(mark.range.lowerBound, mark.range.upperBound, top: rowTop + 2,
-                                         height: height - 4) else { continue }
-                    theme.matchMark.setFill()
-                    NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-                    highlights.appendRect(rect)
-                }
                 for selected in low..<scanned {
                     let item = displayedSelection(at: selected)
                     if item.isEmpty { continue }
@@ -632,6 +621,18 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                         NSColor.labelColor.withAlphaComponent(0.22).setFill()
                         rect.fill()
                     }
+                }
+                // Después de la pareja de etiquetas, que si no oscurece la marca de la vista previa.
+                let highlights = NSBezierPath()
+                for mark in matchMarks[index] ?? [] {
+                    let bytes = line.text.utf8
+                    guard view.pieces.isEmpty, mark.range.upperBound <= bytes.count,
+                          bytes.dropFirst(mark.range.lowerBound).prefix(mark.range.count).elementsEqual(mark.bytes),
+                          let rect = box(mark.range.lowerBound, mark.range.upperBound, top: rowTop + 2,
+                                         height: height - 4) else { continue }
+                    theme.matchMark.setFill()
+                    NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+                    highlights.appendRect(rect)
                 }
                 if starts.count == 1 {
                     line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
