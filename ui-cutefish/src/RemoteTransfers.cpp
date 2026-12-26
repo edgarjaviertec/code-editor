@@ -129,11 +129,24 @@ void RemoteTransfers::upload(const std::string &folder, MainWindow &window)
     const std::string profile = window.remoteProfile();
     window.chooseForUpload(i18n::format(tr("Upload to {folder}"), {{"folder", folder}}),
                            [this, folder, id, profile](const std::vector<std::string> &paths) {
-        std::vector<remote::Transfer::Item> items;
-        for (const std::string &path : paths)
-            items.push_back({path, remote::joinPath(folder, fs::path(path).filename().string())});
-        start(Direction::Upload, std::move(items), id, profile, folder);
+        send(paths, folder, id, profile);
     });
+}
+
+void RemoteTransfers::upload(const std::vector<std::string> &paths, const std::string &folder, MainWindow &window)
+{
+    if (!window.isConnected() || refuseIfBusy(window))
+        return;
+    send(paths, folder, window.id(), window.remoteProfile());
+}
+
+void RemoteTransfers::send(const std::vector<std::string> &paths, const std::string &folder, editor::WindowId window,
+                           const std::string &profile)
+{
+    std::vector<remote::Transfer::Item> items;
+    for (const std::string &path : paths)
+        items.push_back({path, remote::joinPath(folder, fs::path(path).filename().string())});
+    start(Direction::Upload, std::move(items), window, profile, folder);
 }
 
 void RemoteTransfers::download(const std::string &path, MainWindow &window)

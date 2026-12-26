@@ -87,10 +87,19 @@ final class RemoteTransfers {
         panel.prompt = localized("Upload")
         panel.message = localized("Upload to %@", folder)
         choose(panel, over: window) { [weak self] in
-            guard let self = self else { return }
-            let files = panel.urls.map { ($0.path, (folder as NSString).appendingPathComponent($0.lastPathComponent)) }
-            self.start(upload: true, files: files, window: window, profile: profile, folder: folder)
+            self?.send(panel.urls, into: folder, window: window, profile: profile)
         }
+    }
+
+    /// Lo soltado en el árbol remoto.
+    func upload(_ urls: [URL], into folder: String, from window: UInt64) {
+        guard let profile = host.remote.profile(of: window), !refuseIfBusy(window) else { return }
+        send(urls, into: folder, window: window, profile: profile)
+    }
+
+    private func send(_ urls: [URL], into folder: String, window: UInt64, profile: String) {
+        let files = urls.map { ($0.path, (folder as NSString).appendingPathComponent($0.lastPathComponent)) }
+        start(upload: true, files: files, window: window, profile: profile, folder: folder)
     }
 
     func download(_ path: String, from window: UInt64) {

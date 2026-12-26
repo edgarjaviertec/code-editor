@@ -643,6 +643,10 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
                   let folder = folder ?? self.remote.tree(of: logical)?.root else { return }
             self.transfers.upload(into: folder, from: logical)
         }
+        split.sidebar.uploadDropped = { [weak self, weak split] urls, folder in
+            guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
+            self.transfers.upload(urls, into: folder, from: logical)
+        }
         split.sidebar.downloadFile = { [weak self, weak split] path in
             guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
             self.transfers.download(path, from: logical)

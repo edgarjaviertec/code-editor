@@ -3,7 +3,9 @@
 #include "ServersDialog.h"
 
 #include "base/i18n.h"
+#include "base/url.h"
 #include "ui/color_provider.h"
+#include "ui/drag.h"
 #include "ui/event.h"
 #include "ui/icon.h"
 #include "ui/label.h"
@@ -34,6 +36,7 @@ constexpr double kCloseWidth = 24;
 const char *fileGlyph = "editor-file";
 // Ancho pulsable del botón de expulsar.
 constexpr double kEjectWidth = 24;
+constexpr const char *kUriList = "text/uri-list";
 
 void registerGlyphs()
 {
@@ -157,6 +160,9 @@ protected:
         if (marked)
             painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
                                     {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.06));
+        if (receivesDrop())
+            painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
+                                    {theme.mediumRadius, 0, ui::Corners::Circular}, theme.highlight.withAlpha(0.35));
         if (m_entry.kind != Entry::Kind::Document)
             return;
         const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
@@ -241,6 +247,21 @@ protected:
     }
 
 private:
+    /// Sin fila propia para la raíz, la representa la del servidor.
+    bool receivesDrop() const
+    {
+        const std::string &folder = m_sidebar.m_dropFolder;
+        if (folder.empty())
+            return false;
+        const auto shows = [&folder](const editor::remote::TreeRow &row) {
+            return row.kind == editor::remote::TreeRow::Kind::Directory && row.path == folder;
+        };
+        if (m_entry.kind == Entry::Kind::Remote)
+            return shows(m_sidebar.m_remoteRows[m_entry.index]);
+        return m_entry.kind == Entry::Kind::Server
+            && std::none_of(m_sidebar.m_remoteRows.begin(), m_sidebar.m_remoteRows.end(), shows);
+    }
+
     void hover(bool hovered)
     {
         m_hovered = hovered;
@@ -678,6 +699,121 @@ void ProjectSidebar::refreshPath(const std::string &path)
             return;
         }
     }
+}
+
+std::string ProjectSidebar::uploadFolder(ui::PointF position) const
+{
+    const auto server = std::find_if(m_entries.begin(), m_entries.end(),
+                                     [](const Entry &entry) { return entry.kind == Entry::Kind::Server; });
+    if (!m_remote || m_remote->refreshing() || server == m_entries.end())
+        return {};
+    const ui::RectF list = m_list->geometry();
+    if (position.y < list.y || position.y >= list.y + list.height)
+        return {};
+    // El título de la sección va justo antes de la fila del servidor.
+    const std::size_t title = static_cast<std::size_t>(server - m_entries.begin()) - 1;
+    const ui::PointF point = mapToWindow(position);
+    for (std::size_t i = 0; i < m_entries.size(); ++i) {
+        const ui::View *item = m_list->itemForRow(i);
+        if (!item)
+            continue;
+        const double y = item->mapFromWindow(point).y;
+        // «Remoto» es la última sección: lo que queda debajo de las filas también es suyo.
+        const bool below = i + 1 == m_entries.size() && y >= item->geometry().height;
+        if (!below && (y < 0 || y >= item->geometry().height + m_list->rowHeight() / 8))
+            continue;
+        if (i < title)
+            return {};
+        const Entry &entry = m_entries[i];
+        if (below || entry.kind != Entry::Kind::Remote)
+            return m_remote->root();
+        const editor::remote::TreeRow &row = m_remoteRows[entry.index];
+        return row.kind == editor::remote::TreeRow::Kind::File ? editor::remote::parentPath(row.path) : row.path;
+    }
+    return {};
+}
+
+void ProjectSidebar::setDropFolder(const std::string &folder)
+{
+    if (folder == m_dropFolder)
+        return;
+    m_dropFolder = folder;
+    m_list->reload();
+}
+
+bool ProjectSidebar::canDrop(const ui::DropOffer &offer) const
+{
+    return m_remote && offer.hasMimeType(kUriList);
+}
+
+void ProjectSidebar::dragEnter(const ui::DragEvent &event)
+{
+    m_drag = std::make_shared<std::optional<ui::PointF>>();
+    m_dragPaths.reset();
+    event.offer->read(kUriList, [this, drag = std::weak_ptr(m_drag)](std::string data) {
+        const auto current = drag.lock();
+        if (!current)
+            return;
+        std::vector<std::string> paths;
+        for (const std::string &url : cutefish::base::url::parseUriList(data)) {
+            if (const auto path = cutefish::base::url::toLocalFile(url))
+                paths.push_back(*path);
+        }
+        m_dragPaths = std::move(paths);
+        // Soltado antes de que llegara la lista.
+        if (*current)
+            deliverDrop(*m_dragPaths, uploadFolder(**current));
+    });
+}
+
+uint32_t ProjectSidebar::dragUpdate(const ui::DragEvent &event)
+{
+    std::string folder = uploadFolder(event.position);
+    // Las carpetas todavía no se suben.
+    const bool refused = m_dragPaths
+        && (m_dragPaths->empty()
+            || (!folder.empty()
+                && std::any_of(m_dragPaths->begin(), m_dragPaths->end(),
+                               [](const std::string &path) { return std::filesystem::is_directory(path); })));
+    setDropFolder(refused ? std::string() : folder);
+    // Nunca «mover»: el gestor de archivos borraría el original.
+    return refused ? ui::NoAction : ui::CopyAction;
+}
+
+void ProjectSidebar::dragLeave()
+{
+    m_drag.reset();
+    m_dragPaths.reset();
+    setDropFolder({});
+}
+
+uint32_t ProjectSidebar::drop(const ui::DragEvent &event)
+{
+    setDropFolder({});
+    if (!m_dragPaths) {
+        if (m_drag)
+            *m_drag = event.position;
+        return ui::CopyAction;
+    }
+    deliverDrop(*m_dragPaths, uploadFolder(event.position));
+    m_drag.reset();
+    m_dragPaths.reset();
+    return ui::CopyAction;
+}
+
+void ProjectSidebar::deliverDrop(const std::vector<std::string> &paths, const std::string &folder)
+{
+    if (paths.empty())
+        return;
+    if (folder.empty()) {
+        if (onOpenDropped)
+            onOpenDropped(paths);
+        return;
+    }
+    const bool directory = std::any_of(paths.begin(), paths.end(),
+                                       [](const std::string &path) { return std::filesystem::is_directory(path); });
+    if (!directory && onUploadDropped)
+        onUploadDropped(paths, folder);
 }
 
 void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::string &upload,

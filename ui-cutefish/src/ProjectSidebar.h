@@ -16,8 +16,10 @@
 #include <vector>
 
 namespace cutefish::ui {
+class DropOffer;
 class ListView;
 class Menu;
+struct DragEvent;
 }
 
 /// Una pestaña de la ventana, tal como la lista la barra.
@@ -73,10 +75,20 @@ public:
     std::function<void(const std::string &path)> onDownload;
     std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;
+    /// Archivos soltados sobre una carpeta remota.
+    std::function<void(const std::vector<std::string> &paths, const std::string &folder)> onUploadDropped;
+    /// Archivos soltados en la barra fuera de «Remoto».
+    std::function<void(const std::vector<std::string> &paths)> onOpenDropped;
 
 protected:
     void layout() override;
     void paint(cutefish::ui::Painter &painter) override;
+    /// Solo con conexión: sin ella, lo soltado lo recibe la ventana.
+    bool canDrop(const cutefish::ui::DropOffer &offer) const override;
+    void dragEnter(const cutefish::ui::DragEvent &event) override;
+    uint32_t dragUpdate(const cutefish::ui::DragEvent &event) override;
+    void dragLeave() override;
+    uint32_t drop(const cutefish::ui::DragEvent &event) override;
 
 private:
     class Row;
@@ -102,6 +114,10 @@ private:
                         cutefish::ui::View &source, cutefish::ui::PointF position);
     void toggleRemote(const std::string &path);
     void loadRemote(const std::string &folder);
+    /// La carpeta remota que recibiría lo soltado en ese punto; vacía fuera de «Remoto».
+    std::string uploadFolder(cutefish::ui::PointF position) const;
+    void setDropFolder(const std::string &folder);
+    void deliverDrop(const std::vector<std::string> &paths, const std::string &folder);
 
     editor::Workspace &m_workspace;
     /// Lo pulsado en un árbol; sin ello, el árbol local marca el archivo activo.
@@ -117,4 +133,10 @@ private:
     std::map<editor::NodeId, Load> m_loads;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
     TransferView *m_footer = nullptr;
+    /// La carpeta resaltada mientras se arrastra.
+    std::string m_dropFolder;
+    /// Lo arrastrado, una vez leído.
+    std::optional<std::vector<std::string>> m_dragPaths;
+    /// Cada arrastre descarta las lecturas de los anteriores. Con un punto de soltado, la lectura lo entrega.
+    std::shared_ptr<std::optional<cutefish::ui::PointF>> m_drag;
 };

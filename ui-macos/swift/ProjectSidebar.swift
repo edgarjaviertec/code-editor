@@ -91,6 +91,22 @@ private final class Item {
 private final class SidebarOutline: NSOutlineView {
     /// La fila sobre la que se abrió el menú. Sin llamar a «super», AppKit no le dibuja su borde alrededor.
     private(set) var menuRow = -1
+    private(set) var isDropping = false
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        isDropping = true
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        isDropping = false
+        super.draggingExited(sender)
+    }
+
+    // NSOutlineView no implementa este aviso: llamar a «super» lanza una excepción.
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        isDropping = false
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuRow = row(at: convert(event.locationInWindow, from: nil))
@@ -143,6 +159,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     /// Sin ruta, la carpeta conectada.
     var uploadTo: ((String?) -> Void)?
     var downloadFile: ((String) -> Void)?
+    /// Archivos soltados sobre una carpeta remota.
+    var uploadDropped: (([URL], String) -> Void)?
     var openRemote: ((String) -> Void)?
     var remote: RemoteTree? {
         didSet {
@@ -200,6 +218,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         let menu = NSMenu()
         menu.delegate = self
         outline.menu = menu
+        outline.registerForDraggedTypes([.fileURL])
 
         scroll.documentView = outline
         scroll.drawsBackground = false
@@ -264,6 +283,53 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = dropped(sender)
         urls.forEach { openFile?($0) }
+        return !urls.isEmpty
+    }
+
+    /// La carpeta remota que recibiría lo soltado en `point`; nil fuera de «Remoto».
+    private func uploadFolder(at point: NSPoint) -> String? {
+        guard let remote = remote, !remote.isRefreshing else { return nil }
+        let title = outline.row(forItem: remoteSection)
+        guard title >= 0 else { return nil }
+        let row = outline.row(at: point)
+        // «Remoto» es la última sección: lo que queda debajo de las filas también es suyo.
+        if row < 0 { return point.y > outline.rect(ofRow: outline.numberOfRows - 1).maxY ? remote.root : nil }
+        guard row >= title else { return nil }
+        guard let node = (outline.item(atRow: row) as? Item)?.remote else { return remote.root }
+        return node.kind == Int(CE_ROW_FILE) ? (node.path as NSString).deletingLastPathComponent : node.path
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
+                     proposedChildIndex index: Int) -> NSDragOperation {
+        let urls = dropped(info)
+        guard !urls.isEmpty else { return [] }
+        guard let folder = uploadFolder(at: outline.convert(info.draggingLocation, from: nil)) else {
+            // Fuera de «Remoto» se abre, sin resaltar nada.
+            outline.draggingDestinationFeedbackStyle = .none
+            outline.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
+            return .copy
+        }
+        // Las carpetas todavía no se suben.
+        let directory = urls.contains {
+            (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        }
+        guard !directory else { return [] }
+        outline.draggingDestinationFeedbackStyle = .sourceList
+        // Sin fila propia para la raíz, la representa la del servidor.
+        outline.setDropItem(remoteItems[folder] ?? remoteItems["server"],
+                            dropChildIndex: NSOutlineViewDropOnItemIndex)
+        return .copy
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?,
+                     childIndex index: Int) -> Bool {
+        let urls = dropped(info)
+        if let folder = uploadFolder(at: outline.convert(info.draggingLocation, from: nil)) {
+            // La pregunta de reemplazar no puede abrirse con el arrastre sin terminar.
+            DispatchQueue.main.async { [weak self] in self?.uploadDropped?(urls, folder) }
+        } else {
+            urls.forEach { openFile?($0) }
+        }
         return !urls.isEmpty
     }
 
@@ -487,6 +553,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     private func forward(_ item: Any) -> Bool {
         if restoring { return true }
+        // AppKit despliega la carpeta bajo un arrastre; recargar el árbol en ese momento pierde lo soltado.
+        if (outline as? SidebarOutline)?.isDropping == true { return false }
         // Más tarde: recargar el árbol desde su propio delegado no es seguro.
         if let id = (item as? Item)?.node?.id {
             DispatchQueue.main.async { [weak self] in self?.activate(id) }

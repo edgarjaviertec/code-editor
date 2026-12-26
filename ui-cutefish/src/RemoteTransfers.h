@@ -23,6 +23,8 @@ public:
     explicit RemoteTransfers(FileActions &files);
 
     void upload(const std::string &folder, MainWindow &window);
+    /// Lo soltado en el árbol remoto.
+    void upload(const std::vector<std::string> &paths, const std::string &folder, MainWindow &window);
     void download(const std::string &path, MainWindow &window);
 
     bool isBusy(editor::WindowId window) const { return m_batches.count(window) != 0; }
@@ -48,6 +50,8 @@ private:
     };
 
     bool refuseIfBusy(MainWindow &window);
+    void send(const std::vector<std::string> &paths, const std::string &folder, editor::WindowId window,
+              const std::string &profile);
     void start(editor::remote::Transfer::Direction direction, std::vector<editor::remote::Transfer::Item> items,
                editor::WindowId window, const std::string &profile, const std::string &folder);
     void step(editor::WindowId window);

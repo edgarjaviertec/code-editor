@@ -528,6 +528,12 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_sidebar->onUpload = [this](const std::string &folder) {
         post([this, folder] { m_files.transfers().upload(folder, *this); });
     };
+    m_sidebar->onUploadDropped = [this](const std::vector<std::string> &paths, const std::string &folder) {
+        post([this, paths, folder] { m_files.transfers().upload(paths, folder, *this); });
+    };
+    m_sidebar->onOpenDropped = [this](const std::vector<std::string> &paths) {
+        post([this, paths] { m_files.open(paths, *this); });
+    };
     m_sidebar->onDownload = [this](const std::string &path) {
         post([this, path] { m_files.transfers().download(path, *this); });
     };
