@@ -368,6 +368,22 @@ TEST(DocumentTest, TypedTagEndStaysLiteral)
     EXPECT_EQ(typedTagEnd("<div|", "js"), "<div>|") << "solo HTML y PHP";
 }
 
+TEST(DocumentTest, TypedTagEndOutdentsTheClosingTagLine)
+{
+    EXPECT_EQ(typedTagEnd("<div>\n\t<p>a</p>\n\t</div|"), "<div>\n\t<p>a</p>\n</div>|");
+    EXPECT_EQ(typedTagEnd("  <ul>\n    <li>x</li>\n        </UL|\n"), "  <ul>\n    <li>x</li>\n  </UL>|\n");
+    EXPECT_EQ(typedTagEnd("<div>\n  <div>\n  </div>\n    </div|", "php"), "<div>\n  <div>\n  </div>\n</div>|");
+    // Dos cursores, cada uno con su apertura.
+    EXPECT_EQ(typedTagEnd("<a>\n\t</a|\n <b>\n\t\t</b|"), "<a>\n</a>|\n <b>\n </b>|");
+    // Sin apertura, con texto delante, ya alineada o más a la izquierda, se escribe el «>» sin mover nada.
+    for (const char *text : {"<p>\n\t</div|", "<div>\n\ttexto </div|", "  <div>\n  </div|", "  <div>\n</div|",
+                             "<div>\n<!--\n\t</div| -->"}) {
+        std::string expected = text;
+        expected.insert(expected.find('|'), ">");
+        EXPECT_EQ(typedTagEnd(text), expected) << text;
+    }
+}
+
 TEST(DocumentTest, TypedTagEndDoesNotDuplicateTheClosingTag)
 {
     EXPECT_EQ(typedTagEnd("<div|</div>"), "<div>|</div>");

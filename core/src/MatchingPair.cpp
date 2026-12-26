@@ -381,6 +381,26 @@ std::string closingNameFor(const Document &document, Syntax &syntax, TextPositio
     return wanted ? name : std::string();
 }
 
+/// Si hasta el cursor solo hay sangría y un cierre a medio escribir, y su apertura está menos sangrada, el
+/// cambio que lo alinea con ella y le pone el «>».
+std::optional<std::pair<TextRange, std::string>> outdentedClosingTag(const Document &document, TextPosition caret)
+{
+    const std::string &line = document.buffer().line(caret.line);
+    const auto indent = line.find_first_not_of(" \t");
+    const auto column = static_cast<std::size_t>(caret.column);
+    if (indent == std::string::npos || indent + 2 >= column || line.compare(indent, 2, "</") != 0
+        || line.substr(indent + 2, column - indent - 2).find_first_of("<>/") != std::string::npos)
+        return std::nullopt;
+    const auto pair = tagPair(document, {caret.line, static_cast<int>(indent) + 2});
+    if (!pair)
+        return std::nullopt;
+    const std::string &opening = document.buffer().line(pair->open.start.line);
+    const std::string base = opening.substr(0, opening.find_first_not_of(" \t"));
+    if (base.size() >= indent)
+        return std::nullopt;
+    return std::pair(TextRange{{caret.line, 0}, caret}, base + line.substr(indent, column - indent) + '>');
+}
+
 }
 
 std::optional<Fold> Document::foldFrom(TextPosition anchor) const
@@ -487,20 +507,32 @@ bool Document::typeTagEnd()
                 shift = 0;
             }
             const TextPosition at{item.cursor.line, item.cursor.column + shift};
-            const std::string name = closingNameFor(probe, probe.m_syntax, at);
+            // Un cursor anterior en la misma línea cae dentro de la sangría: los dos cambios se pisarían.
+            std::optional<std::pair<TextRange, std::string>> outdented;
+            if (changes.empty() || changes.back().range.end.line != item.cursor.line)
+                outdented = outdentedClosingTag(probe, at);
+            const std::string name = outdented ? std::string() : closingNameFor(probe, probe.m_syntax, at);
             if (!name.empty()) {
                 closed = true;
                 text = "></" + name + '>';
             }
             if (copy) {
-                copy->m_buffer.insert(at, text);
+                // En la copia basta el «>»: la sangría no cambia cómo se leen las líneas siguientes.
+                const std::string added = outdented ? ">" : text;
+                copy->m_buffer.insert(at, added);
                 copy->m_syntax.invalidate(at.line, 1, 1);
-                shift += static_cast<int>(text.size());
+                shift += static_cast<int>(added.size());
+            }
+            if (outdented) {
+                closed = true;
+                const int caret = static_cast<int>(outdented->second.size());
+                changes.push_back({outdented->first, std::move(outdented->second), i, caret});
+                continue;
             }
         }
         changes.push_back({range, std::move(text), i, 1});
     }
-    // Sin cierre que añadir es una escritura corriente, que se agrupa al deshacer.
+    // Sin cierre que añadir ni línea que alinear es una escritura corriente, que se agrupa al deshacer.
     return closed ? applyBatch(std::move(changes)) : insertText(">");
 }
 

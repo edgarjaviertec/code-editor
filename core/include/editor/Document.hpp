@@ -166,7 +166,8 @@ public:
     /// espacios o tabuladores delante retira además un nivel de sangría, salvo dentro de comentarios y cadenas.
     bool typeClosingBrace();
     /// Para un «>» tecleado. En HTML y en el HTML de PHP, si termina una apertura que admite contenido y aún
-    /// no tiene cierre, lo añade en el mismo paso de deshacer y deja el cursor dentro. Lo pegado va por «insertText».
+    /// no tiene cierre, lo añade en el mismo paso de deshacer y deja el cursor dentro. Si en cambio termina un cierre que está solo en su línea y más
+    /// sangrado que su apertura, lo alinea con ella. Lo pegado va por «insertText».
     bool typeTagEnd();
     /// Expande con Emmet la abreviatura que hay antes de cada cursor (o la selección, si es de una línea) y deja
     /// el cursor en el primer punto de escritura. «language» es el del archivo («html», «css» o «php»);
