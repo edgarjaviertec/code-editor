@@ -411,3 +411,18 @@ void RemoteEdits::refresh(editor::DocumentId id)
     if (MainWindow *host = m_files.windowOf(id))
         host->sync();
 }
+
+bool RemoteEdits::uses(const std::string &path, const std::string &profile) const
+{
+    const auto within = [&path](const std::string &other) {
+        return other == path || other.compare(0, path.size() + 1, path + "/") == 0;
+    };
+    for (const editor::DocumentId id : documents(profile)) {
+        if (within(this->path(id)))
+            return true;
+    }
+    const std::string prefix = profile + "\n";
+    return std::any_of(m_fetching.begin(), m_fetching.end(), [&](const auto &item) {
+        return item.first.compare(0, prefix.size(), prefix) == 0 && within(item.first.substr(prefix.size()));
+    });
+}

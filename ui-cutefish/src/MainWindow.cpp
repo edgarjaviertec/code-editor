@@ -531,6 +531,9 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_sidebar->onUploadFolder = [this](const std::string &folder) {
         post([this, folder] { m_files.transfers().uploadFolder(folder, *this); });
     };
+    m_sidebar->onOperation = [this](RemoteAction action, const std::string &path) {
+        post([this, action, path] { m_files.operations().perform(action, path, *this); });
+    };
     m_sidebar->onUploadDropped = [this](const std::vector<std::string> &paths, const std::string &folder) {
         post([this, paths, folder] { m_files.transfers().upload(paths, folder, *this); });
     };
@@ -1682,6 +1685,18 @@ void MainWindow::resetChooser()
 void MainWindow::refreshRemoteFolder(const std::string &folder)
 {
     m_sidebar->refreshRemote(folder);
+}
+
+void MainWindow::askRemoteName(const std::string &title, const std::string &value, std::size_t selected,
+                               const std::string &accept, const std::string &error,
+                               std::function<void(const std::string &)> done)
+{
+    m_remote->askName(title, value, selected, accept, error, std::move(done));
+}
+
+void MainWindow::selectRemote(const std::string &path)
+{
+    m_sidebar->selectRemote(path);
 }
 
 void MainWindow::refreshLocalFolder(const std::string &folder)

@@ -35,6 +35,10 @@ public:
     const std::string &name() const { return m_name; }
     /// El identificador del perfil conectado; vacío sin conexión.
     std::string profile() const { return m_tree ? m_profile : std::string(); }
+    /// Como el de la contraseña, para nombrar un archivo o una carpeta. «selected» son los bytes seleccionados
+    /// al abrir.
+    void askName(const std::string &title, const std::string &value, std::size_t selected, const std::string &accept,
+                 const std::string &error, std::function<void(const std::string &)> done);
     /// Cierra la lista o el diálogo de la contraseña; la espera no se cierra.
     void dismiss();
     bool isOpen() const { return m_popup != nullptr; }
@@ -48,6 +52,7 @@ private:
     class Panel;
     class List;
     class Password;
+    class Name;
     class Connecting;
 
     void open(std::unique_ptr<Panel> panel, bool modal = false);

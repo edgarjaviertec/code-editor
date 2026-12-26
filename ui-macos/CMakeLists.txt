@@ -39,6 +39,7 @@ add_executable(code_editor_mac MACOSX_BUNDLE
     swift/ProjectSidebar.swift
     swift/RemoteEdits.swift
     swift/RemoteTransfers.swift
+    swift/RemoteOperations.swift
     swift/TransferViews.swift
     swift/PathBar.swift
     swift/Workspace.swift

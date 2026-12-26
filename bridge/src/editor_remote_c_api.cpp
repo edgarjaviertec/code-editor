@@ -2,6 +2,7 @@
 
 #include "editor/Profiles.hpp"
 #include "editor/RemoteFile.hpp"
+#include "editor/RemoteOperation.hpp"
 #include "editor/RemoteTransfer.hpp"
 #include "editor/RemoteTree.hpp"
 
@@ -76,6 +77,11 @@ struct CERemoteTree {
 
 struct CERemoteLoad {
     remote::TreeLoad load;
+};
+
+struct CERemoteOperation {
+    remote::Operation operation;
+    std::string detail;
 };
 
 struct CERemoteTransfer {
@@ -325,6 +331,43 @@ const char *ce_remote_load_detail(const CERemoteLoad *load)
 void ce_remote_load_free(CERemoteLoad *load)
 {
     delete load;
+}
+
+CERemoteOperation *ce_remote_operation_new(CERemoteTree *tree, int kind, const char *path, const char *target)
+{
+    return guarded<CERemoteOperation *>(nullptr, [&] {
+        return new CERemoteOperation{
+            remote::Operation(tree->tree.browser(), static_cast<remote::Operation::Kind>(kind), path, target), {}};
+    });
+}
+
+int ce_remote_operation_run(CERemoteOperation *operation)
+{
+    return guarded<int>(CE_REMOTE_FAILED, [&] {
+        const remote::Status status = operation->operation.run();
+        operation->detail = status.detail;
+        return static_cast<int>(status.error);
+    });
+}
+
+const char *ce_remote_operation_detail(const CERemoteOperation *operation)
+{
+    return operation->detail.c_str();
+}
+
+void ce_remote_operation_free(CERemoteOperation *operation)
+{
+    delete operation;
+}
+
+int ce_remote_valid_name(const char *name)
+{
+    return remote::validName(name);
+}
+
+int ce_remote_stem_length(const char *name)
+{
+    return static_cast<int>(remote::stemLength(name));
 }
 
 CERemoteFile *ce_remote_file_new(CERemoteTree *tree, const char *path, const char *local)

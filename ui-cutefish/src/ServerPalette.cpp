@@ -329,6 +329,79 @@ private:
     ui::Button *m_cancel, *m_accept;
 };
 
+class ServerPalette::Name final : public ServerPalette::Panel {
+public:
+    Name(const std::string &title, const std::string &value, std::size_t selected, const std::string &accept,
+         std::string error)
+        : m_selected(selected), m_error(std::move(error))
+    {
+        registerEditorGlyphs();
+        m_title = addChild<ui::Label>(title);
+        m_title->setWeight(700);
+        m_title->setElide(ui::Label::Elide::Middle);
+        m_caption = addChild<ui::Label>(tr("Name"));
+        m_field = addChild<FilterField>();
+        m_field->setEditorName("editor:serverAskName");
+        m_field->setText(value);
+        m_field->onTextChanged = [this] { m_field->setError({}); };
+        m_field->onKey = [this](const ui::KeyEvent &event) {
+            if (event.key != ui::key::Return)
+                return false;
+            submit();
+            return true;
+        };
+        m_cancel = addChild<ui::Button>(tr("Cancel"));
+        m_cancel->onClicked = [this] { onCancel(); };
+        m_accept = addChild<ui::Button>(accept);
+        m_accept->onClicked = [this] { submit(); };
+    }
+
+    std::function<void(std::string)> onAccept;
+    std::function<void()> onCancel;
+
+    ui::SizeF panelSize() const override { return {kDialogWidth, 114}; }
+    void shown() override
+    {
+        m_field->focus();
+        m_field->select(0, m_selected);
+        if (!m_error.empty())
+            m_field->setError(m_error);
+    }
+
+protected:
+    void layout() override
+    {
+        const double width = geometry().width;
+        const ui::SizeF title = m_title->sizeHint();
+        m_title->setGeometry({kMargin, 14, width - 2 * kMargin, title.height});
+        const ui::SizeF caption = m_caption->sizeHint();
+        m_caption->setGeometry({kMargin, 42 + std::round((kRow - caption.height) / 2), caption.width,
+                                caption.height});
+        const double left = kMargin + caption.width + 8;
+        m_field->setGeometry({left, 42, width - kMargin - left, kRow});
+        double right = width - 10;
+        for (ui::Button *button : {m_accept, m_cancel}) {
+            right -= kButton;
+            button->setGeometry({right, geometry().height - 8 - kRow, kButton, kRow});
+            right -= 6;
+        }
+    }
+
+private:
+    void submit()
+    {
+        if (!remote::validName(m_field->text()))
+            return m_field->setError(tr("That name is not valid"));
+        onAccept(m_field->text());
+    }
+
+    std::size_t m_selected;
+    std::string m_error;
+    ui::Label *m_title, *m_caption;
+    FilterField *m_field;
+    ui::Button *m_cancel, *m_accept;
+};
+
 /// Sin botones: un indicador y a quién se conecta, con 16 alrededor.
 class ServerPalette::Connecting final : public ServerPalette::Panel {
 public:
@@ -491,6 +564,23 @@ void ServerPalette::askPassword(const remote::Profile &profile, const std::strin
 }
 
 /// Con «remember», la contraseña se acaba de escribir y se guarda si sirve.
+void ServerPalette::askName(const std::string &title, const std::string &value, std::size_t selected,
+                            const std::string &accept, const std::string &error,
+                            std::function<void(const std::string &)> done)
+{
+    if (m_stop)
+        return;
+    auto panel = std::make_unique<Name>(title, value, selected, accept, error);
+    panel->onCancel = [this] { later([this] { dismiss(); }); };
+    panel->onAccept = [this, done](std::string name) {
+        later([this, done, name] {
+            close();
+            done(name);
+        });
+    };
+    open(std::move(panel));
+}
+
 void ServerPalette::connect(const remote::Profile &profile, const std::string &password, std::optional<bool> remember)
 {
     disconnect();

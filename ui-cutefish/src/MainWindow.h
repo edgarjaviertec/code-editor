@@ -114,6 +114,10 @@ public:
     /// Sin respuesta si se cancela.
     void chooseForUpload(const std::string &title,
                          std::function<void(const std::vector<std::string> &)> answer);
+    void askRemoteName(const std::string &title, const std::string &value, std::size_t selected,
+                       const std::string &accept, const std::string &error,
+                       std::function<void(const std::string &)> done);
+    void selectRemote(const std::string &path);
     void chooseFolderForUpload(const std::string &title, std::function<void(const std::string &)> answer);
     void chooseDownloadFolder(const std::string &title, std::function<void(const std::string &)> answer);
     /// Tras una transferencia: vuelve a leer esa carpeta del servidor, o del disco donde esté a la vista.

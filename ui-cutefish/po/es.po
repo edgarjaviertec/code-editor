@@ -886,3 +886,63 @@ msgstr "Enlaces y nombres no válidos omitidos: {count}"
 
 msgid "Some items were not copied"
 msgstr "No se copió todo"
+
+msgid "New File…"
+msgstr "Nuevo archivo…"
+
+msgid "New Folder…"
+msgstr "Nueva carpeta…"
+
+msgid "Rename…"
+msgstr "Renombrar…"
+
+msgid "Duplicate…"
+msgstr "Duplicar…"
+
+msgid "Copy Path"
+msgstr "Copiar ruta"
+
+msgid "New File"
+msgstr "Nuevo archivo"
+
+msgid "New Folder"
+msgstr "Nueva carpeta"
+
+msgid "Rename “{name}”"
+msgstr "Renombrar «{name}»"
+
+msgid "Duplicate “{name}”"
+msgstr "Duplicar «{name}»"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Rename"
+msgstr "Renombrar"
+
+msgid "This cannot be undone."
+msgstr "No se puede deshacer."
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "That name is not valid"
+msgstr "El nombre no es válido"
+
+msgid "That name is already in use"
+msgstr "Ese nombre ya está en uso"
+
+msgid "Close it first"
+msgstr "Ciérralo antes"
+
+msgid "“{name}” is open. Close its tabs before renaming or deleting it."
+msgstr "«{name}» está abierto. Cierra sus pestañas antes de renombrarlo o eliminarlo."
+
+msgid "The server copy will be duplicated"
+msgstr "Se duplicará la copia del servidor"
+
+msgid "“{name}” has unsaved changes, which the copy will not include."
+msgstr "«{name}» tiene cambios sin subir, que la copia no incluirá."
+
+msgid "Could not complete the operation"
+msgstr "No se pudo completar la operación"

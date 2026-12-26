@@ -97,6 +97,20 @@ void ce_remote_load_apply(CERemoteLoad *load, CERemoteTree *tree);
 const char *ce_remote_load_detail(const CERemoteLoad *load);
 void ce_remote_load_free(CERemoteLoad *load);
 
+/* Cambios en el servidor, sin sobrescribir nada. new, en el hilo de la interfaz; run bloquea y va en otro.
+   target solo cuenta al renombrar y duplicar. */
+typedef struct CERemoteOperation CERemoteOperation;
+enum { CE_OPERATION_NEW_FILE, CE_OPERATION_NEW_FOLDER, CE_OPERATION_RENAME, CE_OPERATION_DUPLICATE,
+       CE_OPERATION_DELETE };
+CERemoteOperation *ce_remote_operation_new(CERemoteTree *tree, int kind, const char *path, const char *target);
+int ce_remote_operation_run(CERemoteOperation *operation);
+const char *ce_remote_operation_detail(const CERemoteOperation *operation);
+void ce_remote_operation_free(CERemoteOperation *operation);
+/* Si es un solo segmento de ruta válido. */
+int ce_remote_valid_name(const char *name);
+/* Los bytes del nombre sin la extensión. */
+int ce_remote_stem_length(const char *name);
+
 /* Un archivo remoto abierto. fetch y publish bloquean; lo demás, en el hilo de la interfaz. */
 typedef struct CERemoteFile CERemoteFile;
 enum { CE_FILE_UNCHANGED, CE_FILE_CHANGED, CE_FILE_UNVERIFIABLE, CE_FILE_MISSING, CE_FILE_LINK };

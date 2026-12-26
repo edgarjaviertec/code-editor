@@ -2,6 +2,7 @@
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
 #include "editor/RemoteFile.hpp"
+#include "editor/RemoteOperation.hpp"
 #include "editor/RemoteTransfer.hpp"
 #include "editor/RemoteTree.hpp"
 
@@ -708,6 +709,41 @@ TEST_P(RemoteServer, TransfersInBatches)
     EXPECT_FALSE(over.copy());
     EXPECT_TRUE(session->removeDirectory(at("carpeta"), cancel));
     fs::remove_all(here);
+}
+
+TEST_P(RemoteServer, CreatesRenamesDuplicatesAndDeletesWithoutOverwriting)
+{
+    using Kind = Operation::Kind;
+    const std::shared_ptr<Browser> browser = std::make_shared<Browser>(std::shared_ptr<Session>(session->another()));
+    const auto run = [&](Kind kind, const std::string &path, const std::string &target = {}) {
+        return Operation(browser, kind, path, target).run().error;
+    };
+    EXPECT_EQ(run(Kind::NewFolder, at("año nuevo")), Error::None);
+    EXPECT_EQ(run(Kind::NewFile, at("index.php")), Error::None);
+    EXPECT_EQ(run(Kind::NewFile, at("index.php")), Error::Exists);
+    EXPECT_EQ(run(Kind::NewFolder, at("año nuevo")), Error::Exists);
+    ASSERT_TRUE(upload(at("index.php"), "<?php $precio = 1;"));
+    EXPECT_EQ(run(Kind::Duplicate, at("index.php"), at("index_01_abril.php")), Error::None);
+    EXPECT_EQ(download(at("index_01_abril.php")), "<?php $precio = 1;");
+    ASSERT_TRUE(upload(at("index.php"), "otro"));
+    EXPECT_EQ(run(Kind::Duplicate, at("index.php"), at("index_01_abril.php")), Error::Exists);
+    EXPECT_EQ(download(at("index_01_abril.php")), "<?php $precio = 1;");
+    EXPECT_EQ(run(Kind::Rename, at("index.php"), at("index_01_abril.php")), Error::Exists);
+    EXPECT_EQ(run(Kind::Rename, at("index.php"), at("año nuevo/.htaccess")), Error::None);
+    EXPECT_EQ(download(at("año nuevo/.htaccess")), "otro");
+    EXPECT_EQ(run(Kind::Rename, at("año nuevo"), at("viejo")), Error::None);
+    EXPECT_EQ(run(Kind::NewFile, at("viejo/..")), Error::InvalidName);
+    EXPECT_EQ(run(Kind::Delete, at("viejo/.htaccess")), Error::None);
+    EXPECT_EQ(run(Kind::Delete, at("index_01_abril.php")), Error::None);
+    EXPECT_TRUE(session->removeDirectory(at("viejo"), cancel));
+}
+
+TEST(Remote, SelectsTheNameWithoutItsExtension)
+{
+    EXPECT_EQ(stemLength("index.php"), 5u);
+    EXPECT_EQ(stemLength("copia.tar.gz"), 9u);
+    EXPECT_EQ(stemLength(".htaccess"), 9u);
+    EXPECT_EQ(stemLength("LICENSE"), 7u);
 }
 
 TEST_P(RemoteServer, TransfersWholeFolders)

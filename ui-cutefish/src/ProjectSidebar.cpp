@@ -193,14 +193,16 @@ protected:
             // Sobre una carpeta desplegada se actualiza ella; en lo demás, todo.
             const editor::remote::TreeRow &row = m_sidebar.m_remoteRows[m_entry.index];
             using Kind = editor::remote::TreeRow::Kind;
+            if (row.kind == Kind::Loading)
+                return;
             const bool file = row.kind == Kind::File;
             m_sidebar.showRemoteMenu(row.expanded ? row.path : m_sidebar.m_remote->root(),
                                      file ? editor::remote::parentPath(row.path) : row.path,
-                                     file || row.kind == Kind::Directory ? row.path : std::string(), *this,
+                                     row.kind == Kind::Empty ? std::string() : row.path, file, false, *this,
                                      event.position);
         } else if (m_entry.kind == Entry::Kind::Server) {
             const std::string &root = m_sidebar.m_remote->root();
-            m_sidebar.showRemoteMenu(root, root, {}, *this, event.position);
+            m_sidebar.showRemoteMenu(root, root, {}, false, true, *this, event.position);
         }
     }
 
@@ -810,13 +812,21 @@ void ProjectSidebar::deliverDrop(const std::vector<std::string> &paths, const st
         onUploadDropped(paths, folder);
 }
 
-void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::string &upload,
-                                    const std::string &download, ui::View &source, ui::PointF position)
+void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::string &upload, const std::string &row,
+                                    bool file, bool server, ui::View &source, ui::PointF position)
 {
     if (!window())
         return;
     m_menu = std::make_unique<ui::Menu>();
-    m_menu->addItem(tr("Refresh"), [this, refresh] { loadRemote(refresh); });
+    const auto operation = [this](const char *title, RemoteAction action, const std::string &path) {
+        m_menu->addItem(title, [this, action, path] {
+            if (onOperation)
+                onOperation(action, path);
+        });
+    };
+    operation(tr("New File…"), RemoteAction::NewFile, upload);
+    operation(tr("New Folder…"), RemoteAction::NewFolder, upload);
+    m_menu->addSeparator();
     m_menu->addItem(tr("Upload Files…"), [this, upload] {
         if (onUpload)
             onUpload(upload);
@@ -825,11 +835,34 @@ void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::strin
         if (onUploadFolder)
             onUploadFolder(upload);
     });
-    if (!download.empty()) {
-        m_menu->addItem(tr("Download To…"), [this, download] {
+    if (!row.empty()) {
+        m_menu->addItem(tr("Download To…"), [this, row] {
             if (onDownload)
-                onDownload(download);
+                onDownload(row);
         });
+        m_menu->addSeparator();
+        operation(tr("Rename…"), RemoteAction::Rename, row);
+        if (file) {
+            operation(tr("Duplicate…"), RemoteAction::Duplicate, row);
+            operation(tr("Delete…"), RemoteAction::Delete, row);
+        }
+        operation(tr("Copy Path"), RemoteAction::CopyPath, row);
+    }
+    if (server) {
+        m_menu->addSeparator();
+        operation(tr("Copy Path"), RemoteAction::CopyPath, upload);
+    }
+    if (!row.empty() || server) {
+        if (!row.empty())
+            m_menu->addSeparator();
+        m_menu->addItem(tr("Refresh"), [this, refresh] { loadRemote(refresh); });
     }
     m_menu->popup(window(), source.mapToWindow(position));
+}
+
+void ProjectSidebar::selectRemote(const std::string &path)
+{
+    m_markedNode = 0;
+    m_markedPath = path;
+    refreshRows();
 }

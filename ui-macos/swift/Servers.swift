@@ -173,6 +173,19 @@ final class RemoteTree {
         ce_remote_transfer_new(handle, upload ? 1 : 0).map { RemoteTransfer($0, upload: upload) }
     }
 
+    /// Bloquea en «queue» y responde en el hilo principal.
+    func perform(_ kind: Int, _ path: String, _ target: String, on queue: DispatchQueue,
+                 done: @escaping (_ error: Int, _ detail: String) -> Void) {
+        guard let operation = ce_remote_operation_new(handle, Int32(kind), path, target) else { return }
+        queue.async {
+            let error = Int(ce_remote_operation_run(operation))
+            DispatchQueue.main.async {
+                done(error, String(cString: ce_remote_operation_detail(operation)))
+                ce_remote_operation_free(operation)
+            }
+        }
+    }
+
     /// Antes de subir: puede que se haya vuelto a conectar.
     func attach(_ file: RemoteFile) { ce_remote_file_attach(file.handle, handle) }
 

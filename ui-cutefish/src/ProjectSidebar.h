@@ -1,5 +1,7 @@
 #pragma once
 
+#include "RemoteOperations.h"
+
 #include "TransferView.h"
 #include "base/thread_pool.h"
 #include "RemoteEdits.h"
@@ -73,6 +75,10 @@ public:
     std::function<void()> onCancelTransfer;
     std::function<void(const std::string &folder)> onUpload;
     std::function<void(const std::string &folder)> onUploadFolder;
+    /// Con la carpeta en «nuevo», y la fila en lo demás.
+    std::function<void(RemoteAction action, const std::string &path)> onOperation;
+    /// Queda marcada en cuanto el árbol la enseñe.
+    void selectRemote(const std::string &path);
     std::function<void(const std::string &path)> onDownload;
     std::function<void(const std::string &path)> onOpenRemote;
     std::function<void(const std::string &folder, const editor::remote::Status &status)> onRemoteFailure;
@@ -111,8 +117,9 @@ private:
     void cancelLoad(editor::NodeId id);
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
     /// «download» vacío: no es un archivo.
-    void showRemoteMenu(const std::string &refresh, const std::string &upload, const std::string &download,
-                        cutefish::ui::View &source, cutefish::ui::PointF position);
+    /// Sin «row», el menú es del servidor o de una carpeta vacía; «upload» es la carpeta que recibe.
+    void showRemoteMenu(const std::string &refresh, const std::string &upload, const std::string &row, bool file,
+                        bool server, cutefish::ui::View &source, cutefish::ui::PointF position);
     void toggleRemote(const std::string &path);
     void loadRemote(const std::string &folder);
     /// La carpeta remota que recibiría lo soltado en ese punto; vacía fuera de «Remoto».

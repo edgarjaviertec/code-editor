@@ -69,6 +69,8 @@ public:
     const std::string &text() const;
     void setText(const std::string &text);
     void focus();
+    /// En bytes. Después de «focus», que selecciona todo.
+    void select(std::size_t anchor, std::size_t cursor);
     /// Oculta lo escrito, para contraseñas.
     void setPassword();
     /// Añade la «×», visible mientras haya texto.

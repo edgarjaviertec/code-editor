@@ -17,6 +17,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     lazy var remote = RemoteSessions(host: self)
     lazy var edits = RemoteEdits(host: self)
     lazy var transfers = RemoteTransfers(host: self)
+    lazy var operations = RemoteOperations(host: self)
 
     /// Hay algo que se perdería al cerrar: cambios sin guardar o sin publicar.
     func isDirty(_ id: UInt64) -> Bool {
@@ -380,6 +381,12 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         if let logical = engine.tabOwner(id) { transfers.cancel(logical) }
     }
 
+    func selectRemote(_ path: String, in logical: UInt64) {
+        for id in windows.keys where engine.tabOwner(id) == logical {
+            split(of: id)?.sidebar.selectRemote(path)
+        }
+    }
+
     /// El árbol remoto de una ventana cambió: se repintan las barras de sus pestañas.
     func remoteChanged(_ logical: UInt64) {
         for id in windows.keys where engine.tabOwner(id) == logical {
@@ -655,6 +662,10 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
         split.sidebar.downloadFile = { [weak self, weak split] path in
             guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
             self.transfers.download(path, from: logical)
+        }
+        split.sidebar.operate = { [weak self, weak split] action, path in
+            guard let self = self, let split = split, let logical = self.logicalWindow(of: split) else { return }
+            self.operations.perform(action, path, in: logical)
         }
         split.sidebar.openRemote = { [weak self, weak split] path in
             guard let self = self, let split = split,

@@ -44,6 +44,14 @@ final class RemoteEdits {
     func isUnsent(_ id: UInt64) -> Bool { edits[id].map { $0.unsent || $0.uploading } ?? false }
     func documents(of profile: String) -> [UInt64] { edits.filter { $0.value.profile == profile }.map(\.key) }
 
+    /// Hay un documento abierto, o llegando, en esa ruta o dentro de ella.
+    func uses(_ path: String, profile: String) -> Bool {
+        let folder = path + "/"
+        let open = documents(of: profile).compactMap { self.path($0) }
+        let arriving = fetching.keys.filter { $0.hasPrefix(profile + "\n") }.map { String($0.dropFirst(profile.count + 1)) }
+        return (open + arriving).contains { $0 == path || $0.hasPrefix(folder) }
+    }
+
     func state(_ id: UInt64, modified: Bool) -> UploadState? {
         guard let edit = edits[id] else { return nil }
         return edit.uploading ? .uploading : edit.unsent || modified ? .pending : .clean

@@ -39,6 +39,9 @@ private func fixIconSize(_ image: NSImageView) {
     image.widthAnchor.constraint(equalToConstant: iconWidth).isActive = true
 }
 
+/// Lo que el menú de una fila remota puede cambiar. Aquí, porque las pruebas de texto compilan la barra suelta.
+enum RemoteAction: Int { case newFile, newFolder, rename, duplicate, delete, copyPath }
+
 /// NSOutlineView identifica sus filas por referencia: hay un objeto por fila.
 private final class Item {
     enum Kind {
@@ -160,6 +163,8 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
     var uploadTo: ((String?) -> Void)?
     var uploadFolderTo: ((String?) -> Void)?
     var downloadFile: ((String) -> Void)?
+    /// Con la carpeta en «nuevo», y la fila en lo demás.
+    var operate: ((RemoteAction, String) -> Void)?
     /// Archivos soltados sobre una carpeta remota.
     var uploadDropped: (([URL], String) -> Void)?
     var openRemote: ((String) -> Void)?
@@ -668,25 +673,36 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         menu.removeAllItems()
         switch menuItem?.kind {
         case .remote(let row) where row.kind != Int(CE_ROW_EMPTY) && row.kind != Int(CE_ROW_LOADING):
-            // Sobre un archivo se actualiza todo.
-            let item = menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
-                                    keyEquivalent: "")
-            item.target = self
-            item.representedObject = row.kind == Int(CE_ROW_DIRECTORY) && row.expanded ? row.path : nil
             let directory = row.kind == Int(CE_ROW_DIRECTORY)
-            let target = directory ? row.path : (row.path as NSString).deletingLastPathComponent
-            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), target)
-            addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), target)
+            let folder = directory ? row.path : (row.path as NSString).deletingLastPathComponent
+            addCreation(menu, folder)
+            addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), folder)
+            addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), folder)
             addTransfer(menu, localized("Download To…"), #selector(downloadAction(_:)), row.path)
+            menu.addItem(.separator())
+            addOperation(menu, localized("Rename…"), .rename, row.path)
+            if !directory {
+                addOperation(menu, localized("Duplicate…"), .duplicate, row.path)
+                addOperation(menu, localized("Delete…"), .delete, row.path)
+            }
+            addOperation(menu, localized("Copy Path"), .copyPath, row.path)
+            menu.addItem(.separator())
+            // Sobre un archivo se actualiza todo.
+            addTransfer(menu, localized("Refresh"), #selector(refreshRemote(_:)),
+                        directory && row.expanded ? row.path : nil)
         // La carpeta que se ve vacía también recibe archivos.
         case .remote(let row) where row.kind == Int(CE_ROW_EMPTY):
+            addCreation(menu, row.path)
             addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), row.path)
             addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), row.path)
         case .server:
-            menu.addItem(withTitle: localized("Refresh"), action: #selector(refreshRemote(_:)),
-                         keyEquivalent: "").target = self
+            guard let root = remote?.root else { break }
+            addCreation(menu, root)
             addTransfer(menu, localized("Upload Files…"), #selector(uploadAction(_:)), nil)
             addTransfer(menu, localized("Upload Folder…"), #selector(uploadFolderAction(_:)), nil)
+            menu.addItem(.separator())
+            addOperation(menu, localized("Copy Path"), .copyPath, root)
+            addTransfer(menu, localized("Refresh"), #selector(refreshRemote(_:)), nil)
         default: break
         }
         guard let row = menuItem?.node, row.directory else { return }
@@ -704,6 +720,30 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
         item.target = self
         item.representedObject = path
+    }
+
+    private func addCreation(_ menu: NSMenu, _ folder: String) {
+        addOperation(menu, localized("New File…"), .newFile, folder)
+        addOperation(menu, localized("New Folder…"), .newFolder, folder)
+        menu.addItem(.separator())
+    }
+
+    private func addOperation(_ menu: NSMenu, _ title: String, _ action: RemoteAction, _ path: String) {
+        addTransfer(menu, title, #selector(operationAction(_:)), path)
+        menu.items.last?.tag = action.rawValue
+    }
+
+    @objc private func operationAction(_ sender: NSMenuItem) {
+        guard let action = RemoteAction(rawValue: sender.tag), let path = sender.representedObject as? String
+        else { return }
+        operate?(action, path)
+    }
+
+    /// Queda marcada en cuanto el árbol la enseñe.
+    func selectRemote(_ path: String) {
+        markedNode = nil
+        markedPath = path
+        refreshRows()
     }
 
     /// Sin ruta, a la carpeta conectada.

@@ -55,6 +55,8 @@ public:
     std::function<void()> whenIdle;
     UploadState state(editor::DocumentId id, bool modified) const;
     std::vector<editor::DocumentId> documents(const std::string &profile) const;
+    /// Hay un documento abierto, o llegando, en esa ruta o dentro de ella.
+    bool uses(const std::string &path, const std::string &profile) const;
 
 private:
     struct Edit {

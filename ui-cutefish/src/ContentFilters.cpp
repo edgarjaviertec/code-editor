@@ -150,6 +150,11 @@ void FilterField::focus()
     m_input->selectAll();
 }
 
+void FilterField::select(std::size_t anchor, std::size_t cursor)
+{
+    m_input->select(anchor, cursor);
+}
+
 void FilterField::setError(const std::string &message)
 {
     m_error.show(*this, message);

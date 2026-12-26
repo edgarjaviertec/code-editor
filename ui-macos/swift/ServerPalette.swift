@@ -80,7 +80,7 @@ private final class ServerChoiceCell: NSView {
 /// Lo que se ve al explorar un servidor: la lista, la contraseña que falta o la espera. Las dos primeras se cierran
 /// con Escape o con un clic en la ventana; la espera no se puede cerrar y bloquea la ventana hasta que termina.
 final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
-    private enum Mode { case closed, list, password, connecting }
+    private enum Mode { case closed, list, password, name, connecting }
 
     private static let width: CGFloat = 600
     private static let dialogWidth: CGFloat = 340
@@ -104,6 +104,8 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     private var password: SecretField?
     private var remember: NSButton?
     private var passwordName = ""
+    private var nameField: SearchField?
+    private var onName: ((String) -> Void)?
 
     var onPick: ((ServerProfile) -> Void)?
     var onManage: (() -> Void)?
@@ -195,6 +197,57 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         if let error = error { FieldError.show(error, on: field) }
     }
 
+    /// Como el de la contraseña, para nombrar un archivo o una carpeta. «selected» son los caracteres que se
+    /// seleccionan desde el principio.
+    func showName(title heading: String, value: String, selected: Int, accept label: String, error: String?,
+                  over anchor: NSView, done: @escaping (String) -> Void) {
+        start(.name, over: anchor)
+        let width = ServerPalette.dialogWidth
+        let title = NSTextField(labelWithString: heading)
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        title.lineBreakMode = .byTruncatingMiddle
+        title.frame = NSRect(x: 14, y: 13, width: width - 28, height: 18)
+        let caption = NSTextField(labelWithString: localized("Name"))
+        caption.sizeToFit()
+        caption.frame.origin = NSPoint(x: 16, y: 49)
+        let left = caption.frame.maxX + 8
+        let field = SearchField.plain()
+        field.frame = NSRect(x: left, y: 42, width: width - 16 - left, height: 28)
+        field.stringValue = value
+        field.placeholderString = ""
+        field.setAccessibilityLabel(localized("Name"))
+        field.delegate = self
+        let accept = NSButton(title: label, target: self, action: #selector(acceptName))
+        let cancel = NSButton(title: localized("Cancel"), target: self, action: #selector(cancelClicked))
+        accept.keyEquivalent = "\r"
+        var right = width - 10
+        for button in [accept, cancel] {
+            button.bezelStyle = .rounded
+            button.sizeToFit()
+            let size = max(80, button.frame.width)
+            button.frame = NSRect(x: right - size, y: 78, width: size, height: 32)
+            right -= size
+        }
+        [title, caption, field, accept, cancel].forEach(content.addSubview)
+        nameField = field
+        onName = done
+        place(width: width, height: 116)
+        panel.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: 0, length: selected)
+        if let error = error { FieldError.show(error, on: field) }
+    }
+
+    @objc private func acceptName() {
+        guard let field = nameField else { return }
+        let name = field.stringValue
+        guard ce_remote_valid_name(name) != 0 else {
+            return FieldError.show(localized("That name is not valid"), on: field)
+        }
+        let done = onName
+        close()
+        done?(name)
+    }
+
     /// Sin botones: un indicador y a quién se conecta, con 16 alrededor.
     func showConnecting(to name: String, over anchor: NSView) {
         start(.connecting, over: anchor)
@@ -219,6 +272,7 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         mode = .closed
         panel.isBlocking = false
         if let field = password { FieldError.hide(on: field) }
+        if let field = nameField { FieldError.hide(on: field) }
         if let monitor = monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
@@ -230,6 +284,8 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
         content.subviews.forEach { $0.removeFromSuperview() }
         password = nil
         remember = nil
+        nameField = nil
+        onName = nil
         if wasKey { host?.makeKey() }
     }
 
@@ -327,9 +383,20 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
                          columnIndexes: IndexSet(integer: 0))
     }
 
-    func controlTextDidChange(_ notification: Notification) { filter() }
+    func controlTextDidChange(_ notification: Notification) {
+        if let field = nameField { return FieldError.hide(on: field) }
+        filter()
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if mode == .name {
+            switch NSStringFromSelector(selector) {
+            case "insertNewline:": acceptName()
+            case "cancelOperation:": dismiss()
+            default: return false
+            }
+            return true
+        }
         switch NSStringFromSelector(selector) {
         case "moveDown:": move(1)
         case "moveUp:": move(-1)
