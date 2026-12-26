@@ -66,6 +66,7 @@ carácter pegado al cursor: en `{ |}` se comporta como un salto normal.
 Además:
 
 - Se resaltan la línea del cursor y la pareja del delimitador o de la etiqueta en la que está.
+- Teclear `>` en un cierre solo en su línea y más sangrado que su apertura lo alinea con ella.
 - En HTML y PHP, teclear `>` al final de una etiqueta de apertura añade su cierre. No actúa al pegar, ni en
   elementos vacíos o autocerrados.
 - Los bloques también se pliegan con la flecha que aparece al pasar el puntero por el margen. Ir a línea y
@@ -96,13 +97,28 @@ cmake --build build/core --parallel
 ctest --test-dir build/core --output-on-failure --no-tests=error
 ```
 
+## Edición remota
+
+Desde Archivo → FTP/SFTP se conecta una ventana a un servidor. El árbol remoto aparece en la barra
+lateral y los archivos se editan en pestañas; al guardar se suben a un archivo temporal que después
+reemplaza al original, y antes se comprueba que no haya cambiado en el servidor.
+
+- Menú del árbol: crear, renombrar, duplicar, eliminar, copiar la ruta, subir archivos y descargar, también
+  carpetas completas.
+- Arrastrar archivos o carpetas locales al árbol los sube; arrastrar del árbol al escritorio o a una
+  carpeta los copia. En Cutefish esto último usa FUSE (`fuse3`).
+- Al desconectar o cerrar con cambios sin publicar o copias en curso, pregunta antes.
+
+Límites: no hay forma de aceptar desde la app una clave SFTP que cambió, no se entienden los listados FTP
+de servidores Windows y FTPS no se ha probado contra un proveedor real.
+
 ## Transporte SFTP, FTPS y FTP
 
 Las aplicaciones incluyen el módulo de `net/`, así que compilarlas requiere libcurl, libssh2 1.11 y OpenSSL (en Devuan: `libcurl4-openssl-dev`,
 `libssh2-1-dev` y `libssl-dev`). En Mac se usa la libcurl del sistema, que no trae SFTP, y se enlazan
 estáticas libssh2 y OpenSSL desde un prefijo propio indicado en `CMAKE_PREFIX_PATH`. libssh2 1.11.1
 tiene fallos de seguridad corregidos después de publicarse: usa una copia con esos parches, como la de
-Debian. Por ahora solo la aplicación de macOS tiene la ventana de servidores (Archivo → FTP/SFTP);
+Debian. La ventana de servidores está en Archivo → FTP/SFTP en las dos aplicaciones;
 las contraseñas que se piden recordar se guardan cifradas, con una clave ligada al equipo. Eso protege
 copias y respaldos del archivo, no frente a un programa que corra con tu usuario.
 
@@ -154,7 +170,7 @@ configuración del motor.
 
 ## Aplicación de Cutefish
 
-Requiere Cutefish Toolkit instalado (probado con la revisión `f1fefb9`) y una sesión Cutefish sobre Devuan. No funciona en otros escritorios, como KDE o GNOME.
+Requiere Cutefish Toolkit instalado (probado con la revisión `f1fefb9`), `libfuse3-dev` para compilar y una sesión Cutefish sobre Devuan. No funciona en otros escritorios, como KDE o GNOME.
 
 ```sh
 cmake -S . -B build/linux -G Ninja -DEDITOR_UI=cutefish -DBUILD_TESTING=ON
