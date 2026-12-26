@@ -425,6 +425,8 @@ final class PathPopover: NSView {
     /// La punta de la flecha desde el origen de la ventana del editor, que puede moverse.
     private var offset = NSPoint.zero
     private var tip: CGFloat = 0
+    /// Sin sitio debajo, el panel se abre sobre la barra, con la flecha hacia abajo.
+    private var upward = false
     private weak var host: NSWindow?
 
     /// Con el archivo que se eligió.
@@ -453,7 +455,7 @@ final class PathPopover: NSView {
 
     required init?(coder: NSCoder) { fatalError("El panel se crea solo desde código") }
 
-    /// `anchor` es la punta de la flecha, en coordenadas de `host`.
+    /// `anchor` es el borde inferior de la barra bajo el nivel pulsado, en coordenadas de `host`.
     func show(at anchor: NSPoint, over host: NSWindow) {
         self.host = host
         offset = anchor
@@ -491,14 +493,19 @@ final class PathPopover: NSView {
         let area = screen.visibleFrame
         let anchor = NSPoint(x: host.frame.minX + offset.x, y: host.frame.minY + offset.y)
         let content = CGFloat(list.rows.count) * PathList.rowHeight
-        let room = anchor.y - area.minY - Self.arrowHeight - Self.margin
-        let body = max(0, min(content + 2 * Self.padding, Self.maximumHeight, room))
+        let wanted = min(content + 2 * Self.padding, Self.maximumHeight)
+        let below = anchor.y - area.minY - Self.arrowHeight - Self.margin
+        let above = area.maxY - anchor.y - PathBar.height - Self.arrowHeight - Self.margin
+        upward = wanted > below && above > below
+        let body = max(0, min(wanted, upward ? above : below))
+        // Hacia arriba deja la barra a la vista.
+        let y = upward ? anchor.y + PathBar.height : anchor.y - body - Self.arrowHeight
         let x = round(max(area.minX + Self.margin,
                           min(anchor.x - Self.width / 2, area.maxX - Self.width - Self.margin)))
         tip = anchor.x - x
-        panel.setFrame(NSRect(x: x, y: anchor.y - body - Self.arrowHeight, width: Self.width,
-                              height: body + Self.arrowHeight), display: false)
-        scroll.frame = NSRect(x: 1, y: Self.padding, width: Self.width - 2, height: max(0, body - 2 * Self.padding))
+        panel.setFrame(NSRect(x: x, y: y, width: Self.width, height: body + Self.arrowHeight), display: false)
+        scroll.frame = NSRect(x: 1, y: Self.padding + (upward ? Self.arrowHeight : 0), width: Self.width - 2,
+                              height: max(0, body - 2 * Self.padding))
         list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: content)
         needsDisplay = true
         panel.display()
@@ -521,6 +528,11 @@ final class PathPopover: NSView {
         path.appendArc(from: NSPoint(x: area.minX, y: area.minY), to: NSPoint(x: area.minX, y: top), radius: radius)
         path.appendArc(from: NSPoint(x: area.minX, y: top), to: NSPoint(x: area.maxX, y: top), radius: radius)
         path.close()
+        if upward {
+            var mirror = AffineTransform(translationByX: 0, byY: bounds.height)
+            mirror.scale(x: 1, y: -1)
+            path.transform(using: mirror)
+        }
         return path
     }
 
