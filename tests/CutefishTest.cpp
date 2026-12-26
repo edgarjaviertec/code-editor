@@ -408,18 +408,20 @@ TEST_F(CutefishTest, TypeSelectAndScroll)
     driver->layout();
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
     driver->layout();
-    const double scrolled = canvas->mapToWindow({0, 0}).y;
+    // Se mide desde el área de texto: con la segunda pestaña aparece su fila y toda el área baja.
+    const auto offset = [&] { return canvas->mapToWindow({0, 0}).y - canvas->parent()->mapToWindow({0, 0}).y; };
+    const double scrolled = offset();
     EXPECT_LT(scrolled, -10000);
     ASSERT_FALSE(ui::TestInput::presentFrame(window.window()).isNull());
     files.newTab(window);
     driver->layout();
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
-    EXPECT_GT(canvas->mapToWindow({0, 0}).y, 0);
+    EXPECT_GE(offset(), 0);
     window.selectDocument(id);
     driver->layout();
     Driver::waitFor([] { return false; }, std::chrono::milliseconds(50));
     driver->layout();
-    EXPECT_NEAR(canvas->mapToWindow({0, 0}).y, scrolled, 2);
+    EXPECT_NEAR(offset(), scrolled, 2);
 
     // Una línea más ancha que la vista desplaza en horizontal.
     key(ui::key::End, ui::ControlModifier);

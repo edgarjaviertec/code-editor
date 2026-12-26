@@ -27,6 +27,8 @@ class StatusBar;
 namespace cutefish::ui {
 class CheckBox;
 class DialogButton;
+struct DragEvent;
+class DropOffer;
 class Label;
 class Menu;
 }
@@ -123,6 +125,10 @@ public:
 
 private:
     class Header;
+    class TabRow;
+    void updateTitle();
+    bool acceptsTab(const cutefish::ui::DropOffer &offer) const;
+    uint32_t receiveTab(const cutefish::ui::DragEvent &event, int index);
     class Frame;
 
     void chooseFiles();
@@ -171,6 +177,9 @@ private:
     PaletteHost *m_popupHost = nullptr;
     Frame *m_frame = nullptr;
     Header *m_header = nullptr;
+    TabRow *m_tabRow = nullptr;
+    /// «Mostrar barra de pestañas»: la fila también con una sola.
+    bool m_showTabs = false;
     ProjectSidebar *m_sidebar = nullptr;
     std::optional<TransferProgress> m_transfer;
     void placeTransfer();

@@ -360,6 +360,9 @@ msgstr[1] "{n} seleccionados"
 msgid "Word Wrap"
 msgstr "Ajuste de línea"
 
+msgid "Show Tab Bar"
+msgstr "Mostrar barra de pestañas"
+
 msgid "Fold"
 msgstr "Plegar"
 

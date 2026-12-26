@@ -127,10 +127,85 @@ protected:
     }
 };
 
-/// La barra de pestañas y el «+». También recibe la pestaña de otra ventana.
+/// El nombre del archivo que se ve, centrado sobre el editor. También recibe la pestaña de otra ventana.
 class MainWindow::Header : public ui::View {
 public:
     explicit Header(MainWindow &owner)
+        : m_owner(owner)
+    {
+        m_title = addChild<ui::Label>();
+        m_title->setName("editor:title");
+        m_title->setElide(ui::Label::Elide::Middle);
+        m_title->setVerticallyCentered(true);
+        m_title->setWeight(600);
+        m_cloud = addChild<ui::Icon>("editor-cloud", 14);
+        m_spinner = addChild<Spinner>();
+        show({}, false, UploadState::Local);
+    }
+
+    /// Las marcas de la pestaña, para cuando su fila no está a la vista.
+    void show(const std::string &title, bool modified, UploadState state)
+    {
+        m_title->setText(title);
+        m_modified = modified && state == UploadState::Local;
+        m_state = state;
+        requestLayout();
+        requestPaint();
+    }
+
+    bool canDrop(const ui::DropOffer &offer) const override { return m_owner.acceptsTab(offer); }
+
+    uint32_t drop(const ui::DragEvent &event) override { return m_owner.receiveTab(event, -1); }
+
+protected:
+    void layout() override
+    {
+        const Frame &frame = *m_owner.m_frame;
+        const double height = geometry().height;
+        // Centrado sobre el editor; sin barra lateral, sin pisar los botones de la ventana.
+        const double left = std::max(frame.header->leadingInset(), frame.side) + 6 + kMarkWidth;
+        const double room = std::max(0.0, geometry().width - 6 - left);
+        const double width = std::min(std::ceil(m_title->sizeHint().width) + 2, room);
+        const double middle = (frame.side + geometry().width) / 2;
+        const double x = std::round(std::clamp(middle - width / 2, left, left + room - width));
+        m_title->setGeometry({x, 0, width, height});
+        m_markX = x - kMarkWidth;
+        const bool cloud = m_state == UploadState::Pending;
+        const bool spinning = m_state == UploadState::Uploading;
+        m_cloud->setVisible(cloud);
+        m_cloud->setColor(ui::Theme::current().text);
+        m_cloud->setGeometry({m_markX + 1, std::round(height / 2 - 7), 14, 14});
+        m_spinner->setVisible(spinning);
+        m_spinner->setActive(spinning);
+        m_spinner->setGeometry({m_markX, std::round(height / 2 - 8), 16, 16});
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        if (!m_modified)
+            return;
+        painter.drawRoundedRect({m_markX + 6, geometry().height / 2 - 3, 6, 6}, {3, 0, ui::Corners::Circular},
+                                ui::Theme::current().disabledText);
+    }
+
+private:
+    static constexpr double kMarkWidth = 22;
+
+    MainWindow &m_owner;
+    ui::Label *m_title;
+    ui::Icon *m_cloud;
+    Spinner *m_spinner;
+    double m_markX = 0;
+    bool m_modified = false;
+    UploadState m_state = UploadState::Local;
+};
+
+/// La barra de pestañas y el «+», bajo el título. También recibe la pestaña de otra ventana.
+class MainWindow::TabRow : public ui::View {
+public:
+    static constexpr double kHeight = 36;
+
+    explicit TabRow(MainWindow &owner)
         : m_owner(owner)
     {
         tabBar = addChild<ui::WindowTabBar>();
@@ -141,6 +216,8 @@ public:
     }
 
     ui::WindowTabBar *tabBar;
+
+    ui::SizeF sizeHint() const override { return {0, kHeight}; }
 
     /// El estado de subida de cada pestaña. La barra del toolkit solo admite texto, así que la nube y el
     /// indicador se ponen encima, en el borde derecho de la pestaña, como en Mac.
@@ -161,11 +238,8 @@ protected:
         const double width = geometry().width;
         const double height = geometry().height;
         const double bar = tabBar->sizeHint().height;
-        // Las pestañas empiezan donde el editor, sin pisar los botones de la ventana.
-        const Frame &frame = *m_owner.m_frame;
-        const double left = std::max(frame.header->leadingInset() + 6, frame.side + 6);
-        // Pasado el «+» queda un tramo libre para mover la ventana.
-        const double right = width - (4 + 32 + 40);
+        const double left = 6;
+        const double right = width - (4 + 32 + 4);
         tabBar->setGeometry({left, (height - bar) / 2, std::max(0.0, right - left), bar});
         placeNewTab();
     }
@@ -183,11 +257,7 @@ public:
         m_follower->kick();
     }
 
-    bool canDrop(const ui::DropOffer &offer) const override
-    {
-        const ui::DragSource *source = offer.localSource();
-        return source && offer.hasMimeType(tabMimeType) && source->context && source->context != &m_owner;
-    }
+    bool canDrop(const ui::DropOffer &offer) const override { return m_owner.acceptsTab(offer); }
 
     void dragEnter(const ui::DragEvent &event) override
     {
@@ -214,31 +284,19 @@ public:
 
     uint32_t drop(const ui::DragEvent &event) override
     {
-        const ui::DragSource *source = event.offer ? event.offer->localSource() : nullptr;
-        if (!source)
-            return ui::NoAction;
         const int index = tabBar->incomingIndex();
         m_incoming = false;
         tabBar->endIncoming(true);
-        auto *from = static_cast<MainWindow *>(const_cast<void *>(source->context));
-        const editor::DocumentId id = from->currentDocument();
-        const std::size_t at = index < 0 ? m_owner.m_tabs.size() : static_cast<std::size_t>(index);
-        if (!m_owner.m_files.engine().tabs().move(id, m_owner.m_id, at))
-            return ui::NoAction;
-        from->sync();
-        m_owner.sync();
-        m_owner.selectDocument(id);
-        m_owner.m_window.activate();
-        return ui::MoveAction;
+        return m_owner.receiveTab(event, index);
     }
 
 private:
     /// Reparte el cuadro después de que la barra se movió: el «+» sale al final.
     class TrackFollower final : public ui::FrameClient {
     public:
-        TrackFollower(ui::Window *window, Header *header)
+        TrackFollower(ui::Window *window, TabRow *row)
             : ui::FrameClient(window)
-            , m_header(header)
+            , m_row(row)
         {
         }
 
@@ -252,8 +310,8 @@ private:
     protected:
         void tick(uint64_t) override
         {
-            const double width = m_header->tabBar->trackWidth();
-            m_header->requestLayout();
+            const double width = m_row->tabBar->trackWidth();
+            m_row->requestLayout();
             // Se reinicia para que el próximo cuadro llegue después de la barra.
             stopTicking();
             if (--m_framesLeft > 0 || width != m_lastWidth)
@@ -262,7 +320,7 @@ private:
         }
 
     private:
-        Header *m_header;
+        TabRow *m_row;
         int m_framesLeft = 0;
         double m_lastWidth = -1;
     };
@@ -344,7 +402,6 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     m_frame->header = windowHeader;
     auto *header = windowHeader->setContent<Header>(*this);
     m_frame->headerContent = header;
-    m_tabBar = header->tabBar;
     m_header = header;
     m_frame->divider = m_frame->addChild<ui::SidebarDivider>(140, 400, 220);
     m_frame->divider->setName("editor:sidebarDivider");
@@ -366,6 +423,11 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
         post([this, path] { m_files.open({path}, *this); });
     };
     m_sidebar->onError = [this](const std::string &message) { report(tr("Could not add the folder"), message); };
+
+    m_tabRow = editing->addChild<TabRow>(*this);
+    m_tabRow->setLayoutHints({.fillWidth = true});
+    m_tabRow->setVisible(false);
+    m_tabBar = m_tabRow->tabBar;
 
     m_path = editing->addChild<PathBar>();
     m_path->setLayoutHints({.fillWidth = true});
@@ -850,12 +912,19 @@ void MainWindow::buildMenu()
     add(view, tr("Show or Hide Sidebar"), [this] { toggleSidebar(); }, "b", control);
     add(view, tr("Show Line Numbers"), [this] { toggleLineNumbers(); });
     add(view, tr("Word Wrap"), [this] { m_canvas->setWraps(!m_canvas->wraps()); });
+    add(view, tr("Show Tab Bar"), [this] {
+        m_showTabs = !m_showTabs;
+        updateDocuments();
+    });
     add(view, tr("Fold"), [this] { m_canvas->foldBlock(); }, "[", control | ui::AltModifier);
     add(view, tr("Unfold"), [this] { m_canvas->unfoldBlock(); }, "]", control | ui::AltModifier);
     view->addSeparator();
     view->onAboutToShow = [this, view] {
         view->setItemChecked(1, LineGutter::isShown());
         view->setItemChecked(2, m_canvas->wraps());
+        view->setItemChecked(3, m_tabRow->isVisible());
+        // Con dos o más, la fila no se puede ocultar.
+        view->setItemEnabled(3, m_tabs.size() < 2);
     };
     const auto zoom = [this, &add, view, control](const std::string &text, char key) {
         add(view, text, [this, key, control] {
@@ -1088,8 +1157,8 @@ void MainWindow::sync()
         const editor::Document *document = m_files.engine().document(id);
         uploads.push_back(m_files.edits().state(id, document && document->modified()));
     }
-    m_header->setUploads(std::move(uploads));
-    m_header->followTrack();
+    m_tabRow->setUploads(std::move(uploads));
+    m_tabRow->followTrack();
 }
 
 void MainWindow::selectDocument(editor::DocumentId id)
@@ -1149,6 +1218,41 @@ void MainWindow::updateDocuments()
     for (OpenDocument &document : m_files.edits().loading(id()))
         documents.push_back(std::move(document));
     m_sidebar->setDocuments(std::move(documents));
+    updateTitle();
+}
+
+void MainWindow::updateTitle()
+{
+    m_tabRow->setVisible(m_showTabs || m_tabs.size() > 1);
+    const editor::Document *document = m_files.engine().document(m_current);
+    const bool modified = document && document->modified();
+    // Con la fila a la vista, las marcas ya van en la pestaña.
+    const bool marked = document && !m_tabRow->isVisible();
+    m_header->show(document ? title(m_current) : std::string(), marked && modified,
+                   marked ? m_files.edits().state(m_current, modified) : UploadState::Local);
+}
+
+bool MainWindow::acceptsTab(const ui::DropOffer &offer) const
+{
+    const ui::DragSource *source = offer.localSource();
+    return source && offer.hasMimeType(tabMimeType) && source->context && source->context != this;
+}
+
+uint32_t MainWindow::receiveTab(const ui::DragEvent &event, int index)
+{
+    const ui::DragSource *source = event.offer ? event.offer->localSource() : nullptr;
+    if (!source)
+        return ui::NoAction;
+    auto *from = static_cast<MainWindow *>(const_cast<void *>(source->context));
+    const editor::DocumentId id = from->currentDocument();
+    const std::size_t at = index < 0 ? m_tabs.size() : static_cast<std::size_t>(index);
+    if (!m_files.engine().tabs().move(id, m_id, at))
+        return ui::NoAction;
+    from->sync();
+    sync();
+    selectDocument(id);
+    m_window.activate();
+    return ui::MoveAction;
 }
 
 // El desenfoque del escritorio va solo detrás de la barra, como en el gestor de archivos.
@@ -1181,7 +1285,7 @@ void MainWindow::moveTab(int from, int to)
     m_tabBar->moveTab(from, to);
     m_tabs.erase(m_tabs.begin() + from);
     m_tabs.insert(m_tabs.begin() + to, id);
-    m_header->followTrack();
+    m_tabRow->followTrack();
 }
 
 void MainWindow::detachTab(int index, ui::PointF position)
