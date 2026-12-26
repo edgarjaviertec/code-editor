@@ -118,6 +118,8 @@ public:
     /// El lote en marcha: en la barra lateral o, con ella oculta, en la de estado.
     void setTransfer(const std::optional<TransferProgress> &progress);
     void refreshLocalFolder(const std::string &folder);
+    /// También mientras llega un remoto, que aún no es pestaña.
+    void updateDocuments();
 
 private:
     class Header;
@@ -127,7 +129,6 @@ private:
     void resetChooser();
     void buildMenu();
     void moveCurrentTabToNewWindow();
-    void updateDocuments();
     void updateBackdrop();
     void moveTab(int from, int to);
     void detachTab(int index, ui::PointF position);

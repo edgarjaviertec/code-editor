@@ -16,7 +16,8 @@ final class RemoteEdits {
     }
 
     private var edits: [UInt64: Edit] = [:]
-    private var fetching: Set<String> = []
+    /// Lo que se está trayendo, con la ventana que lo pidió.
+    private var fetching: [String: (window: UInt64, name: String, number: Int)] = [:]
     private var copies = 0
     private unowned let host: MainWindow
     private let queue = DispatchQueue(label: "editor.remote-files", qos: .userInitiated, attributes: .concurrent)
@@ -57,6 +58,15 @@ final class RemoteEdits {
         edit.waiting.forEach { $0(false) }
     }
 
+    /// Las filas que «Archivos abiertos» enseña mientras llegan, en el orden en que se pidieron.
+    func loading(in window: UInt64) -> [OpenDocument] {
+        fetching.values.filter { $0.window == window }.sorted { $0.number < $1.number }.map {
+            // No son documentos: su número se cuenta desde arriba para no coincidir con ninguno.
+            OpenDocument(id: UInt64.max - UInt64($0.number), title: $0.name, modified: false, active: false,
+                         loading: true)
+        }
+    }
+
     func removeCopies() { try? FileManager.default.removeItem(at: folder) }
 
     func open(_ path: String, profile: String, tree: RemoteTree, from window: UInt64) {
@@ -64,7 +74,7 @@ final class RemoteEdits {
             return host.selectDocument(id)
         }
         let key = profile + "\n" + path
-        guard !fetching.contains(key) else { return }
+        guard fetching[key] == nil else { return }
         copies += 1
         let parent = folder.appendingPathComponent(String(copies), isDirectory: true)
         let local = parent.appendingPathComponent((path as NSString).lastPathComponent)
@@ -75,13 +85,15 @@ final class RemoteEdits {
             return report(localized("Could not open “%@”", local.lastPathComponent), error.localizedDescription)
         }
         guard let file = tree.file(path, local: local.path) else { return }
-        fetching.insert(key)
+        fetching[key] = (window, local.lastPathComponent, copies)
+        host.updateDocumentLists()
         let server = tree.name
         queue.async {
             let error = file.fetch()
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                self.fetching.remove(key)
+                self.fetching[key] = nil
+                self.host.updateDocumentLists()
                 guard error == Int(CE_REMOTE_OK) else {
                     return self.report(localized("Could not open “%@”", local.lastPathComponent),
                                        path + "\n\n" + self.cause(error, detail: file.detail))

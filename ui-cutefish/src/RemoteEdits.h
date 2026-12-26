@@ -16,6 +16,7 @@
 
 class FileActions;
 class MainWindow;
+struct OpenDocument;
 
 /// De un archivo remoto: publicado, con algo por subir o subiendo. `Local`: no es remoto.
 enum class UploadState { Local, Clean, Pending, Uploading };
@@ -28,6 +29,8 @@ public:
     ~RemoteEdits();
 
     void open(const std::string &path, MainWindow &window);
+    /// Las filas que «Archivos abiertos» enseña mientras llegan, en el orden en que se pidieron.
+    std::vector<OpenDocument> loading(editor::WindowId window) const;
     /// Con la copia ya guardada. «done» recibe true solo si quedó publicada.
     void upload(editor::DocumentId id, std::function<void(bool)> done);
     /// Se cerró o se guardó con otro nombre: deja de ser el remoto.
@@ -67,6 +70,13 @@ private:
         std::vector<std::function<void(bool)>> waiting;
     };
 
+    struct Fetch {
+        editor::WindowId window;
+        std::string name;
+        std::uint64_t number;
+        cutefish::base::Job job;
+    };
+
     void start(editor::DocumentId id, bool overwrite);
     void finished(editor::DocumentId id, const editor::remote::Status &status, editor::remote::FileState state);
     void resolve(editor::DocumentId id, bool published);
@@ -78,7 +88,7 @@ private:
 
     FileActions &m_files;
     std::map<editor::DocumentId, Edit> m_edits;
-    std::map<std::string, cutefish::base::Job> m_fetching;
+    std::map<std::string, Fetch> m_fetching;
     std::filesystem::path m_folder;
     std::uint64_t m_copies = 0;
 };

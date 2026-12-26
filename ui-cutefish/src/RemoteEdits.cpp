@@ -2,9 +2,12 @@
 
 #include "FileActions.h"
 #include "MainWindow.h"
+#include "ProjectSidebar.h"
 #include "base/i18n.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <utility>
 
 namespace i18n = cutefish::i18n;
@@ -156,13 +159,17 @@ void RemoteEdits::open(const std::string &path, MainWindow &window)
     auto file = std::make_shared<remote::OpenFile>(tree->browser(), path, (parent / name(path)).string());
     const std::string server = window.remoteName();
     const editor::WindowId host = window.id();
-    m_fetching[key] = cutefish::base::runInThread(
+    Fetch &fetch = m_fetching[key];
+    fetch = {host, name(path), m_copies, {}};
+    window.updateDocuments();
+    fetch.job = cutefish::base::runInThread(
         [file] { return file->fetch(); },
         [this, file, path, key, profile, server, host, title](remote::Status status) {
             m_fetching.erase(std::string(key));
             MainWindow *target = m_files.window(host);
             if (!target)
                 return;
+            target->updateDocuments();
             if (!status) {
                 target->report(title, path + "\n\n" + cause(status));
                 return;
@@ -175,6 +182,26 @@ void RemoteEdits::open(const std::string &path, MainWindow &window)
                 refresh(id);
             });
         });
+}
+
+std::vector<OpenDocument> RemoteEdits::loading(editor::WindowId window) const
+{
+    std::vector<const Fetch *> pending;
+    for (const auto &[key, fetch] : m_fetching) {
+        if (fetch.window == window)
+            pending.push_back(&fetch);
+    }
+    std::sort(pending.begin(), pending.end(), [](const Fetch *a, const Fetch *b) { return a->number < b->number; });
+    std::vector<OpenDocument> documents;
+    for (const Fetch *fetch : pending) {
+        OpenDocument document;
+        // No son documentos: su número se cuenta desde arriba para no coincidir con ninguno.
+        document.id = std::numeric_limits<editor::DocumentId>::max() - fetch->number;
+        document.title = fetch->name;
+        document.loading = true;
+        documents.push_back(std::move(document));
+    }
+    return documents;
 }
 
 void RemoteEdits::forget(editor::DocumentId id)

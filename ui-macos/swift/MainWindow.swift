@@ -299,7 +299,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
     }
 
     /// Cada barra lista las pestañas de su grupo, en el orden en que se ven.
-    private func updateDocumentLists() {
+    func updateDocumentLists() {
         for (id, window) in windows {
             split(of: id)?.sidebar.documents = (window.tabbedWindows ?? [window]).compactMap { tab in
                 document(of: tab).map {
@@ -307,7 +307,7 @@ final class MainWindow: NSObject, NSWindowDelegate, PreviewHost {
                                  path: tab.representedURL?.path,
                                  upload: edits.state($0, modified: (try? engine.isModified($0)) == true))
                 }
-            }
+            } + (engine.tabOwner(id).map(edits.loading(in:)) ?? [])
         }
     }
 

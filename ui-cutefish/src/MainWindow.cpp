@@ -1146,6 +1146,8 @@ void MainWindow::updateDocuments()
                                                                       : std::string(),
                              upload});
     }
+    for (OpenDocument &document : m_files.edits().loading(id()))
+        documents.push_back(std::move(document));
     m_sidebar->setDocuments(std::move(documents));
 }
 

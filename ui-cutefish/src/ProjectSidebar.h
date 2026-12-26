@@ -30,6 +30,8 @@ struct OpenDocument {
     /// Vacío si aún no se ha guardado.
     std::string path;
     UploadState upload = UploadState::Local;
+    /// Un remoto que aún se está trayendo: ocupa su fila, sin pestaña detrás.
+    bool loading = false;
     bool operator==(const OpenDocument &) const = default;
 };
 

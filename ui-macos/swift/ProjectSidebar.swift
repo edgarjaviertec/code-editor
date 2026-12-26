@@ -14,6 +14,8 @@ struct OpenDocument: Equatable {
     var path: String? = nil
     /// Solo en los remotos.
     var upload: UploadState? = nil
+    /// Un remoto que aún se está trayendo: ocupa su fila, sin pestaña detrás.
+    var loading = false
 }
 
 /// Un símbolo del color del texto. Como plantilla, la barra lateral le pondría el de acento o lo atenuaría.
@@ -74,7 +76,8 @@ private final class Item {
     }
     var isSelectable: Bool {
         switch kind {
-        case .document, .node: return true
+        case .document(let document): return !document.loading
+        case .node: return true
         case .remote(let row): return row.kind != Int(CE_ROW_LOADING) && row.kind != Int(CE_ROW_EMPTY)
         default: return false
         }
@@ -416,7 +419,7 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     @objc private func clickAction() {
         switch clickedItem?.kind {
-        case .document(let document):
+        case .document(let document) where !document.loading:
             markedNode = nil
             markedPath = nil
             selectDocument?(document.id)
@@ -672,6 +675,7 @@ private final class DocumentCell: NSTableCellView {
     private let close = NSButton()
     private var modified = false
     private var upload: UploadState?
+    private var loading = false
     private var spinner: NSProgressIndicator?
     private var hovered = false
 
@@ -713,14 +717,15 @@ private final class DocumentCell: NSTableCellView {
         textField?.stringValue = document.title
         modified = document.modified
         upload = document.upload
+        loading = document.loading
         hovered = false
         update()
     }
 
     private func update() {
         // En un remoto, la nube ocupa el sitio del punto; al pasar el ratón vuelve la «×».
-        let uploading = upload == .uploading && !hovered
-        if uploading, spinner == nil {
+        let waiting = loading || (upload == .uploading && !hovered)
+        if waiting, spinner == nil {
             let view = NSProgressIndicator()
             view.style = .spinning
             view.controlSize = .small
@@ -734,11 +739,11 @@ private final class DocumentCell: NSTableCellView {
             ])
             view.startAnimation(nil)
             spinner = view
-        } else if !uploading {
+        } else if !waiting {
             spinner?.removeFromSuperview()
             spinner = nil
         }
-        close.isHidden = uploading
+        close.isHidden = waiting
         if upload == .pending && !hovered {
             close.image = NSImage(systemSymbolName: "icloud.and.arrow.up",
                                   accessibilityDescription: localized("Not uploaded"))?

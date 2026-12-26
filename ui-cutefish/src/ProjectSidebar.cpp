@@ -114,6 +114,8 @@ public:
 
     bool acceptsPointer() const override
     {
+        if (m_entry.kind == Entry::Kind::Document && !stale() && m_sidebar.m_documents[m_entry.index].loading)
+            return false;
         if (m_entry.kind == Entry::Kind::Remote && !stale())
             return isItem(m_sidebar.m_remoteRows[m_entry.index]);
         return m_entry.kind != Entry::Kind::Section && m_entry.kind != Entry::Kind::Connecting
@@ -229,7 +231,7 @@ protected:
             if (event.position.x >= m_eject->geometry().x - 6
                 && event.position.x < m_eject->geometry().x + kEjectWidth - 6 && m_sidebar.onDisconnect)
                 m_sidebar.onDisconnect();
-        } else if (m_entry.kind == Entry::Kind::Document) {
+        } else if (m_entry.kind == Entry::Kind::Document && !m_sidebar.m_documents[m_entry.index].loading) {
             const editor::DocumentId id = m_sidebar.m_documents[m_entry.index].id;
             const auto &action = event.position.x < kInset + kCloseWidth ? m_sidebar.onCloseDocument
                                                                          : m_sidebar.onSelectDocument;
@@ -273,7 +275,7 @@ private:
             const OpenDocument &document = m_sidebar.m_documents[m_entry.index];
             m_lead->setIconName("close");
             m_lead->setColor(theme.disabledText);
-            m_lead->setVisible(m_hovered || !document.modified);
+            m_lead->setVisible(!document.loading && (m_hovered || !document.modified));
             m_lead->setGeometry({x, (height - 12) / 2, 12, 12});
             // En un remoto, la nube ocupa ese sitio; al pasar el ratón vuelve la «×».
             if (!m_hovered && document.upload == UploadState::Pending) {
@@ -281,7 +283,7 @@ private:
                 m_lead->setVisible(true);
                 m_lead->setColor(theme.text);
                 m_lead->setGeometry({x - 1, (height - 14) / 2, 14, 14});
-            } else if (!m_hovered && document.upload == UploadState::Uploading) {
+            } else if (document.loading || (!m_hovered && document.upload == UploadState::Uploading)) {
                 m_lead->setVisible(false);
                 m_spinner->setVisible(true);
                 m_spinner->setActive(true);
