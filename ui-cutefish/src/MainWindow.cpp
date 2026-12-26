@@ -384,6 +384,8 @@ MainWindow::MainWindow(FileActions &files, editor::WindowId id)
     // más de 3 filas.
     m_window.setMinimumSize({720, 260});
     m_window.resize({720, 428});
+    // El tamaño de arriba solo vale hasta que haya uno recordado.
+    m_window.setRestoresSize("main");
 
     auto root = std::make_unique<ui::FileDropArea>();
     // Lo arrastrado del árbol remoto no se abre ni se descarga por pasar por encima.
