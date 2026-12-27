@@ -3,6 +3,9 @@
 // Longitudes UTF-16 adaptadas de cutefishos/text-editor (ver THIRD_PARTY_NOTICES.md).
 #include "editor/Unicode.hpp"
 
+#include <cstdint>
+#include <cstring>
+
 namespace editor::Unicode {
 namespace {
 
@@ -19,7 +22,16 @@ bool isValid(std::string_view text)
     while (i < text.size()) {
         const auto lead = static_cast<unsigned char>(text[i]);
         if (lead < 0x80) {
-            ++i;
+            // El ASCII, de ocho en ocho: es casi todo el código y la búsqueda en archivos pasa por aquí.
+            std::uint64_t block = 0;
+            while (text.size() - i >= sizeof block) {
+                std::memcpy(&block, text.data() + i, sizeof block);
+                if (block & 0x8080808080808080u)
+                    break;
+                i += sizeof block;
+            }
+            while (i < text.size() && static_cast<unsigned char>(text[i]) < 0x80)
+                ++i;
             continue;
         }
         if (lead < 0xC2 || lead > 0xF4)

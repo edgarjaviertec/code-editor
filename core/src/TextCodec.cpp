@@ -127,10 +127,9 @@ std::string detect(std::string_view bytes, bool *bom)
     // UTF-16 de texto occidental: casi todos los caracteres tienen un byte cero en la misma posición.
     std::size_t evenZeros = 0;
     std::size_t oddZeros = 0;
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
-        if (bytes[i] == '\0')
-            ++(i % 2 == 0 ? evenZeros : oddZeros);
-    }
+    // Se salta de cero en cero: un texto que no es UTF-16 no suele tener ninguno.
+    for (std::size_t i = bytes.find('\0'); i != std::string_view::npos; i = bytes.find('\0', i + 1))
+        ++(i % 2 == 0 ? evenZeros : oddZeros);
     const std::size_t pairs = bytes.size() / 2;
     if (bytes.size() % 2 == 0 && pairs >= 1) {
         if (oddZeros * 4 >= pairs && evenZeros == 0)

@@ -543,3 +543,25 @@ TEST(FileIOTest, ReloadDiscardsChangesAndKeepsEncoding)
     EXPECT_FALSE(engine.reload(engine.newDocument(""), ec));
     EXPECT_EQ(ec, FileError::NoPath);
 }
+
+// La carga avanza por bloques: un byte no ASCII puede caer en cualquier posición y un CR suelto no es un salto.
+TEST(FileIOTest, ReadsInBlocksWithoutMissingBytes)
+{
+    Folder folder;
+    const fs::path path = folder.path / "bloques.txt";
+    for (std::size_t at = 0; at < 20; ++at) {
+        std::string bytes(24, 'a');
+        bytes.insert(at, "\xF1");
+        put(path, bytes);
+        std::error_code ec;
+        EXPECT_EQ(FileIO::read(path, ec).encoding, "WINDOWS-1252") << at;
+        bytes.replace(at, 1, "ñ");
+        put(path, bytes);
+        EXPECT_EQ(FileIO::read(path, ec).utf8, bytes) << at;
+    }
+    std::error_code ec;
+    put(path, "\ra\r\nb\rc\r\n\r");
+    EXPECT_EQ(FileIO::read(path, ec).utf8, "\ra\nb\rc\n\r");
+    put(path, "a\rb\r");
+    EXPECT_EQ(FileIO::read(path, ec).utf8, "a\nb\n");
+}

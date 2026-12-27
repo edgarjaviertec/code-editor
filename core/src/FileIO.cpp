@@ -230,7 +230,7 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_vie
         ec = FileError::Binary;
         return data;
     }
-    const std::optional<std::string> decoded = TextCodec::toUtf8(raw, chosen);
+    std::optional<std::string> decoded = TextCodec::toUtf8(raw, chosen);
     if (!decoded) {
         ec = chosen == "UTF-8" ? FileError::InvalidUtf8 : FileError::Undecodable;
         return data;
@@ -257,17 +257,23 @@ FileData FileIO::read(const fs::path &path, std::error_code &ec, std::string_vie
     const bool classicMac = breaks == 0 && text.find('\r') != std::string_view::npos;
     if (classicMac)
         data.lineEnding = LineEnding::Cr;
-    data.utf8.reserve(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (classicMac && text[i] == '\r') {
-            data.utf8 += '\n';
-            continue;
-        }
-        // Un CR suelto es contenido y se conserva.
-        if (data.lineEnding == LineEnding::Crlf && text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
-            continue;
-        data.utf8 += text[i];
+    // Sin saltos que convertir no se copia.
+    if (!classicMac && data.lineEnding != LineEnding::Crlf) {
+        data.utf8 = std::move(*decoded);
+        return data;
     }
+    data.utf8.reserve(text.size());
+    std::size_t from = 0;
+    for (std::size_t i = text.find('\r'); i != std::string_view::npos; i = text.find('\r', i + 1)) {
+        // Un CR suelto es contenido y se conserva.
+        if (!classicMac && (i + 1 >= text.size() || text[i + 1] != '\n'))
+            continue;
+        data.utf8.append(text.substr(from, i - from));
+        if (classicMac)
+            data.utf8 += '\n';
+        from = i + 1;
+    }
+    data.utf8.append(text.substr(from));
     return data;
 }
 

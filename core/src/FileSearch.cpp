@@ -221,14 +221,17 @@ void FileSearch::readFolder(const Pending &folder)
 void FileSearch::searchFile(const Pending &file)
 {
     std::error_code ec;
-    const fs::path identity = FileIO::key(file.path, ec);
-    const auto open = std::find_if(m_unsaved.begin(), m_unsaved.end(),
-                                   [&identity](const UnsavedText &item) { return item.path == identity; });
-    if (open != m_unsaved.end()) {
-        const auto text = open->text;
-        m_unsaved.erase(open);
-        searchText(file, *text);
-        return;
+    // Resolver la ruta de cada archivo cuesta tanto como leerlo: solo si hay copias sin guardar que comparar.
+    if (!m_unsaved.empty()) {
+        const fs::path identity = FileIO::key(file.path, ec);
+        const auto open = std::find_if(m_unsaved.begin(), m_unsaved.end(),
+                                       [&identity](const UnsavedText &item) { return item.path == identity; });
+        if (open != m_unsaved.end()) {
+            const auto text = open->text;
+            m_unsaved.erase(open);
+            searchText(file, *text);
+            return;
+        }
     }
     const FileData data = FileIO::read(file.path, ec, {}, true);
     if (ec) {
