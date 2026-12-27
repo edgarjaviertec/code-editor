@@ -50,6 +50,8 @@ public:
     /// Suelta la conexión sin preguntar; quien llama ya resolvió los archivos abiertos.
     void dropConnection();
     /// Se niega mientras queden archivos suyos sin subir.
+    /// Abre la lista de servidores, como «Conectar a servidor…».
+    void browseServers();
     void disconnect();
     /// La trae al frente.
     void activate() { m_window.activate(); }

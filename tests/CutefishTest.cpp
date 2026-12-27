@@ -6,10 +6,12 @@
 #include "LineGutter.h"
 #include "MainWindow.h"
 #include "ProjectSidebar.h"
+#include "RemoteEdits.h"
 #include "StatusBar.h"
 #include "ui/label.h"
 
 #include "editor/Document.hpp"
+#include "editor/Remote.hpp"
 #include "editor/Syntax.hpp"
 #include "ui/application.h"
 #include "ui/clipboard.h"
@@ -25,6 +27,7 @@
 #include "ui/theme.h"
 
 #include <cmath>
+#include <cstring>
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -1538,6 +1541,160 @@ TEST_F(CutefishTest, ReplaceInFilesLeavesUnsavedTabsAndSaveAllWritesThem)
     EXPECT_EQ(disk("dos.txt"), "algo nuevo\n");
     fs::remove_all(folder);
 }
+
+/// Contra el servidor FTP desechable de `remote_server.py`; sin él se omiten.
+class CutefishRemoteTest : public CutefishTest {
+protected:
+    void SetUp() override
+    {
+        const char *port = std::getenv("EDITOR_TEST_FTP");
+        if (!port)
+            GTEST_SKIP() << "sin servidor de ensayo";
+        const std::string label = "ce-ui-" + std::to_string(::getpid());
+        folder = fs::temp_directory_path() / label;
+        fs::create_directories(folder / "code-editor");
+        remote = "/" + label;
+        std::ofstream(folder / "code-editor" / "servers.ini")
+            << "[ensayo]\nname=Ensayo\nprotocol=ftp\nhost=127.0.0.1\nport=" << port
+            << "\nuser=prueba\npath=" << label << "\nfingerprint=\npassive=1\nremember=0\n";
+        // Antes de la primera ventana que mire los perfiles.
+        ::setenv("XDG_CONFIG_HOME", folder.c_str(), 1);
+
+        editor::remote::Server server;
+        server.protocol = editor::remote::Protocol::Ftp;
+        server.host = "127.0.0.1";
+        server.port = std::atoi(port);
+        server.user = "prueba";
+        server.password = "clave";
+        session = editor::remote::makeSession(server);
+        ASSERT_TRUE(session->connect(cancel));
+        ASSERT_TRUE(session->makeDirectory(remote, cancel));
+    }
+
+    void TearDown() override
+    {
+        std::error_code ignored;
+        if (!folder.empty())
+            fs::remove_all(folder, ignored);
+        if (!session)
+            return;
+        std::vector<editor::remote::Entry> entries;
+        if (session->list(remote, entries, cancel)) {
+            for (const auto &entry : entries)
+                session->removeFile(remote + "/" + entry.name, cancel);
+        }
+        session->removeDirectory(remote, cancel);
+    }
+
+    void connect(MainWindow &window)
+    {
+        auto driver = drive(window.window());
+        window.browseServers();
+        for (const std::string &keys : {std::string(), std::string("clave")}) {
+            ASSERT_TRUE(Driver::waitFor([&] { return driver->dialog() != nullptr; }));
+            ui::Window *popup = driver->dialog();
+            auto inside = drive(*popup);
+            inside->typeText(keys);
+            inside->typeKey(ui::key::Return);
+            ASSERT_TRUE(Driver::waitFor([&] { return driver->dialog() != popup; }));
+        }
+        ASSERT_TRUE(Driver::waitFor([&] { return window.isConnected(); }, std::chrono::seconds(10)));
+    }
+
+    std::string onServer(const char *name)
+    {
+        std::string text;
+        session->read(remote + "/" + name, [&](const char *data, std::size_t size) {
+            text.append(data, size);
+            return true;
+        }, cancel);
+        return text;
+    }
+
+    void put(const char *name, const std::string &text)
+    {
+        std::size_t at = 0;
+        ASSERT_TRUE(session->write(remote + "/" + name, [&](char *data, std::size_t size) -> std::ptrdiff_t {
+            const std::size_t count = std::min(size, text.size() - at);
+            std::memcpy(data, text.data() + at, count);
+            at += count;
+            return static_cast<std::ptrdiff_t>(count);
+        }, text.size(), cancel));
+    }
+
+    /// Abre un archivo del servidor y espera a que tenga pestaña.
+    editor::DocumentId openRemote(MainWindow &window, const char *name)
+    {
+        const editor::DocumentId before = window.currentDocument();
+        files.edits().open(remote + "/" + name, window);
+        EXPECT_TRUE(Driver::waitFor([&] {
+            return window.currentDocument() != before && files.edits().isRemote(window.currentDocument());
+        }, std::chrono::seconds(10)));
+        return window.currentDocument();
+    }
+
+    bool published(editor::DocumentId id)
+    {
+        return Driver::waitFor([&] { return !files.isDirty(id); }, std::chrono::seconds(20));
+    }
+
+    fs::path folder;
+    std::string remote;
+    std::unique_ptr<editor::remote::Session> session;
+    editor::remote::CancelFlag cancel = false;
+};
+
+TEST_F(CutefishRemoteTest, DroppingAFileOnTheRemoteSpaceUploadsIt)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    connect(window);
+    std::ofstream(folder / "soltado.txt") << "arrastrado";
+    auto driver = drive(window.window());
+    ASSERT_TRUE(driver->drop("editor:projectList",
+                             {{"text/uri-list", "file://" + (folder / "soltado.txt").string() + "\r\n"}}));
+    EXPECT_TRUE(Driver::waitFor([&] { return onServer("soltado.txt") == "arrastrado"; }, std::chrono::seconds(10)));
+}
+
+TEST_F(CutefishRemoteTest, SavingAgainWhileUploadingPublishesTheLatestText)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    connect(window);
+    put("a.txt", "uno");
+    const editor::DocumentId id = openRemote(window, "a.txt");
+    // Lo bastante grande para que la primera subida siga en marcha al guardar otra vez.
+    const std::string big(4 * 1024 * 1024, 'x');
+    engine.document(id)->insertText(big);
+    files.save(id);
+    ASSERT_TRUE(Driver::waitFor([&] { return files.edits().isUploading(id); }));
+    engine.document(id)->insertText("fin");
+    files.save(id);
+    ASSERT_TRUE(published(id));
+    EXPECT_EQ(onServer("a.txt"), big + "finuno");
+}
+
+TEST_F(CutefishRemoteTest, ARemoteTabMovedToAnotherWindowStillPublishesToItsServer)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    connect(window);
+    put("a.txt", "uno");
+    const editor::DocumentId id = openRemote(window, "a.txt");
+    MainWindow &other = files.newEmptyWindow();
+    engine.tabs().move(id, other.id(), 0);
+    window.sync();
+    other.sync();
+    other.show();
+    EXPECT_EQ(files.windowOf(id), &other);
+    EXPECT_EQ(files.edits().server(id), "Ensayo");
+    EXPECT_FALSE(other.isConnected());
+    engine.document(id)->insertText("dos ");
+    files.save(id);
+    ASSERT_TRUE(published(id));
+    EXPECT_EQ(onServer("a.txt"), "dos uno");
+}
+
 
 // Una línea muy larga se compone en trozos: cada posición tiene que caer donde caería compuesta de una vez.
 TEST_F(CutefishTest, ALongLineMeasuresAsAShortOne)

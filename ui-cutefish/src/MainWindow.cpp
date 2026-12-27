@@ -892,10 +892,7 @@ void MainWindow::buildMenu()
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
     m_remoteMenu = file->addSubmenu("FTP/SFTP");
-    m_remoteMenu->addItem(tr("Connect to Server…"), [this] {
-        m_palette->close(false);
-        m_remote->browse();
-    });
+    m_remoteMenu->addItem(tr("Connect to Server…"), [this] { browseServers(); });
     m_remoteMenu->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
     m_disconnectItem = m_remoteMenu->addItem(tr("Disconnect"), [this] { disconnect(); });
     m_remoteMenu->setItemEnabled(m_disconnectItem, false);
@@ -1116,6 +1113,12 @@ void MainWindow::post(std::function<void()> task)
             if (!alive.expired())
                 task();
         });
+}
+
+void MainWindow::browseServers()
+{
+    m_palette->close(false);
+    m_remote->browse();
 }
 
 void MainWindow::disconnect()
