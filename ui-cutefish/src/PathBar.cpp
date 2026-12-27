@@ -41,6 +41,9 @@ constexpr double kChevron = 6;
 constexpr double kIcon = 16;
 constexpr double kTextGap = 5;
 constexpr double kRowHeight = 24;
+// Los niveles van abajo: con el margen que el código deja encima quedan 8 a la vista a cada lado.
+constexpr double kLevelTop = 6;
+constexpr double kLevelHeight = 18;
 constexpr double kPanelWidth = 275;
 constexpr double kPanelHeight = 320;
 constexpr double kPadding = 11;
@@ -557,7 +560,7 @@ void PathBar::layout()
     for (std::size_t i = 0; i < m_segments.size(); ++i) {
         Segment &segment = m_segments[i];
         const double text = segment.label->sizeHint().height;
-        const double top = std::round((kHeight - text) / 2);
+        const double top = std::round(kLevelTop + (kLevelHeight - text) / 2);
         const bool hidden = i >= 1 && i < m_first;
         segment.icon->setVisible(!hidden);
         segment.label->setVisible(!hidden);
@@ -570,7 +573,7 @@ void PathBar::layout()
             m_moreChevron->setGeometry({x + kChevronGap, top, kChevron + 2, text});
             x += between;
             m_more->setGeometry({x, top, more, text});
-            m_moreArea = {x - 5, 3, more + 10, 20};
+            m_moreArea = {x - 5, kLevelTop, more + 10, kLevelHeight};
             x += more;
         }
         if (i > 0) {
@@ -578,9 +581,9 @@ void PathBar::layout()
             x += between;
         }
         const double width = std::max(kIcon, std::min(widths[i], geometry().width - kSide - x));
-        segment.icon->setGeometry({x + 1, (kHeight - 14) / 2, 14, 14});
+        segment.icon->setGeometry({x + 1, kLevelTop + (kLevelHeight - 14) / 2, 14, 14});
         segment.label->setGeometry({x + kIcon + kTextGap, top, std::max(0.0, width - kIcon - kTextGap), text});
-        segment.area = {x - 5, 3, width + 10, 20};
+        segment.area = {x - 5, kLevelTop, width + 10, kLevelHeight};
         x += width;
     }
 }

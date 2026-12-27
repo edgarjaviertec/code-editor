@@ -68,7 +68,7 @@ public:
 /// `origen › carpeta › … › archivo`, encima del código, y el panel con el contenido del nivel pulsado.
 class PathBar final : public cutefish::ui::View {
 public:
-    static constexpr double kHeight = 26;
+    static constexpr double kHeight = 24;
     /// El índice del `…`, que agrupa las carpetas que no caben.
     static constexpr std::size_t kMore = static_cast<std::size_t>(-1);
 

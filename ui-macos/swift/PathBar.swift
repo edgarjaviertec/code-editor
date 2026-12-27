@@ -124,7 +124,9 @@ private final class SegmentButton: NSButton {
 
 /// `origen › carpeta › … › archivo`, encima del código y con su mismo fondo.
 final class PathBar: NSView {
-    static let height: CGFloat = 26
+    static let height: CGFloat = 24
+    /// Los niveles van abajo: con el margen que el código deja encima quedan 8 a la vista a cada lado.
+    private static let row: CGFloat = 18
     /// El índice del `…`, que agrupa las carpetas que no caben.
     static let more = -1
 
@@ -189,12 +191,12 @@ final class PathBar: NSView {
         var x: CGFloat = 12
         for (index, button) in shown.enumerated() {
             if index > 0 {
-                chevrons.append(NSRect(x: x + gap, y: 0, width: chevron, height: bounds.height))
+                chevrons.append(NSRect(x: x + gap, y: 0, width: chevron, height: Self.row))
                 x += between
             }
             let width = max(16, min(button.naturalWidth, bounds.width - 12 - x))
             // El fondo del nivel pulsado sobresale 5 puntos a cada lado.
-            button.frame = NSRect(x: x - 5, y: 3, width: width + 10, height: 20)
+            button.frame = NSRect(x: x - 5, y: 0, width: width + 10, height: Self.row)
             x += width
             button.needsDisplay = true
         }
