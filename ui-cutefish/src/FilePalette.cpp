@@ -225,9 +225,9 @@ protected:
             painter.drawRoundedRect({m_palette.edge(), kRowInset, std::max(0.0, geometry().width - 2 * m_palette.edge()),
                                      std::max(0.0, geometry().height - 2 * kRowInset)},
                                     {ui::Theme::current().mediumRadius, 0, ui::Corners::Circular},
-                                    ui::Theme::current().highlight);
+                                    EditorTheme::current().chosenRow);
         if (m_palette.m_contentMode && !m_palette.m_offersFolder && m_index < m_palette.m_matches.size())
-            paintCode(painter, m_palette.m_matches[m_index], selected);
+            paintCode(painter, m_palette.m_matches[m_index]);
     }
 
     void pointerPress(const ui::PointerEvent &) override {}
@@ -250,7 +250,7 @@ protected:
 
 private:
     /// El código de la coincidencia, con las apariciones marcadas, hasta donde empieza la ruta.
-    void paintCode(ui::Painter &painter, const ContentMatch &match, bool selected)
+    void paintCode(ui::Painter &painter, const ContentMatch &match)
     {
         const editor::ContentRow &row = match.row;
         const ui::TextLayoutMode mode = window() ? window()->textLayoutMode() : ui::TextLayoutMode{};
@@ -262,14 +262,13 @@ private:
             ++skip;
         const std::string prefix = row.snippetStart > 0 ? "…" : "";
         const EditorTheme theme = EditorTheme::current();
-        const ui::Color text = selected ? ui::Theme::current().highlightedText : theme.text;
+        const ui::Color text = theme.text;
         const int shown = static_cast<int>(row.snippet.size()) - skip;
         std::vector<editor::SyntaxSpan> spans;
-        // Sobre el color de acento todo el texto va en blanco.
         for (editor::SyntaxSpan span : row.spans) {
             const int from = std::max(span.start - row.snippetStart - skip, 0);
             const int to = std::min(span.start + span.length - row.snippetStart - skip, shown);
-            if (!selected && from < to)
+            if (from < to)
                 spans.push_back({static_cast<int>(prefix.size()) + from, to - from, span.style});
         }
         const double zoom = m_palette.zoom();
@@ -306,7 +305,7 @@ private:
     {
         const ui::Theme &theme = ui::Theme::current();
         const bool selected = static_cast<int>(m_index) == m_palette.m_selected;
-        m_folder->setColor(selected ? theme.highlightedText.withAlpha(0.8) : theme.disabledText);
+        m_folder->setColor(selected ? theme.text.withAlpha(0.7) : theme.disabledText);
         const double width = geometry().width;
         const double edge = m_palette.edge() + kTextPadding;
         const double height = m_folder->sizeHint().height;
@@ -322,8 +321,8 @@ private:
         }
         const ui::Theme &theme = ui::Theme::current();
         const bool selected = static_cast<int>(m_index) == m_palette.m_selected;
-        m_name->setColor(selected ? theme.highlightedText : theme.text);
-        m_folder->setColor(selected ? theme.highlightedText.withAlpha(0.8) : theme.disabledText);
+        m_name->setColor(theme.text);
+        m_folder->setColor(selected ? theme.text.withAlpha(0.7) : theme.disabledText);
         const double width = geometry().width;
         const double height = geometry().height;
         const double x = m_palette.edge() + kTextPadding;

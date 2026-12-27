@@ -40,7 +40,7 @@ private final class ServerChoiceCell: NSView {
     private let host = NSTextField(labelWithString: "")
     private let isServer: Bool
 
-    init(profile: ServerProfile?, connected: Bool, selected: Bool) {
+    init(profile: ServerProfile?, connected: Bool) {
         isServer = profile != nil
         super.init(frame: .zero)
         name.stringValue = profile?.name ?? localized("Manage Servers")
@@ -52,8 +52,8 @@ private final class ServerChoiceCell: NSView {
         state.isHidden = !connected
         icon.image = IconButton.symbol("server.rack", size: 14)
         icon.isHidden = !isServer
-        name.textColor = selected ? .white : .labelColor
-        let secondary = selected ? NSColor.white.withAlphaComponent(0.75) : .secondaryLabelColor
+        name.textColor = .labelColor
+        let secondary = NSColor.secondaryLabelColor
         state.textColor = secondary
         host.textColor = secondary
         icon.contentTintColor = secondary
@@ -374,13 +374,7 @@ final class ServerPalette: NSObject, NSTableViewDataSource, NSTableViewDelegate,
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let profile = shown.indices.contains(row) ? shown[row] : nil
-        return ServerChoiceCell(profile: profile, connected: profile.map { connected.contains($0.id) } ?? false,
-                                selected: tableView.selectedRow == row)
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<table.numberOfRows),
-                         columnIndexes: IndexSet(integer: 0))
+        return ServerChoiceCell(profile: profile, connected: profile.map { connected.contains($0.id) } ?? false)
     }
 
     func controlTextDidChange(_ notification: Notification) {

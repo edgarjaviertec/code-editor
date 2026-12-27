@@ -128,13 +128,24 @@ final class FileIndexer {
     }
 }
 
-/// La selección como la de Spotlight: color de selección del sistema, esquinas redondeadas y separada de los bordes.
+extension NSColor {
+    /// La fila elegida de paletas y diálogos, sin acento para que las coincidencias marcadas se lean encima.
+    static let chosenRow = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x4A / 255, green: 0x4A / 255, blue: 0x50 / 255, alpha: 1)
+            : NSColor(srgbRed: 0xCB / 255, green: 0xCC / 255, blue: 0xD3 / 255, alpha: 1)
+    }
+}
+
+/// La selección como la de Spotlight: esquinas redondeadas y separada de los bordes.
 final class PaletteRowView: NSTableRowView {
     /// 9 y no 8: el borde de 1 px del panel ocupa uno, y a la vista quedan 8.
     static let sideInset: CGFloat = 9
+    /// Sin esto AppKit pone en blanco el texto de la fila elegida.
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override func drawSelection(in dirtyRect: NSRect) {
         guard isSelected else { return }
-        NSColor.selectedContentBackgroundColor.setFill()
+        NSColor.chosenRow.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: PaletteRowView.sideInset, dy: 1), xRadius: 5, yRadius: 5).fill()
     }
 }
@@ -743,10 +754,8 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             created.identifier = id
             return created
         }()
-        let selected = tableView.selectedRow == row
-        // Sobre la selección, el texto va en blanco; la ruta, atenuada.
-        let primary = selected ? NSColor.white : NSColor.labelColor
-        let secondary = selected ? NSColor.white.withAlphaComponent(0.75) : NSColor.secondaryLabelColor
+        let primary = NSColor.labelColor
+        let secondary = NSColor.secondaryLabelColor
         func attributes(size: CGFloat, color: NSColor) -> [NSAttributedString.Key: Any] {
             [.font: NSFont.systemFont(ofSize: size), .foregroundColor: color]
         }
@@ -756,7 +765,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             cell.needsLayout = true
             return cell
         }
-        if isContentMode { return contentCell(tableView, row: row, selected: selected) }
+        if isContentMode { return contentCell(tableView, row: row) }
         let match = matches[row]
         let text = NSMutableAttributedString(string: match.name, attributes: attributes(size: 13, color: primary))
         let folder = (match.relative as NSString).deletingLastPathComponent
@@ -772,13 +781,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         PaletteRowView()
     }
 
-    // El color del texto depende de la selección: se vuelven a enlazar las filas que cambian.
     func tableViewSelectionDidChange(_ notification: Notification) {
-        var changed = IndexSet(shownSelection)
-        shownSelection = table.selectedRow >= 0 ? [table.selectedRow] : []
-        changed.formUnion(IndexSet(shownSelection))
-        changed.remove(integersIn: rowCount..<Int.max)
-        table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0))
         if isContentMode { schedulePreview() }
     }
 
@@ -1254,7 +1257,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         return root.lastPathComponent + "/" + match.relative
     }
 
-    private func contentCell(_ tableView: NSTableView, row: Int, selected: Bool) -> NSView {
+    private func contentCell(_ tableView: NSTableView, row: Int) -> NSView {
         let id = NSUserInterfaceItemIdentifier("content")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? ContentRowView) ?? {
             let created = ContentRowView(frame: .zero)
@@ -1262,8 +1265,7 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             return created
         }()
         let match = contentMatches[row]
-        cell.show(match, label: place(of: match), fontSize: canvas?.fontSize ?? TextLayout.standard.font.pointSize,
-                  selected: selected)
+        cell.show(match, label: place(of: match), fontSize: canvas?.fontSize ?? TextLayout.standard.font.pointSize)
         return cell
     }
 

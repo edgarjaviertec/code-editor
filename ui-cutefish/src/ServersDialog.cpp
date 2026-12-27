@@ -19,6 +19,7 @@
 #include "ui/menu.h"
 #include "ui/painter.h"
 #include "ui/path.h"
+#include "EditorTheme.h"
 #include "ui/theme.h"
 #include "ui/window.h"
 
@@ -589,10 +590,10 @@ public:
         m_name->setText(profile.name);
         m_host->setText(profile.host);
         const ui::Theme &theme = ui::Theme::current();
-        const ui::Color white{255, 255, 255, 255};
-        m_name->setColor(selected ? white : theme.text);
-        m_host->setColor(selected ? white : theme.disabledText);
-        m_icon->setColor(selected ? white : theme.disabledText);
+        const ui::Color secondary = selected ? theme.text.withAlpha(0.7) : theme.disabledText;
+        m_name->setColor(theme.text);
+        m_host->setColor(secondary);
+        m_icon->setColor(secondary);
         requestLayout();
         requestPaint();
     }
@@ -617,7 +618,7 @@ protected:
     {
         if (m_selected)
             painter.drawRoundedRect(localRect(), {ui::Theme::current().mediumRadius, 0, ui::Corners::Circular},
-                                    ui::Theme::current().highlight);
+                                    EditorTheme::current().chosenRow);
     }
     void pointerPress(const ui::PointerEvent &event) override
     {

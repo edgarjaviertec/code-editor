@@ -26,6 +26,8 @@ struct EditorTheme {
     ui::Color matchMark;
     /// El borde de la coincidencia actual.
     ui::Color matchOutline;
+    /// La fila elegida de paletas y diálogos, sin acento para que las coincidencias marcadas se lean encima.
+    ui::Color chosenRow;
     /// Uno por estilo semántico del motor (`editor::SyntaxStyle`); el cero es el texto.
     ui::Color styles[15];
 

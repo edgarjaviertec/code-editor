@@ -53,6 +53,7 @@ EditorTheme EditorTheme::current()
     t.currentLine = ui::Color::rgb(dark ? 0x2B2E35 : 0xEFF1F6);
     t.matchMark = ui::Color::rgb(dark ? 0xba9752 : 0xfee6b1);
     t.matchOutline = dark ? ui::Color{255, 255, 255, 179} : ui::Color{0, 0, 0, 102};
+    t.chosenRow = ui::Color::rgb(dark ? 0x4a4a50 : 0xcbccd3);
     t.selection = system.highlight.withAlpha(dark ? 0.22 : 0.25);
     // Mismo reparto de estilos que text-editor: Escape usa el tipo y Number la constante.
     t.styles[0] = t.text;

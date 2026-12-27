@@ -26,8 +26,9 @@ private func heading(_ text: String) -> NSTextField {
 
 /// La fila elegida, a 8 de los bordes de la lista.
 private final class ServerRow: NSTableRowView {
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override func drawSelection(in dirtyRect: NSRect) {
-        (isEmphasized ? NSColor.selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor).setFill()
+        NSColor.chosenRow.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 7, dy: 0), xRadius: 6, yRadius: 6).fill()
     }
 }
@@ -78,7 +79,7 @@ private final class ServerCell: NSTableCellView {
         name.lineBreakMode = .byTruncatingTail
         host.lineBreakMode = .byTruncatingMiddle
         [icon, name, host].forEach(addSubview)
-        applyColors()
+        
     }
 
     required init?(coder: NSCoder) { fatalError("La celda se crea solo desde código") }
@@ -98,16 +99,6 @@ private final class ServerCell: NSTableCellView {
         name.frame = NSRect(x: 39, y: middle - 8.5, width: max(0, host.frame.minX - 47), height: 17)
     }
 
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { applyColors() }
-    }
-
-    private func applyColors() {
-        let selected = backgroundStyle == .emphasized
-        name.textColor = selected ? .alternateSelectedControlTextColor : .labelColor
-        host.textColor = selected ? .alternateSelectedControlTextColor : .secondaryLabelColor
-        icon.contentTintColor = host.textColor
-    }
 }
 
 /// Administrar servidores: la lista, con buscador, y el formulario en una hoja encima.

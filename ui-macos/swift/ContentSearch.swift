@@ -183,16 +183,16 @@ final class ContentRowView: NSView {
 
     required init?(coder: NSCoder) { fatalError("La celda se crea solo desde código") }
 
-    private var shown: (match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool)?
+    private var shown: (match: ContentMatch, label: String, fontSize: CGFloat)?
 
     /// La celda se rellena antes de estar en la ventana y aún no sabe si el tema es oscuro.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        if let shown = shown { show(shown.match, label: shown.label, fontSize: shown.fontSize, selected: shown.selected) }
+        if let shown = shown { show(shown.match, label: shown.label, fontSize: shown.fontSize) }
     }
 
-    func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
-        shown = (match, label, fontSize, selected)
+    func show(_ match: ContentMatch, label: String, fontSize: CGFloat) {
+        shown = (match, label, fontSize)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let theme = EditorTheme.current(dark: dark)
         let paragraph = NSMutableParagraphStyle()
@@ -215,14 +215,14 @@ final class ContentRowView: NSView {
             cuts.insert(max(at, range.upperBound))
         }
         let text = NSMutableAttributedString(string: base > 0 ? "…" : "", attributes: [
-            .font: font, .foregroundColor: selected ? NSColor.white : theme.gutterText, .paragraphStyle: paragraph])
+            .font: font, .foregroundColor: theme.gutterText, .paragraphStyle: paragraph])
         let ordered = cuts.sorted()
         for (from, to) in zip(ordered, ordered.dropFirst()) {
             let style = spans.first { $0.range.contains(from) }?.style ?? 0
             let color = style > 0 && style < theme.styles.count ? theme.styles[style] : NSColor.labelColor
             let marked = marks.contains { $0.contains(from) }
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: marked ? EditorTheme.matchInk : selected ? .white : color, .paragraphStyle: paragraph]
+                .font: font, .foregroundColor: marked ? EditorTheme.matchInk : color, .paragraphStyle: paragraph]
             if marked { attributes[.backgroundColor] = theme.matchMark }
             let piece = String(decoding: bytes[from..<to], as: UTF8.self).replacingOccurrences(of: "\t", with: "    ")
             text.append(NSAttributedString(string: piece, attributes: attributes))
@@ -230,7 +230,7 @@ final class ContentRowView: NSView {
         code.attributedStringValue = text
         place.stringValue = "\(label):\(match.line + 1)"
         place.font = .systemFont(ofSize: 11)
-        place.textColor = selected ? NSColor.white.withAlphaComponent(0.8) : .secondaryLabelColor
+        place.textColor = .secondaryLabelColor
         setAccessibilityLabel("\(place.stringValue) \(text.string)")
         needsLayout = true
     }
