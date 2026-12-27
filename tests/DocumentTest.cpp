@@ -776,3 +776,120 @@ TEST(DocumentTest, ReadingAndNavigatingLeaveTextAndHistoryAlone)
     EXPECT_FALSE(document.modified());
     EXPECT_FALSE(document.undo()) << "nada de esto entra en el historial";
 }
+
+namespace {
+
+/// Teclea «key» en «marked» y devuelve el texto con la selección marcada del mismo modo.
+std::string typed(const std::string &marked, const std::string &key, const char *language = "js")
+{
+    auto document = selected(marked, language);
+    document.typeText(key);
+    std::string result = contents(document);
+    const auto item = document.selections().items[0];
+    const auto offset = [&](TextPosition at) {
+        std::size_t index = 0;
+        for (int line = 0; line < at.line; ++line)
+            index = result.find('\n', index) + 1;
+        return index + static_cast<std::size_t>(at.column);
+    };
+    const auto a = offset(item.cursor), b = offset(item.anchor);
+    result.insert(std::max(a, b), "]");
+    result.insert(std::min(a, b), "[");
+    return result;
+}
+
+}
+
+TEST(DocumentTest, TypedOpenerClosesThePair)
+{
+    EXPECT_EQ(typed("f[]", "("), "f([])");
+    EXPECT_EQ(typed("a = [] b", "["), "a = [[]] b");
+    EXPECT_EQ(typed("x([])", "{"), "x({[]})");
+    EXPECT_EQ(typed("f[];", "("), "f([]);");
+    EXPECT_EQ(typed("f[];", "["), "f[[]];");
+    EXPECT_EQ(typed("f[];", "{"), "f{[];");
+    EXPECT_EQ(typed("f[]x", "("), "f([]x");
+    EXPECT_EQ(typed("// a []", "("), "// a ([])");
+    EXPECT_EQ(typed("if (a) []\n    b();", "{"), "if (a) {[]}\n    b();");
+}
+
+TEST(DocumentTest, TypedQuoteClosesThePair)
+{
+    EXPECT_EQ(typed("a = []", "\""), "a = \"[]\"");
+    EXPECT_EQ(typed("f([])", "'"), "f('[]')");
+    EXPECT_EQ(typed("don[]", "'"), "don'[]");
+    EXPECT_EQ(typed("x1[]", "\""), "x1\"[]");
+    EXPECT_EQ(typed("a_[]", "\""), "a_\"[]");
+    EXPECT_EQ(typed("a = []x", "\""), "a = \"[]x");
+    EXPECT_EQ(typed("a = [];", "\""), "a = \"[];");
+    EXPECT_EQ(typed("a = \"hola []", "\""), "a = \"hola \"[]");
+    EXPECT_EQ(typed("a = \"it []", "'"), "a = \"it '[]'");
+    EXPECT_EQ(typed("<?php\n$a = \"x\ny []", "\"", "php"), "<?php\n$a = \"x\ny \"[]");
+    EXPECT_EQ(typed("// di []", "\""), "// di \"[]\"");
+    EXPECT_EQ(typed("<p class=[]>", "\"", "html"), "<p class=\"[]\">");
+    EXPECT_EQ(typed("di []", "\"", "html"), "di \"[]\"");
+    EXPECT_EQ(typed("di []", "\"", ""), "di \"[]\"");
+}
+
+TEST(DocumentTest, BacktickPairsOnlyInJavaScript)
+{
+    EXPECT_EQ(typed("a = []", "`"), "a = `[]`");
+    EXPECT_EQ(typed("<script>\na = []\n</script>", "`", "html"), "<script>\na = `[]`\n</script>");
+    EXPECT_EQ(typed("a = []", "`", "php"), "a = `[]");
+    EXPECT_EQ(typed("<?php\n$a = []", "`", "php"), "<?php\n$a = `[]");
+    EXPECT_EQ(typed("a = []", "`", ""), "a = `[]");
+    EXPECT_EQ(typed("a = `x []", "`"), "a = `x `[]");
+}
+
+TEST(DocumentTest, TypedCloserSkipsTheOneThatFollows)
+{
+    EXPECT_EQ(typed("f([])", ")"), "f()[]");
+    EXPECT_EQ(typed("    []}", "}"), "    }[]");
+    EXPECT_EQ(typed("\"a[]\"", "\""), "\"a\"[]");
+    EXPECT_EQ(typed("a[]", ")"), "a)[]");
+    EXPECT_EQ(typed("    []", "}"), "}[]") << "sin cierre que saltar, baja la sangría como antes";
+
+    auto document = selected("f([])", "js");
+    document.typeText(")");
+    EXPECT_FALSE(document.modified()) << "saltar no edita";
+}
+
+TEST(DocumentTest, TypedPairWrapsTheSelection)
+{
+    EXPECT_EQ(typed("a [bc] d", "("), "a ([bc]) d");
+    EXPECT_EQ(typed("a[bc]d", "\""), "a\"[bc]\"d");
+    EXPECT_EQ(typed("[a\nb]", "{"), "{[a\nb]}");
+    EXPECT_EQ(typed("a [bc] d", ")"), "a )[] d");
+
+    auto document = selected("a [bc] d", "js");
+    document.typeText("(");
+    document.undo();
+    EXPECT_EQ(contents(document), "a bc d");
+    document.redo();
+    EXPECT_EQ(document.selections().items[0].anchor, (TextPosition{0, 3}));
+    EXPECT_EQ(document.selections().items[0].cursor, (TextPosition{0, 5}));
+}
+
+TEST(DocumentTest, BackspaceDeletesAnEmptyPair)
+{
+    for (const char *pair : {"()", "[]", "{}", "\"\"", "''", "``"}) {
+        Document document("a " + std::string(pair) + " b");
+        document.setLanguage("js");
+        select(document, {0, 3}, {0, 3});
+        ASSERT_TRUE(document.eraseToAll({{0, 2}}, true)) << pair;
+        EXPECT_EQ(content(document), "a  b") << pair;
+    }
+    Document forward("()");
+    select(forward, {0, 1}, {0, 1});
+    forward.erase(false, false);
+    EXPECT_EQ(content(forward), "(") << "Suprimir borra solo lo de delante";
+}
+
+TEST(DocumentTest, TypedPairWithSeveralCursors)
+{
+    Document document("a \nb x\n");
+    document.setLanguage("js");
+    document.setSelections({{{{0, 2}, {0, 2}}, {{1, 2}, {1, 2}}}, 0});
+    document.typeText("(");
+    EXPECT_EQ(content(document), "a ()\nb (x\n");
+}

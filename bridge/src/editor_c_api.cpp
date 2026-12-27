@@ -209,6 +209,16 @@ int ce_line(const CEEngine *engine, CEDocument id, int line, CEBytes *out)
     }
 }
 
+int ce_type_text(CEEngine *engine, CEDocument id, CEBytes text)
+{
+    if (!text.data || text.size == 0)
+        return CE_INVALID_ARGUMENT;
+    const std::string_view view(reinterpret_cast<const char *>(text.data), text.size);
+    if (!editor::Unicode::isValid(view))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [view](editor::Document &document) { return document.typeText(view); });
+}
+
 int ce_insert(CEEngine *engine, CEDocument id, CEBytes text)
 {
     if (!text.data && text.size > 0)

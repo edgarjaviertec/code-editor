@@ -33,6 +33,8 @@ int ce_new_document(CEEngine *engine, CEBytes initial, CEDocument *out);
 int ce_line(const CEEngine *engine, CEDocument id, int line, CEBytes *out);
 /* Editan sobre todas las selecciones e invalidan las vistas prestadas. */
 int ce_insert(CEEngine *engine, CEDocument id, CEBytes text);
+/* Lo que escribe una tecla: empareja paréntesis y comillas. Lo pegado o compuesto va por ce_insert. */
+int ce_type_text(CEEngine *engine, CEDocument id, CEBytes text);
 int ce_erase(CEEngine *engine, CEDocument id, int backward, int word);
 /* Inserta un salto en cada selección. Puede copiar la sangría hasta el inicio del rango. */
 int ce_newline(CEEngine *engine, CEDocument id, int auto_indent);

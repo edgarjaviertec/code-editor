@@ -179,6 +179,12 @@ ctest --test-dir build/linux --output-on-failure --no-tests=error
 ./build/linux/ui-cutefish/code-editor
 ```
 
+## Parejas
+
+Al teclear `(`, `[`, `{`, `"` o `'` se escribe también el cierre si detrás hay un espacio, otro cierre o el final de
+la línea; la comilla invertida, solo en JavaScript. Teclear el cierre que ya sigue lo salta, Retroceso borra una
+pareja vacía y, con texto seleccionado, la pareja lo envuelve. Lo pegado no se empareja.
+
 ## Emmet
 
 Subconjunto propio de [Emmet](https://emmet.io) (sintaxis de las abreviaturas; el código es propio) para HTML,

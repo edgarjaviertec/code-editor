@@ -135,6 +135,10 @@ public:
     /// Sustituye todas las selecciones. CR y CRLF se convierten en LF.
     /// Devuelve false, sin tocar el historial, si el texto no cambia o no es UTF-8.
     bool insertText(std::string_view utf8);
+    /// Lo que escribe una tecla; lo pegado y las composiciones van por «insertText». Empareja `()[]{}`, las
+    /// comillas y, en JavaScript, la comilla invertida: cierra, salta el cierre que ya sigue o envuelve la
+    /// selección. «}» y «>» hacen además lo de «typeClosingBrace» y «typeTagEnd».
+    bool typeText(std::string_view utf8);
     /// Borra cada selección o, si está vacía, un carácter o una palabra.
     bool erase(bool backward, bool word);
     /// Borra la selección o, si está vacía, hasta «other»: la interfaz, que conoce
@@ -233,6 +237,12 @@ public:
 
 private:
     TextRange searchScope(std::optional<TextRange> scope) const;
+    /// El estilo que tendría una palabra escrita tras «added», puesto en «at».
+    SyntaxStyle styleAfter(TextPosition at, std::string_view added, std::string_view word);
+    bool inJavaScript(TextPosition at);
+    bool pairsBefore(char key, TextPosition at);
+    /// Si «range» es el borrado hacia atrás de la apertura de una pareja vacía, incluye también su cierre.
+    TextRange withEmptyPair(TextRange range);
     bool applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections = false);
     void apply(const EditStep &step, bool reverse);
 

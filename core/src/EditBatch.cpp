@@ -234,7 +234,10 @@ std::optional<UndoGroup> EditBatch::prepare(const TextBuffer &buffer, const Sele
                 const auto &text = edit.change.text;
                 if (edit.change.caret >= 0 && static_cast<std::size_t>(edit.change.caret) <= text.size())
                     end = TextBuffer::endOf(edit.start, std::string_view(text).substr(0, static_cast<std::size_t>(edit.change.caret)));
-                group.after.items[source] = {end, end};
+                auto anchor = end;
+                if (edit.change.anchor >= 0 && static_cast<std::size_t>(edit.change.anchor) <= text.size())
+                    anchor = TextBuffer::endOf(edit.start, std::string_view(text).substr(0, static_cast<std::size_t>(edit.change.anchor)));
+                group.after.items[source] = {end, anchor};
             }
         }
     }

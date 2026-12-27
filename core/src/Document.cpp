@@ -166,6 +166,20 @@ bool isLiteralText(std::span<const SyntaxSpan> spans, std::string_view line, std
     return false;
 }
 
+/// El cierre de una apertura que se empareja al teclearla; 0 si «c» no lo es.
+char closerOf(char c)
+{
+    switch (c) {
+    case '(': return ')';
+    case '[': return ']';
+    case '{': return '}';
+    case '"':
+    case '\'':
+    case '`': return c;
+    default: return 0;
+    }
+}
+
 struct OpenTag {
     int line;
     std::string name;
@@ -431,6 +445,122 @@ bool Document::insertText(std::string_view utf8)
     return applyBatch(std::move(changes), typed ? UndoGroup::Kind::Typing : UndoGroup::Kind::Other);
 }
 
+SyntaxStyle Document::styleAfter(TextPosition at, std::string_view added, std::string_view word)
+{
+    std::string text = m_buffer.line(at.line).substr(0, static_cast<std::size_t>(at.column));
+    text += added;
+    text += ' ';
+    const auto probe = static_cast<int>(text.size());
+    text += word;
+    auto style = SyntaxStyle{};  // cero: texto normal
+    m_syntax.preview(m_buffer, at.line, text, 1, [&](int, std::string_view, std::span<const SyntaxSpan> spans) {
+        for (const auto &span : spans) {
+            if (probe >= span.start && probe < span.start + span.length)
+                style = static_cast<SyntaxStyle>(span.style);
+        }
+        return false;
+    });
+    return style;
+}
+
+bool Document::inJavaScript(TextPosition at)
+{
+    const auto language = m_syntax.language();
+    // En HTML solo lo es dentro de <script>: allí «let» se pinta como palabra clave.
+    return language == "js"
+        || ((language == "html" || language == "php") && styleAfter(at, "", "let") == SyntaxStyle::Keyword);
+}
+
+bool Document::pairsBefore(char key, TextPosition at)
+{
+    const std::string &line = m_buffer.line(at.line);
+    const auto column = static_cast<std::size_t>(at.column);
+    const bool quote = closerOf(key) == key;
+    if (column < line.size()) {
+        std::string_view followers = " \t)]}";
+        if (key == '(' || key == '[')
+            followers = " \t)]};";
+        else if (quote)
+            followers = " \t)]}>";
+        if (followers.find(line[column]) == std::string_view::npos)
+            return false;
+    }
+    if (!quote)
+        return true;
+    if (column > 0) {
+        const auto previous = static_cast<unsigned char>(line[column - 1]);
+        if (previous == key || previous == '_' || previous >= 0x80 || (previous >= '0' && previous <= '9')
+            || (previous >= 'a' && previous <= 'z') || (previous >= 'A' && previous <= 'Z'))
+            return false;
+    }
+    const auto literal = [](SyntaxStyle style) {
+        return style == SyntaxStyle::String || style == SyntaxStyle::Key || style == SyntaxStyle::Escape;
+    };
+    // Dentro de una cadena no se empareja la comilla que la cierra; la invertida, en ninguna.
+    return !literal(styleAfter(at, "", "x")) || (key != '`' && literal(styleAfter(at, std::string(1, key), "x")));
+}
+
+TextRange Document::withEmptyPair(TextRange range)
+{
+    if (range.start.line != range.end.line || range.end.column - range.start.column != 1)
+        return range;
+    const std::string &line = m_buffer.line(range.start.line);
+    const char opener = line[static_cast<std::size_t>(range.start.column)];
+    const char closer = closerOf(opener);
+    if (closer && static_cast<std::size_t>(range.end.column) < line.size()
+        && line[static_cast<std::size_t>(range.end.column)] == closer
+        && (opener != '`' || inJavaScript(range.start)))
+        ++range.end.column;
+    return range;
+}
+
+bool Document::typeText(std::string_view utf8)
+{
+    if (utf8 == ">")
+        return typeTagEnd();
+    const char key = utf8.size() == 1 ? utf8.front() : 0;
+    const char closer = closerOf(key);
+    const bool closes = key == ')' || key == ']' || key == '}' || (closer && closer == key);
+    if (!closer && !closes)
+        return insertText(utf8);
+
+    std::vector<Replacement> changes;
+    changes.reserve(m_selections.items.size());
+    bool paired = false, wrapped = false;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const Selection &selection = m_selections.items[i];
+        Replacement change{rangeOf(selection), std::string(1, key), i};
+        const TextPosition at = change.range.start;
+        const std::string &line = m_buffer.line(at.line);
+        const auto column = static_cast<std::size_t>(at.column);
+        const bool here = key != '`' || inJavaScript(at);
+        if (selection.cursor != selection.anchor) {
+            if (closer && here) {
+                change.text += m_buffer.text(change.range);
+                const int end = static_cast<int>(change.text.size());
+                change.text += closer;
+                const bool backwards = selection.cursor == at;
+                change.caret = backwards ? 1 : end;
+                change.anchor = backwards ? end : 1;
+                paired = wrapped = true;
+            }
+        } else if (closes && here && column < line.size() && line[column] == key) {
+            // Sustituirlo por sí mismo solo mueve el cursor: no entra en el historial.
+            ++change.range.end.column;
+            change.caret = 1;
+            paired = true;
+        } else if (closer && here && pairsBefore(key, at)) {
+            change.text += closer;
+            change.caret = 1;
+            paired = true;
+        }
+        changes.push_back(std::move(change));
+    }
+    if (!paired)
+        return key == '}' ? typeClosingBrace() : insertText(utf8);
+    return applyBatch(std::move(changes), wrapped ? UndoGroup::Kind::Other : UndoGroup::Kind::Typing);
+}
+
 bool Document::erase(bool backward, bool word)
 {
     std::vector<Replacement> changes;
@@ -443,6 +573,8 @@ bool Document::erase(bool backward, bool word)
             const auto other = word ? wordBoundary(m_buffer, selection.cursor, !backward)
                                     : characterBoundary(m_buffer, selection.cursor, backward);
             range = rangeOf({other, selection.cursor});
+            if (backward && !word)
+                range = withEmptyPair(range);
         } else {
             kind = UndoGroup::Kind::Other;
         }
@@ -457,7 +589,10 @@ bool Document::eraseTo(TextPosition other, bool backward)
     if (selection.cursor != selection.anchor)
         return applyBatch({{rangeOf(selection), {}, m_selections.primary}});
     const auto kind = backward ? UndoGroup::Kind::Backspace : UndoGroup::Kind::Delete;
-    return applyBatch({{rangeOf({m_buffer.clamp(other), selection.cursor}), {}, m_selections.primary}}, kind);
+    auto range = rangeOf({m_buffer.clamp(other), selection.cursor});
+    if (backward)
+        range = withEmptyPair(range);
+    return applyBatch({{range, {}, m_selections.primary}}, kind);
 }
 
 bool Document::eraseToAll(const std::vector<TextPosition> &others, bool backward)
@@ -470,8 +605,12 @@ bool Document::eraseToAll(const std::vector<TextPosition> &others, bool backward
     changes.reserve(others.size());
     for (std::size_t i = 0; i < others.size(); ++i) {
         const auto &item = m_selections.items[i];
-        const auto range = item.cursor == item.anchor
-            ? rangeOf({m_buffer.clamp(others[i]), item.cursor}) : rangeOf(item);
+        auto range = rangeOf(item);
+        if (item.cursor == item.anchor) {
+            range = rangeOf({m_buffer.clamp(others[i]), item.cursor});
+            if (backward)
+                range = withEmptyPair(range);
+        }
         changes.push_back({range, {}, i});
     }
     return applyBatch(std::move(changes));

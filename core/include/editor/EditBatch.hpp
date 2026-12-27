@@ -12,6 +12,8 @@ struct Replacement {
     std::size_t source;
     /// Dónde queda el cursor dentro de «text» (en bytes) al terminar el lote; -1 lo deja al final.
     int caret = -1;
+    /// Con 0 o más, queda seleccionado desde este byte de «text» hasta «caret».
+    int anchor = -1;
 };
 
 class EditBatch {

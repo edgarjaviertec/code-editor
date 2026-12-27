@@ -139,6 +139,14 @@ final class Engine {
         })
     }
 
+    /// Como «insert», para lo que escribe una tecla: empareja paréntesis y comillas.
+    @discardableResult
+    func type(_ text: String, in document: UInt64) throws -> Bool {
+        try changed(Array(text.utf8).withUnsafeBufferPointer { buffer in
+            ce_type_text(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count))
+        })
+    }
+
     @discardableResult
     func erase(backward: Bool, word: Bool, in document: UInt64) throws -> Bool {
         try changed(ce_erase(handle, document, backward ? 1 : 0, word ? 1 : 0))
