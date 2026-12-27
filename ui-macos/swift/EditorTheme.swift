@@ -45,12 +45,12 @@ struct EditorTheme {
     static let light = EditorTheme(background: 0xFFFFFF, text: 0x323238, comment: 0xA0A1A7, keyword: 0xA626A4,
                                    type: 0x0184BC, constant: 0x986801, string: 0x50A14F, function: 0x4078F2,
                                    preprocessor: 0xC18401, variable: 0xE45649, gutter: 0xAEB3C2, currentNumber: 0x767A8A,
-                                   currentLine: 0xE3EDFD,
+                                   currentLine: 0xEFF1F6,
                                    matchMark: 0xFEE6B1)
     static let dark = EditorTheme(background: 0x232325, text: 0xE6E6E6, comment: 0x9CA2AD, keyword: 0xC678DD,
                                   type: 0x56B6C2, constant: 0xD19A66, string: 0x98C379, function: 0x61AFEF,
                                   preprocessor: 0xE5C07B, variable: 0xE06C75, gutter: 0x5C626E, currentNumber: 0xA1A3AB,
-                                  currentLine: 0x2A2E36, matchMark: 0xBA9752)
+                                  currentLine: 0x2B2E35, matchMark: 0xBA9752)
 
     static let matchInk = color(0x1E1F22)
 

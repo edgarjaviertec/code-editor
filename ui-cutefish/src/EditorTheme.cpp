@@ -50,7 +50,7 @@ EditorTheme EditorTheme::current()
     t.text = ui::Color::rgb(p.text);
     t.gutterText = ui::Color::rgb(dark ? 0x5C626E : 0xAEB3C2);
     t.currentGutterText = ui::Color::rgb(dark ? 0xA1A3AB : 0x767A8A);
-    t.currentLine = ui::Color::rgb(dark ? 0x2A2E36 : 0xE3EDFD);
+    t.currentLine = ui::Color::rgb(dark ? 0x2B2E35 : 0xEFF1F6);
     t.matchMark = ui::Color::rgb(dark ? 0xba9752 : 0xfee6b1);
     t.selection = system.highlight.withAlpha(dark ? 0.22 : 0.25);
     // Mismo reparto de estilos que text-editor: Escape usa el tipo y Number la constante.
