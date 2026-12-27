@@ -5,6 +5,7 @@
 #include "editor/Syntax.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -279,7 +280,7 @@ private:
     UndoStack m_undo;
     std::uint64_t m_revision = 0;
     /// Solo los últimos: quien se quede atrás lo mide todo otra vez.
-    std::vector<LineChange> m_lineChanges;
+    std::deque<LineChange> m_lineChanges;
     std::uint64_t m_lineChangeCount = 0;
     FileInfo m_file;
     bool m_savedBom = false;

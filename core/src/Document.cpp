@@ -1409,7 +1409,7 @@ void Document::apply(const EditStep &step, bool reverse)
         foldsChanged();
     constexpr std::size_t keptChanges = 512;
     if (m_lineChanges.size() == keptChanges)
-        m_lineChanges.erase(m_lineChanges.begin());
+        m_lineChanges.pop_front();
     m_lineChanges.push_back({step.at.line, oldEnd.line - step.at.line + 1, newEnd.line - step.at.line + 1});
     ++m_lineChangeCount;
     if (m_buffer.byteSize() > Syntax::maxBytes) {
