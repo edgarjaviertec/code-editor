@@ -87,7 +87,7 @@ void ContentSearch::step(bool delivered)
         });
 }
 
-std::string contentSummary(const editor::ContentTotals &totals, bool more)
+std::string contentSummary(const editor::ContentTotals &totals, bool more, bool brief)
 {
     if (totals.matches == 0)
         return tr("No results");
@@ -95,7 +95,10 @@ std::string contentSummary(const editor::ContentTotals &totals, bool more)
         return i18n::format(text, {{"n", std::to_string(n)}});
     };
     // «tr» va en cada texto: así lo encuentra quien extrae las traducciones.
-    std::string text = more
+    std::string text = brief
+        ? i18n::format(tr("{matches} in {files}"), {{"matches", std::to_string(totals.matches) + (more ? "+" : "")},
+                                                    {"files", std::to_string(totals.files) + (more ? "+" : "")}})
+        : more
         ? plus(tr("{n}+ matches"), totals.matches) + " " + plus(tr("in {n}+ files"), totals.files)
         : i18n::trn("1 match", "{n} matches", totals.matches) + " " + i18n::trn("in 1 file", "in {n} files", totals.files);
     if (totals.tooExpensive > 0)

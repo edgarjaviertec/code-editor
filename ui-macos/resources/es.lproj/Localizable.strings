@@ -175,6 +175,7 @@
 "Choose Folder…" = "Elegir carpeta…";
 "%ld+ matches" = "%ld+ coincidencias";
 "in %ld+ files" = "en %ld+ archivos";
+"%@ in %@" = "%@ en %@";
 "Counting matches" = "Contando coincidencias";
 "%@ so far…" = "%@ por ahora…";
 "All matches, not only the %ld listed." = "Todas las coincidencias, no solo las %ld de la lista.";

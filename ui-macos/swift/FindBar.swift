@@ -342,6 +342,7 @@ final class FindBar: NSView {
         status.stringValue = ""
         status.isHidden = true
         countedPosition = position
+        query.shortCountText = position > 0 ? "\(position)/\(count)" : "\(count)"
         query.countText = position > 0 ? localized("%ld of %ld", position, count)
             : count == 1 ? localized("1 match") : localized("%ld matches", count)
         mark(none: count == 0)

@@ -515,6 +515,9 @@ msgstr "{n}+ coincidencias"
 msgid "in {n}+ files"
 msgstr "en {n}+ archivos"
 
+msgid "{matches} in {files}"
+msgstr "{matches} en {files}"
+
 msgid "Counting matches"
 msgstr "Contando coincidencias"
 

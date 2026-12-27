@@ -139,8 +139,8 @@ public:
     void setError(const std::string &message);
     FieldError &error() { return m_error; }
     bool hasInputFocus() const;
-    /// Vacío oculta el recuento.
-    void setCount(const std::string &count);
+    /// Vacío oculta el recuento. «brief» lo sustituye cuando el campo es estrecho.
+    void setCount(const std::string &count, const std::string &brief = {});
     /// Sin resultados: el texto y el recuento en rojo.
     void setNoMatches(bool none);
     OptionToggle *addToggle(const std::string &text, const std::string &tip);
@@ -170,6 +170,7 @@ private:
     cutefish::ui::ScrollView *m_scroll;
     Editor *m_editor;
     cutefish::ui::Label *m_count;
+    cutefish::ui::Label *m_briefCount;
     ClearButton *m_clear;
     std::vector<OptionToggle *> m_toggles;
     double m_height = kHeight;

@@ -410,6 +410,9 @@ FilePalette::FilePalette(editor::Workspace &workspace)
     m_statusLabel = addChild<ui::Label>("");
     m_statusLabel->setName("editor:paletteStatus");
     m_statusLabel->setElide(ui::Label::Elide::Right);
+    m_statusMeasure = addChild<ui::Label>("");
+    m_statusMeasure->setFontSize(11);
+    m_statusMeasure->setVisible(false);
     m_lineTitle = addChild<ui::Label>(tr("Go to Line:Column"));
     m_lineTitle->setName("editor:paletteLineTitle");
     m_lineTitle->setWeight(700);
@@ -1198,6 +1201,9 @@ void FilePalette::startContentSearch()
         if (!counted.empty() || done || m_matches.empty()) {
             m_status = m_notice.empty() ? counted : counted.empty() ? m_notice : m_notice + " · " + counted;
             m_statusLabel->setText(m_status);
+            m_fullCount = m_status;
+            const std::string brief = counted.empty() ? counted : contentSummary(totals, paused, true);
+            m_briefCount = m_notice.empty() ? brief : brief.empty() ? m_notice : m_notice + " · " + brief;
         }
         const bool none = done && totals.matches == 0;
         if (*fresh) {
@@ -1543,10 +1549,13 @@ void FilePalette::layoutHeader()
         m_statusLabel->setFontSize(11);
         const double text = m_statusLabel->sizeHint().height;
         const double room = c.maskCheck->geometry().x - 8 - left - (m_spinner->isActive() ? Spinner::kSize + 6 : 0);
+        m_statusMeasure->setText(m_status);
+        const bool brief = m_status == m_fullCount && m_statusMeasure->sizeHint().width > room;
+        m_statusLabel->setText(brief ? m_briefCount : m_status);
         const double wide = std::clamp(m_statusLabel->sizeHint().width, 0.0, std::max(0.0, room));
         m_statusLabel->setGeometry({left, std::round(middle - text / 2), wide, text});
         m_statusLabel->setColor(ui::Theme::current().disabledText);
-        m_statusLabel->setToolTip(m_statusLabel->sizeHint().width > wide ? m_status : std::string());
+        m_statusLabel->setToolTip(brief || m_statusLabel->sizeHint().width > wide ? m_status : std::string());
         left += wide + 6;
     }
     m_spinner->setGeometry({left, std::round(middle - Spinner::kSize / 2), Spinner::kSize, Spinner::kSize});

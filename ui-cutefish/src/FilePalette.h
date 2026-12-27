@@ -273,9 +273,14 @@ private:
     std::vector<editor::FileHit> m_hits;
     int m_selected = -1;
     std::string m_status;
+    /// El recuento de contenido en sus dos formas; la corta solo vale mientras «m_status» sea la completa.
+    std::string m_fullCount;
+    std::string m_briefCount;
     Field *m_field = nullptr;
     /// El campo de «Buscar en archivos».
     SearchArea *m_contentField = nullptr;
     cutefish::ui::Label *m_statusLabel = nullptr;
+    /// Oculta: mide el recuento completo sin cambiar el texto a la vista.
+    cutefish::ui::Label *m_statusMeasure = nullptr;
     cutefish::ui::ListView *m_list = nullptr;
 };

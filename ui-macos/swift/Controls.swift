@@ -678,6 +678,8 @@ final class SearchArea: NSView, NSTextViewDelegate {
     static let visibleLines = 3
     private static let inset: CGFloat = 6
     private static let textLeft: CGFloat = 27
+    /// Unos 15 caracteres: con menos sitio para lo escrito, el recuento pasa a su forma corta.
+    private static let minTextWidth: CGFloat = 105
 
     private let scroll = NSScrollView()
     private let text = PlaceholderTextView(frame: .zero)
@@ -721,6 +723,10 @@ final class SearchArea: NSView, NSTextViewDelegate {
             text.setAccessibilityValueDescription(countText.isEmpty ? nil : countText)
             needsLayout = true
         }
+    }
+    /// Forma corta de «countText», para cuando el campo es estrecho.
+    var shortCountText = "" {
+        didSet { needsLayout = true }
     }
     var countColor: NSColor = .secondaryLabelColor {
         didSet { counter.textColor = countColor }
@@ -830,7 +836,15 @@ final class SearchArea: NSView, NSTextViewDelegate {
         clear.isHidden = stringValue.isEmpty
         if !clear.isHidden { place(clear, gap: 4) }
         counter.isHidden = countText.isEmpty
-        if !counter.isHidden { place(counter, gap: 0) }
+        if !counter.isHidden {
+            counter.stringValue = countText
+            counter.sizeToFit()
+            if !shortCountText.isEmpty, x - counter.frame.width - 5 - SearchArea.textLeft < SearchArea.minTextWidth {
+                counter.stringValue = shortCountText
+                counter.sizeToFit()
+            }
+            place(counter, gap: 0)
+        }
         let size = icon.image?.size ?? .zero
         icon.frame = NSRect(x: 15 - size.width / 2, y: ((28 - size.height) / 2).rounded(), width: size.width,
                             height: size.height)

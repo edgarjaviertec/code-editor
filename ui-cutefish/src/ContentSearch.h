@@ -83,4 +83,4 @@ private:
 };
 
 /// El recuento, con «+» si queda por recorrer y el aviso de resultado parcial.
-std::string contentSummary(const editor::ContentTotals &totals, bool more = false);
+std::string contentSummary(const editor::ContentTotals &totals, bool more = false, bool brief = false);

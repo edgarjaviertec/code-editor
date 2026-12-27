@@ -216,6 +216,8 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
     /// El de «Buscar en archivos», que admite varias líneas.
     private let contentField = SearchArea(symbol: "magnifyingglass", weight: .semibold)
     private let status = NSTextField(labelWithString: "")
+    /// El recuento de contenido en sus dos formas; solo vale mientras «status» muestre una de ellas.
+    private var statusForms: (full: String, short: String)?
     private let scroll = NSScrollView()
     private let table = NSTableView()
     /// Lo que muestra la lista, de mejor a peor.
@@ -1027,6 +1029,9 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
             }
             let counted = summary.matches > 0 || done ? summary.text : ""
             let text = [self.notice, counted].compactMap { $0 }.joined(separator: " · ")
+            let brief = [self.notice, summary.matches > 0 || done ? summary.shortText : nil]
+                .compactMap { $0 }.joined(separator: " · ")
+            self.statusForms = (text, brief)
             if settled { self.finished = (search.files, summary.matches) }
             defer {
                 self.updateReplaceButtons()
@@ -1359,13 +1364,19 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         var left = headerTitle.frame.maxX + 10
         let wheel: CGFloat = 16
         let room = max(0, controls.maskCheck.frame.minX - 8 - left - (spinner.isHidden ? 0 : wheel + 6))
+        var fullStatus = status.stringValue
+        if let forms = statusForms, fullStatus == forms.full || fullStatus == forms.short {
+            fullStatus = forms.full
+            status.stringValue = forms.full
+            if ceil(status.attributedStringValue.size().width) + 6 > room { status.stringValue = forms.short }
+        }
         if !status.isHidden {
             let textWidth = min(ceil(status.attributedStringValue.size().width) + 6, room)
             status.frame = NSRect(x: left, y: (middle - 7).rounded(), width: textWidth, height: 14)
             left += textWidth + 6
         }
-        status.toolTip = !status.isHidden && status.attributedStringValue.size().width > status.frame.width - 4
-            ? status.stringValue : nil
+        status.toolTip = !status.isHidden && (status.stringValue != fullStatus
+            || status.attributedStringValue.size().width > status.frame.width - 4) ? fullStatus : nil
         spinner.frame = NSRect(x: left, y: (middle - wheel / 2).rounded(), width: wheel, height: wheel)
     }
 

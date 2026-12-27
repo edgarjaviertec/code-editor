@@ -350,7 +350,8 @@ void FindBar::showCount(std::size_t count, std::size_t position)
     m_query->setCount(position > 0
         ? i18n::format(tr("{position} of {count}"),
                        {{"position", std::to_string(position)}, {"count", std::to_string(count)}})
-        : i18n::trn("1 match", "{n} matches", count));
+        : i18n::trn("1 match", "{n} matches", count),
+        position > 0 ? std::to_string(position) + "/" + std::to_string(count) : std::to_string(count));
     m_query->setNoMatches(count == 0);
     for (GlyphButton *button : {m_previous, m_next, m_more})
         button->setEnabled(count > 0);

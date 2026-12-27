@@ -46,6 +46,14 @@ struct ContentSummary {
         if isPartial { parts += " · " + localized("partial") }
         return parts
     }
+
+    /// «204+ en 17+», para cuando «text» no cabe.
+    var shortText: String {
+        if matches == 0 { return text }
+        let more = isPaused ? "+" : ""
+        let parts = localized("%@ in %@", "\(matches)\(more)", "\(files)\(more)")
+        return isPartial ? parts + " · " + localized("partial") : parts
+    }
 }
 
 /// Una búsqueda en las carpetas, en su propia cola. Entrega las filas por lotes en el hilo principal y deja de

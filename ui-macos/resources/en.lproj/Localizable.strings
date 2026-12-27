@@ -175,6 +175,7 @@
 "Choose Folder…" = "Choose Folder…";
 "%ld+ matches" = "%ld+ matches";
 "in %ld+ files" = "in %ld+ files";
+"%@ in %@" = "%@ in %@";
 "Counting matches" = "Counting matches";
 "%@ so far…" = "%@ so far…";
 "All matches, not only the %ld listed." = "All matches, not only the %ld listed.";

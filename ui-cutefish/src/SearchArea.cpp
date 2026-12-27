@@ -23,6 +23,8 @@ using cutefish::i18n::tr;
 namespace {
 
 constexpr double kTextLeft = 30;
+// Unos 15 caracteres: con menos sitio para lo escrito, el recuento pasa a su forma corta.
+constexpr double kMinTextWidth = 105;
 constexpr double kGlyph = 14;
 
 bool clicked(const ui::View &view, const ui::PointerEvent &event)
@@ -317,6 +319,9 @@ SearchArea::SearchArea(const std::string &glyph, const std::string &placeholder)
     m_count = addChild<ui::Label>("");
     m_count->setFontSize(12);
     m_count->setVisible(false);
+    m_briefCount = addChild<ui::Label>("");
+    m_briefCount->setFontSize(12);
+    m_briefCount->setVisible(false);
     m_clear = addChild<ClearButton>([this] {
         m_editor->setText("");
         m_editor->setFocus();
@@ -362,12 +367,15 @@ bool SearchArea::hasInputFocus() const
     return m_editor->hasFocus();
 }
 
-void SearchArea::setCount(const std::string &count)
+void SearchArea::setCount(const std::string &count, const std::string &brief)
 {
-    if (count == m_count->text())
+    if (count == m_count->text() && brief == m_briefCount->text())
         return;
     m_count->setText(count);
+    m_briefCount->setText(brief);
+    // Cuál de las dos se ve lo decide «layout», según el ancho.
     m_count->setVisible(!count.empty());
+    m_briefCount->setVisible(false);
     requestLayout();
 }
 
@@ -377,6 +385,7 @@ void SearchArea::setNoMatches(bool none)
     const ui::Color red{0xd7, 0x2b, 0x2b, 0xff};
     m_editor->setTextColor(none ? std::optional(red) : std::nullopt);
     m_count->setColor(none ? red : theme.disabledText);
+    m_briefCount->setColor(none ? red : theme.disabledText);
 }
 
 OptionToggle *SearchArea::addToggle(const std::string &text, const std::string &tip)
@@ -428,8 +437,14 @@ void SearchArea::layout()
         place(*it, (*it)->sizeHint(), 2);
     if (m_clear->isVisible())
         place(m_clear, m_clear->sizeHint(), 4);
-    if (m_count->isVisible())
-        place(m_count, m_count->sizeHint(), 4);
+    if (!m_count->text().empty()) {
+        const bool brief = !m_briefCount->text().empty()
+            && right - m_count->sizeHint().width - 4 - kTextLeft < kMinTextWidth;
+        m_count->setVisible(!brief);
+        m_briefCount->setVisible(brief);
+        ui::Label *shown = brief ? m_briefCount : m_count;
+        place(shown, shown->sizeHint(), 4);
+    }
     m_icon->setGeometry({9, std::round((kHeight - kGlyph) / 2), kGlyph, kGlyph});
     const double line = m_editor->sizeHint().height / lines();
     const double inset = std::floor((kHeight - line) / 2);
