@@ -48,6 +48,10 @@ public:
     /// La vista prestada vence al consultar otra línea, invalidar la caché o cambiar de lenguaje.
     std::span<const SyntaxSpan> spanView(const TextBuffer &buffer, int line);
 
+    /// Si «line» está dentro de un heredoc o nowdoc de PHP marcado HTML; no cuentan la que lo abre ni la que lo
+    /// cierra. Siempre false si el archivo es demasiado grande para resaltarlo.
+    bool insideHtmlHeredoc(const TextBuffer &buffer, int line);
+
     /// Los intervalos que tendrían «line» y las siguientes, hasta «count», si «line» dijera «text». No cambia
     /// el documento ni lo que ya está resaltado. «visit» devuelve false para parar.
     void preview(const TextBuffer &buffer, int line, std::string_view text, int count,

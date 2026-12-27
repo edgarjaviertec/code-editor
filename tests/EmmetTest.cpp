@@ -344,3 +344,54 @@ TEST(EmmetTest, EmptyAttributeGetsTheCaret)
     EXPECT_EQ(content(document), "<a href=\"\"></a>");
     EXPECT_EQ(document.selections().items[0].cursor.column, 9);
 }
+
+TEST(EmmetTest, DocumentExpandsInsideAnHtmlHeredoc)
+{
+    // Solo <<<HTML y <<<'HTML', y ni la línea que abre ni la que cierra.
+    const auto expands = [](std::string_view text, int line, int column) {
+        Document document(text);
+        document.setLanguage("php");
+        putCursor(document, line, column);
+        return document.expandAbbreviation("php", "\t") ? content(document) : std::string();
+    };
+    EXPECT_EQ(expands("<?php\n$a = <<<HTML\nul>li\nHTML;\n", 2, 5), "<?php\n$a = <<<HTML\n<ul>\n\t<li></li>\n</ul>\nHTML;\n");
+    EXPECT_EQ(expands("<?php\necho <<<'HTML'\n  p\n  HTML;\n", 2, 3), "<?php\necho <<<'HTML'\n  <p></p>\n  HTML;\n");
+    // Un «?>» dentro del heredoc no lo cierra.
+    EXPECT_EQ(expands("<?php\n$a = <<<HTML\n?>\np\nHTML;\n", 3, 1), "<?php\n$a = <<<HTML\n?>\n<p></p>\nHTML;\n");
+    EXPECT_EQ(expands("<?php\n$a = <<<HTML\n<style>\nm10\n</style>\nHTML;\n", 3, 3),
+              "<?php\n$a = <<<HTML\n<style>\nmargin: 10px;\n</style>\nHTML;\n");
+    EXPECT_EQ(expands("<?php\n$a = <<<SQL\np\nSQL;\n", 2, 1), "");
+    EXPECT_EQ(expands("<?php\n$a = 'x\np\n';\n", 2, 1), "");
+    EXPECT_EQ(expands("<?php\n// language=HTML\n$a = \"\np\n\";\n", 3, 1), "");
+    EXPECT_EQ(expands("<?php\n// $a = <<<HTML\np\n", 2, 1), "");
+    EXPECT_EQ(expands("<?php\n$a = <<<HTML\nHTML\n", 2, 4), "");
+    EXPECT_EQ(expands("<?php\n$a = <<<HTML\n<script>\np\n</script>\nHTML;\n", 3, 1), "");
+}
+
+TEST(EmmetTest, HeredocVariablesAreKept)
+{
+    const auto expands = [](const std::string &line) {
+        Document document("<?php\n$a = <<<HTML\n" + line + "\nHTML;\n");
+        document.setLanguage("php");
+        putCursor(document, 2, static_cast<int>(line.size()));
+        if (!document.expandAbbreviation("php", "\t"))
+            return std::string();
+        const auto all = content(document);
+        const auto from = all.find("<<<HTML\n") + 8;
+        return all.substr(from, all.rfind("\nHTML;") - from);
+    };
+    EXPECT_EQ(expands("p{$nombre}"), "<p>$nombre</p>");
+    EXPECT_EQ(expands("p{{$nombre}}"), "<p>{$nombre}</p>");
+    EXPECT_EQ(expands("p{Hola {$usuario->nombre}}"), "<p>Hola {$usuario->nombre}</p>");
+    EXPECT_EQ(expands("p.{$clase}"), "<p class=\"{$clase}\"></p>");
+    EXPECT_EQ(expands("p.item-$tipo"), "<p class=\"item-$tipo\"></p>");
+    EXPECT_EQ(expands("a[href=$url]"), "<a href=\"$url\"></a>");
+    // La numeración de Emmet sigue igual.
+    EXPECT_EQ(expands("p.item$*2"), "<p class=\"item1\"></p>\n<p class=\"item2\"></p>");
+    // Una variable sola no es una abreviatura.
+    EXPECT_EQ(expands("$nombre"), "");
+    EXPECT_EQ(expands("{$nombre}"), "");
+    EXPECT_EQ(expands("<td>{$fila['id']}"), "");
+    EXPECT_EQ(expands("$usuario->nombre"), "");
+    EXPECT_EQ(expands("<style>a { color: $color"), "");
+}

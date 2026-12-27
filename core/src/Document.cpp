@@ -1059,12 +1059,14 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
         }
         // El lenguaje depende del punto: dentro de `<?php`, `<script>` o `<style>` cambia o no hay.
         std::string_view where = "css";
+        bool heredoc = false;
         if (language != "css") {
             for (; nextLine < range.start.line; ++nextLine)
                 context.advance(m_buffer.line(nextLine));
             auto here = context;
             here.advance(prefix);
-            where = here.language();
+            heredoc = language == "php" && m_syntax.insideHtmlHeredoc(m_buffer, range.start.line);
+            where = heredoc ? here.markupLanguage() : here.language();
         }
         std::string abbreviation;
         if (range.start == range.end) {
@@ -1072,11 +1074,16 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
             if (length == 0)
                 continue;
             range.start.column -= static_cast<int>(length);
+            // En el CSS de un heredoc, lo que sigue a «$» es el nombre de una variable.
+            if (heredoc && where == "css" && range.start.column > 0
+                && line[static_cast<std::size_t>(range.start.column) - 1] == '$')
+                continue;
             abbreviation = line.substr(static_cast<std::size_t>(range.start.column), length);
         } else {
             abbreviation = m_buffer.text(range);
         }
-        auto expansion = emmet::expand(abbreviation, where, indent);
+        auto expansion = heredoc ? emmet::expandInPhpString(abbreviation, where, indent)
+                                 : emmet::expand(abbreviation, where, indent);
         if (!expansion)
             continue;
         // Las líneas nuevas llevan la sangría de la línea donde está la abreviatura.

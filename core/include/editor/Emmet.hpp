@@ -20,6 +20,11 @@ struct Expansion {
 /// que no es una etiqueta conocida no se expande, y tampoco una propiedad CSS desconocida.
 std::optional<Expansion> expand(std::string_view abbreviation, std::string_view language, std::string_view indent);
 
+/// Como «expand», para el HTML de un heredoc de PHP: `$nombre` y `{$…}` se conservan en lugar de leerse como
+/// numeración o texto de Emmet. Una variable sola no se expande.
+std::optional<Expansion> expandInPhpString(std::string_view abbreviation, std::string_view language,
+                                           std::string_view indent);
+
 /// Lo que rodea a un contenido. «text» usa LF y lleva «contentMark» en cada sitio donde va.
 struct Wrapping {
     static constexpr char contentMark = '\x01';
@@ -52,6 +57,8 @@ public:
     void advance(std::string_view text);
     /// Igual que «languageAt» para todo lo recorrido.
     std::string_view language() const;
+    /// El lenguaje de las etiquetas en ese punto, sin mirar si está dentro de `<?php … ?>`.
+    std::string_view markupLanguage() const;
 
 private:
     std::string_view m_fileLanguage;

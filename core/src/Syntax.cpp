@@ -1543,6 +1543,19 @@ void Syntax::updateStates(const TextBuffer &buffer, int line)
         m_lastChanged = -1;
 }
 
+bool Syntax::insideHtmlHeredoc(const TextBuffer &buffer, int line)
+{
+    if (m_language != Language::Php || line < 0 || line >= buffer.lineCount() || buffer.byteSize() > maxBytes
+        || buffer.lineCount() > maxLines)
+        return false;
+    updateStates(buffer, line);
+    const auto &[incoming, outgoing] = m_states[static_cast<std::size_t>(line)];
+    // La línea que cierra entra en el heredoc y sale en código.
+    return incoming.mode == Mode::Php && (incoming.sub == PhpHeredoc || incoming.sub == PhpNowdoc)
+        && incoming.data == labelHash("HTML") && outgoing.mode == incoming.mode && outgoing.sub == incoming.sub
+        && outgoing.data == incoming.data;
+}
+
 std::span<const SyntaxSpan> Syntax::spanView(const TextBuffer &buffer, int line)
 {
     if (m_language == Language::Plain || line < 0 || line >= buffer.lineCount())

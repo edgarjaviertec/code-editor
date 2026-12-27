@@ -188,7 +188,8 @@ Expandir abreviatura (Ctrl+Alt+E, o ⌃⌥E en macOS). Si no se reconoce, Tab sa
 - HTML: etiquetas, `#id`, `.clase`, `[atributos]`, `{texto}`, `>`, `+`, `^`, `*n`, `$`, `$$`, `$@n`, grupos `( )`
   y `!` (documento base). Una palabra suelta solo se expande si es una etiqueta conocida.
 - CSS: propiedades frecuentes con sus unidades (`m10`, `df`, `bd1-s#f.5`, `w100p`, `lh1.5`, `m10-20`, `!`).
-- Dentro de `<style>` se lee como CSS; dentro de `<script>` y de `<?php … ?>` no expande.
+- Dentro de `<style>` se lee como CSS; dentro de `<script>` y de `<?php … ?>` no expande, salvo en los heredoc y
+  nowdoc marcados `HTML` (`<<<HTML`, `<<<'HTML'`), donde las variables (`$nombre`, `{$nombre}`) se conservan.
 - Con varios cursores se expanden todos en un solo paso del historial.
 
 ## Empaquetado

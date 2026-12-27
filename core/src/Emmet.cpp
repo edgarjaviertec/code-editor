@@ -1043,6 +1043,85 @@ std::optional<Expansion> expand(std::string_view abbreviation, std::string_view 
 }
 
 namespace {
+
+bool startsPhpName(std::string_view text, std::size_t at)
+{
+    return at < text.size() && (isLetter(text[at]) || text[at] == '_' || static_cast<unsigned char>(text[at]) >= 0x80);
+}
+
+/// Cambia cada variable de PHP por una palabra que Emmet copia tal cual, y la anota en «variables».
+std::string hideVariables(std::string_view text, std::vector<std::string> &variables)
+{
+    std::string out;
+    int depth = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        std::size_t end = i;
+        // `{$x}` es de PHP dentro de `[]` o `{}`, o donde Emmet no admite texto; en `p{$x}`, las llaves son de Emmet.
+        if (c == '{' && i + 1 < text.size() && text[i + 1] == '$' && startsPhpName(text, i + 2)
+            && (depth > 0 || (i > 0 && std::string_view(".#=-_").find(text[i - 1]) != std::string_view::npos))) {
+            int open = 0;
+            for (std::size_t j = i; j < text.size() && end == i; ++j) {
+                if (text[j] == '{')
+                    ++open;
+                else if (text[j] == '}' && --open == 0)
+                    end = j + 1;
+            }
+        } else if (c == '$' && startsPhpName(text, i + 1)) {
+            end = i + 2;
+            while (end < text.size() && (startsPhpName(text, end) || isDigit(text[end])))
+                ++end;
+        }
+        if (end > i) {
+            out += "Qv" + std::to_string(variables.size()) + "vQ";
+            variables.emplace_back(text.substr(i, end - i));
+            i = end;
+            continue;
+        }
+        if (c == '[' || c == '{')
+            ++depth;
+        else if (c == ']' || c == '}')
+            --depth;
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
+std::string showVariables(std::string text, const std::vector<std::string> &variables)
+{
+    for (std::size_t i = 0; i < variables.size(); ++i) {
+        const std::string mark = "Qv" + std::to_string(i) + "vQ";
+        for (auto at = text.find(mark); at != std::string::npos; at = text.find(mark, at + variables[i].size()))
+            text.replace(at, mark.size(), variables[i]);
+    }
+    return text;
+}
+
+}
+
+std::optional<Expansion> expandInPhpString(std::string_view abbreviation, std::string_view language,
+                                           std::string_view indent)
+{
+    if (abbreviation.starts_with("{$") || (abbreviation.starts_with('$') && startsPhpName(abbreviation, 1)))
+        return std::nullopt;
+    std::vector<std::string> variables;
+    const std::string hidden = hideVariables(abbreviation, variables);
+    if (variables.empty())
+        return expand(abbreviation, language, indent);
+    // En CSS no hay dónde conservarlas.
+    if (language != "html")
+        return std::nullopt;
+    auto result = expand(hidden, language, indent);
+    if (!result)
+        return std::nullopt;
+    const auto before = result->text.substr(0, static_cast<std::size_t>(result->caret));
+    result->caret = static_cast<int>(showVariables(before, variables).size());
+    result->text = showVariables(std::move(result->text), variables);
+    return result;
+}
+
+namespace {
 /// Deja la marca del contenido en el elemento más interior del último hermano y en sus repeticiones.
 void markContent(std::vector<Element> &level, bool &afterContent)
 {
@@ -1135,6 +1214,11 @@ std::string_view LanguageContext::language() const
         return "css";
     if ((m_fileLanguage != "html" && m_fileLanguage != "php") || m_php)
         return {};
+    return markupLanguage();
+}
+
+std::string_view LanguageContext::markupLanguage() const
+{
     if (m_style)
         return "css";
     return m_script ? std::string_view{} : "html";
