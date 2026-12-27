@@ -1,3 +1,4 @@
+#include "CodeLayout.h"
 #include "EditorTheme.h"
 #include "FileActions.h"
 #include "FilePalette.h"
@@ -1536,4 +1537,29 @@ TEST_F(CutefishTest, ReplaceInFilesLeavesUnsavedTabsAndSaveAllWritesThem)
     EXPECT_EQ(disk("uno.txt"), "nuevo y nuevo\n");
     EXPECT_EQ(disk("dos.txt"), "algo nuevo\n");
     fs::remove_all(folder);
+}
+
+// Una línea muy larga se compone en trozos: cada posición tiene que caer donde caería compuesta de una vez.
+TEST_F(CutefishTest, ALongLineMeasuresAsAShortOne)
+{
+    const ui::TextLayoutMode mode{1, false};
+    std::string head;
+    for (int i = 0; i < 100; ++i)
+        head += "ñu\t= 😀 " + std::to_string(i) + "; ";
+    const std::string text = head + std::string(6000, 'x');
+    const CodeLayout whole(head, mode);
+    CodeLayout pieces(text, mode);
+    for (std::size_t column : {std::size_t{0}, std::size_t{2}, std::size_t{3}, head.size() / 2, head.size()}) {
+        while (column < head.size() && (static_cast<unsigned char>(head[column]) & 0xC0) == 0x80)
+            ++column;
+        EXPECT_NEAR(pieces.cursorToX(column), whole.cursorToX(column), 0.01) << column;
+        EXPECT_EQ(pieces.xToCursor(pieces.cursorToX(column)), column);
+    }
+    // Escribir en medio reutiliza trozos sin mover lo que no cambió.
+    std::string edited = text;
+    edited.insert(head.size() + 3000, "yy");
+    const CodeLayout after(edited, mode);
+    const double added = after.cursorToX(head.size() + 3002) - after.cursorToX(head.size() + 3000);
+    EXPECT_NEAR(after.width(), pieces.width() + added, 0.01);
+    EXPECT_EQ(after.cursorToX(head.size()), pieces.cursorToX(head.size()));
 }

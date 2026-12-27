@@ -237,9 +237,11 @@ double CodeCanvas::shift(int row, const std::vector<int> &starts, const CodeLayo
 std::vector<int> CodeCanvas::rowStarts(const std::string &text, const CodeLayout &layout) const
 {
     const double width = wrapWidth();
+    if (const std::vector<int> *kept = layout.rowStarts(width))
+        return *kept;
     const double indent = continuationIndent(layout, text);
     const ui::EditableText graphemes = segments(text);
-    return editor::wrapColumns(text, [&](int from) {
+    std::vector<int> starts = editor::wrapColumns(text, [&](int from) {
         const double limit = layout.cursorToX(from) + (from == 0 ? width : width - indent);
         std::size_t column = layout.xToCursor(limit);
         // La columna más cercana puede caer pasado el borde.
@@ -247,6 +249,8 @@ std::vector<int> CodeCanvas::rowStarts(const std::string &text, const CodeLayout
             column = graphemes.previousGrapheme(column);
         return static_cast<int>(column);
     });
+    layout.keepRowStarts(width, starts);
+    return starts;
 }
 
 std::vector<int> CodeCanvas::breaks(int index, const CodeLayout &layout) const

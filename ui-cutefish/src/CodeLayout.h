@@ -6,8 +6,10 @@
 #include "ui/view.h"
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ui = cutefish::ui;
 
@@ -33,6 +35,12 @@ public:
     std::size_t xToCursor(double x) const;
     void draw(ui::Painter &painter, ui::PointF origin);
 
+    /// Las filas de una línea muy larga ya ajustada a ese ancho, o nada.
+    const std::vector<int> *rowStarts(double wrapWidth) const;
+    void keepRowStarts(double wrapWidth, const std::vector<int> &starts) const;
+
 private:
-    ui::TextLayout m_layout;
+    struct Data;
+    /// Compartido entre quienes piden la misma línea larga.
+    std::shared_ptr<Data> m_data;
 };

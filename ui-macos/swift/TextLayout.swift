@@ -31,9 +31,22 @@ struct TextLayout {
     let text: String
     let attributed: NSAttributedString
     private let line: CTLine
+    private let long: LongLine?
+
+    /// A partir de estos bytes, pedir a CoreText cada posición o dibujar la línea entera bloquea la interfaz.
+    private static let longBytes = 4000
+    /// Las últimas líneas largas compuestas: cada parpadeo del cursor las vuelve a pedir.
+    private static var recent: [(key: LongLine.Key, layout: TextLayout)] = []
 
     init(_ text: String, color: NSColor? = nil, style: Style = TextLayout.standard,
          spans: [CESpan] = [], darkAppearance: Bool = false) {
+        let key = text.utf8.count <= TextLayout.longBytes ? nil : LongLine.Key(
+            text: text, color: color, font: style.font, tab: style.paragraph.defaultTabInterval,
+            spans: spans.flatMap { [Int($0.start), Int($0.length), Int($0.style)] }, dark: darkAppearance)
+        if let key = key, let found = TextLayout.recent.first(where: { $0.key == key }) {
+            self = found.layout
+            return
+        }
         self.text = text
         let string = NSMutableAttributedString(string: text, attributes: [
             .font: style.font, .foregroundColor: color ?? EditorTheme.current(dark: darkAppearance).text,
@@ -67,12 +80,18 @@ struct TextLayout {
         }
         attributed = string
         line = CTLineCreateWithAttributedString(attributed)
+        if key != nil { long = LongLine(text, line: line) } else { long = nil }
+        if let key = key {
+            TextLayout.recent = [(key, self)] + TextLayout.recent.prefix(3)
+        }
     }
 
     var width: CGFloat { CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) }
 
-    func x(column: Int) -> CGFloat {
-        CTLineGetOffsetForStringIndex(line, utf16(column: column), nil)
+    func x(column: Int) -> CGFloat { x(utf16: utf16(column: column)) }
+
+    private func x(utf16 index: Int) -> CGFloat {
+        long?.offsets[index] ?? CTLineGetOffsetForStringIndex(line, index, nil)
     }
 
     func column(x: CGFloat) -> Int {
@@ -89,13 +108,14 @@ struct TextLayout {
     /// Las columnas donde empieza cada fila al ajustar a «width». Convierte la línea una sola vez: medir cada
     /// fila desde el principio sería cuadrático en una línea muy larga.
     func rowStarts(width: CGFloat) -> [Int] {
+        if let long = long, long.wrapWidth == width { return long.rowStarts }
         var columns = [0]
         var units = [0]
         for character in text {
             columns.append(columns[columns.count - 1] + character.utf8.count)
             units.append(units[units.count - 1] + character.utf16.count)
         }
-        func offset(_ index: Int) -> CGFloat { CTLineGetOffsetForStringIndex(line, units[index], nil) }
+        func offset(_ index: Int) -> CGFloat { x(utf16: units[index]) }
         /// El último índice que cumple «holds», que se cumple hasta cierto punto y luego ya no.
         func last(from: Int, _ holds: (Int) -> Bool) -> Int {
             var low = from
@@ -107,14 +127,18 @@ struct TextLayout {
             return low
         }
         let indent = continuationIndent(width: width)
-        return RowMap.columns(text) { from in
+        let starts = RowMap.columns(text) { from in
             let index = last(from: 0) { columns[$0] <= from }
             let limit = offset(index) + (from == 0 ? width : width - indent)
             return columns[last(from: index) { offset($0) <= limit }]
         }
+        long?.wrapWidth = width
+        long?.rowStarts = starts
+        return starts
     }
 
     func utf16(column: Int) -> Int {
+        if let long = long { return Int(long.units[min(max(column, 0), long.units.count - 1)]) }
         let end = text.utf8.index(text.startIndex, offsetBy: column, limitedBy: text.endIndex) ?? text.endIndex
         return text.utf16.distance(from: text.startIndex, to: end)
     }
@@ -190,6 +214,89 @@ struct TextLayout {
     }
 
     func draw(at point: NSPoint) {
-        attributed.draw(at: point)
+        guard let long = long, let context = NSGraphicsContext.current?.cgContext else {
+            return attributed.draw(at: point)
+        }
+        // Solo lo que cae en la zona de dibujo, en trozos sin tabulaciones colocados donde se midieron.
+        let clip = context.boundingBoxOfClipPath
+        /// El primer índice cuya posición pasa de «x».
+        func index(after x: CGFloat) -> Int {
+            var low = 0
+            var high = long.offsets.count - 1
+            while low < high {
+                let middle = (low + high) / 2
+                if long.offsets[middle] <= x { low = middle + 1 } else { high = middle }
+            }
+            return low
+        }
+        let string = attributed.string as NSString
+        var from = max(0, index(after: clip.minX - point.x) - 2)
+        let to = min(string.length, index(after: clip.maxX - point.x) + 1)
+        if from < string.length { from = string.rangeOfComposedCharacterSequence(at: from).location }
+        while from < to {
+            let tab = string.range(of: "\t", range: NSRange(location: from, length: to - from)).location
+            var end = tab == NSNotFound ? to : tab
+            if end < string.length { end = max(end, string.rangeOfComposedCharacterSequence(at: end).location) }
+            if end > from {
+                attributed.attributedSubstring(from: NSRange(location: from, length: end - from))
+                    .draw(at: NSPoint(x: point.x + long.offsets[from], y: point.y))
+            }
+            from = tab == NSNotFound ? to : tab + 1
+        }
+    }
+}
+
+/// Lo que se calcula una sola vez de una línea muy larga.
+private final class LongLine {
+    struct Key: Equatable {
+        let text: String
+        let color: NSColor?
+        let font: NSFont
+        let tab: CGFloat
+        let spans: [Int]
+        let dark: Bool
+    }
+
+    /// La x de cada índice UTF-16.
+    let offsets: [CGFloat]
+    /// El índice UTF-16 de cada byte; dentro de un carácter, el que le sigue.
+    let units: [Int32]
+    var wrapWidth: CGFloat = 0
+    var rowStarts: [Int] = []
+
+    init(_ text: String, line: CTLine) {
+        var units = [Int32]()
+        units.reserveCapacity(text.utf8.count + 1)
+        var count: Int32 = 0
+        for scalar in text.unicodeScalars {
+            units.append(count)
+            count += Int32(scalar.utf16.count)
+            for _ in 1..<scalar.utf8.count { units.append(count) }
+        }
+        units.append(count)
+        self.units = units
+        var offsets = [CGFloat](repeating: -1, count: Int(count) + 1)
+        // De los glifos: CTLineEnumerateCaretOffsets tarda muchísimo si la línea mezcla fuentes.
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let count = CTRunGetGlyphCount(run)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            var advances = [CGSize](repeating: .zero, count: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            CTRunGetPositions(run, CFRange(), &positions)
+            CTRunGetAdvances(run, CFRange(), &advances)
+            CTRunGetStringIndices(run, CFRange(), &indices)
+            // De derecha a izquierda, el cursor va delante del glifo: en su borde derecho.
+            let reversed = CTRunGetStatus(run).contains(.rightToLeft)
+            for glyph in 0..<count where offsets[indices[glyph]] < 0 {
+                offsets[indices[glyph]] = positions[glyph].x + (reversed ? advances[glyph].width : 0)
+            }
+        }
+        offsets[Int(count)] = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        // Los índices sin posición propia (medio par sustituto, dentro de un grafema) toman la anterior.
+        var last: CGFloat = 0
+        for index in offsets.indices {
+            if offsets[index] < 0 { offsets[index] = last } else { last = offsets[index] }
+        }
+        self.offsets = offsets
     }
 }
