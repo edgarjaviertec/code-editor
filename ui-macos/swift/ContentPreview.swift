@@ -98,6 +98,7 @@ final class ContentPreviewView: NSView {
             }
         }
         canvas?.matchMarks = marks
+        canvas?.chosenMarks = (match.line, match.ranges)
         // La misma fila otra vez, al repetirse la búsqueda, no deshace lo que se haya movido.
         if let shown = shown, shown == (url, match.line, match.column) { return }
         shown = (url, match.line, match.column)

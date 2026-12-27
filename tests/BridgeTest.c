@@ -547,6 +547,20 @@ int main(void)
         ce_listing_destroy(NULL);
     }
 
+    {
+        CEDocument doc = 0;
+        int columns[2] = {0, 0};
+        size_t found = 0;
+        CHECK(ce_new_document(engine, bytes("Uno dos uno", 11), &doc) == CE_OK);
+        /* Cuenta todas aunque solo quepa una. */
+        CHECK(ce_line_matches(engine, doc, 0, bytes("uno", 3), 0, columns, 1, &found) == CE_OK);
+        CHECK(found == 2 && columns[0] == 0 && columns[1] == 3);
+        CHECK(ce_line_matches(engine, doc, 0, bytes("uno", 3), CE_FIND_CASE_SENSITIVE, columns, 1, &found) == CE_OK);
+        CHECK(found == 1 && columns[0] == 8 && columns[1] == 11);
+        CHECK(ce_line_matches(engine, doc, 0, bytes("(", 1), CE_FIND_REGEX, columns, 1, &found) == CE_INVALID_PATTERN);
+        CHECK(ce_line_matches(engine, doc, 1, bytes("uno", 3), 0, columns, 1, &found) == CE_INVALID_ARGUMENT);
+    }
+
     ce_destroy(engine);
     ce_destroy(NULL);
     return 0;

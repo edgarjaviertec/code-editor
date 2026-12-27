@@ -1720,3 +1720,18 @@ TEST_F(CutefishTest, ALongLineMeasuresAsAShortOne)
     EXPECT_NEAR(after.width(), pieces.width() + added, 0.01);
     EXPECT_EQ(after.cursorToX(head.size()), pieces.cursorToX(head.size()));
 }
+
+TEST_F(CutefishTest, TheFindBarMarksEveryMatchWhileOpen)
+{
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+    auto *canvas = driver->find<CodeCanvas>("editor:canvas");
+    ASSERT_NE(canvas, nullptr);
+    canvas->setFocus();
+    driver->typeText("uno dos uno");
+    canvas->setSearch(std::make_shared<editor::Searcher>("uno", editor::Searcher::Options{}));
+    EXPECT_EQ(canvas->searchMatches(0), (std::vector<std::pair<int, int>>{{0, 3}, {8, 11}}));
+    canvas->setSearch(nullptr);
+    EXPECT_TRUE(canvas->searchMatches(0).empty());
+}

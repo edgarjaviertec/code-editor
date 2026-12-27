@@ -15,6 +15,14 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     var matchMarks: [Int: [(range: Range<Int>, bytes: [UInt8])]] = [:] {
         didSet { needsDisplay = true }
     }
+    /// El resultado elegido en «Buscar en archivos»: sus marcas llevan borde.
+    var chosenMarks: (line: Int, ranges: [Range<Int>]) = (0, []) {
+        didSet { needsDisplay = true }
+    }
+    /// Lo que busca la barra de buscar: se marcan sus coincidencias en las líneas que se ven.
+    var search: (pattern: String, flags: UInt32)? {
+        didSet { needsDisplay = true }
+    }
     /// Si está puesto, Escape es suyo y el editor no hace nada con él.
     var onEscape: (() -> Void)?
     /// El usuario pulsó o tecleó en el editor.
@@ -577,6 +585,19 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
             while scanned < selections.count && displayedSelection(at: scanned).start.line <= view.last { scanned += 1 }
             // La vista previa de «Ir a línea» ya marca su línea: entonces no hay franja.
             var currentRowTop: CGFloat?
+            // Con algo plegado o componiendo, las columnas no son las del motor.
+            var found: [Range<Int>] = []
+            if let search = search, view.pieces.isEmpty, !composing {
+                found = engine.matches(search.pattern, flags: search.flags, on: index, in: document)
+            }
+            /// Las que además están seleccionadas: llevan borde en vez del color de la selección.
+            var chosen: [Range<Int>] = []
+            for selected in low..<scanned where !found.isEmpty {
+                let item = displayedSelection(at: selected)
+                guard item.start.line == index && item.end.line == index else { continue }
+                let range = item.start.column..<item.end.column
+                if found.contains(range) { chosen.append(range) }
+            }
             for (row, start) in starts.enumerated() {
                 let rowTop = top + CGFloat(row) * height
                 if rowTop + height < dirtyRect.minY || rowTop > dirtyRect.maxY { continue }
@@ -600,6 +621,8 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 for selected in low..<scanned {
                     let item = displayedSelection(at: selected)
                     if item.isEmpty { continue }
+                    if item.start.line == index && item.end.line == index
+                        && chosen.contains(item.start.column..<item.end.column) { continue }
                     let from = max(item.start.line >= index ? view.column(item.start) : 0, start)
                     let to = item.end.line <= view.last ? view.column(item.end) : Int.max
                     if from >= end || (to < from) { continue }
@@ -624,6 +647,7 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                 }
                 // Después de la pareja de etiquetas, que si no oscurece la marca de la vista previa.
                 let highlights = NSBezierPath()
+                var outlines: [NSRect] = []
                 for mark in matchMarks[index] ?? [] {
                     let bytes = line.text.utf8
                     guard view.pieces.isEmpty, mark.range.upperBound <= bytes.count,
@@ -633,6 +657,16 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     theme.matchMark.setFill()
                     NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
                     highlights.appendRect(rect)
+                    if chosenMarks.line == index && chosenMarks.ranges.contains(mark.range) { outlines.append(rect) }
+                }
+                for match in found where match.upperBound > start && match.lowerBound < end {
+                    // En una línea muy larga, casi todas quedan fuera de la vista.
+                    guard let rect = box(match.lowerBound, match.upperBound, top: rowTop + 2, height: height - 4),
+                          rect.intersects(dirtyRect) else { continue }
+                    theme.matchMark.setFill()
+                    NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+                    highlights.appendRect(rect)
+                    if chosen.contains(match) { outlines.append(rect) }
                 }
                 if starts.count == 1 {
                     line.draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
@@ -650,6 +684,12 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
                     highlights.addClip()
                     TextLayout(line.text, color: EditorTheme.matchInk, style: style).draw(at: NSPoint(x: dx, y: rowTop + style.textInset))
                     NSGraphicsContext.restoreGraphicsState()
+                }
+                for rect in outlines {
+                    (isDark ? NSColor.white.withAlphaComponent(0.7) : NSColor.black.withAlphaComponent(0.4)).setStroke()
+                    let outline = NSBezierPath(roundedRect: rect.insetBy(dx: -0.75, dy: -0.75), xRadius: 3, yRadius: 3)
+                    outline.lineWidth = 1.5
+                    outline.stroke()
                 }
                 if composing && index == selection.start.line,
                    let rect = box(selection.start.column, selection.start.column + marked.utf8.count,

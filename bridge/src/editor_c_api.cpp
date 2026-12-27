@@ -975,6 +975,38 @@ int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, C
     }
 }
 
+int ce_line_matches(const CEEngine *engine, CEDocument id, int line, CEBytes query, uint32_t flags,
+                    int *columns, size_t capacity, size_t *count)
+{
+    if (!engine || !count || (!query.data && query.size) || (!columns && capacity))
+        return CE_INVALID_ARGUMENT;
+    *count = 0;
+    try {
+        const editor::Document *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        if (line < 0 || line >= document->buffer().lineCount())
+            return CE_INVALID_ARGUMENT;
+        if (!query.size)
+            return CE_OK;
+        const std::string_view pattern(reinterpret_cast<const char *>(query.data), query.size);
+        const editor::Searcher search(pattern, countOptions(flags));
+        if (!search.valid())
+            return CE_INVALID_PATTERN;
+        const auto matches = search.matchesInLine(document->buffer().line(line), line);
+        *count = matches.size();
+        for (size_t i = 0; i < matches.size() && i < capacity; ++i) {
+            columns[2 * i] = matches[i].start.column;
+            columns[2 * i + 1] = matches[i].end.column;
+        }
+        return CE_OK;
+    } catch (const editor::SearchLimitExceeded &) {
+        return CE_LIMIT_EXCEEDED;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
 int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *range, size_t *count)
 {

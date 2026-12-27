@@ -201,6 +201,7 @@ final class FindBar: NSView {
         FieldError.hide(on: query)
         HoverTip.hide()
         countedRevision = nil
+        canvas?.search = nil
         isHidden = true
         superview?.needsLayout = true
         if restoreFocus, let canvas = canvas { window?.makeFirstResponder(canvas) }
@@ -300,6 +301,7 @@ final class FindBar: NSView {
 
     private func updateCount() {
         cancelCount()
+        canvas?.search = query.stringValue.isEmpty ? nil : (query.stringValue, flags)
         countedRevision = try? engine.revision(of: document)
         countedSelection = try? engine.selection(of: document)
         guard !query.stringValue.isEmpty else {

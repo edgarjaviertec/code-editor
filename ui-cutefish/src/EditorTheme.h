@@ -24,6 +24,8 @@ struct EditorTheme {
     ui::Color currentLine;
     /// El fondo de las coincidencias de «Buscar en archivos», opaco. El texto que va encima es todo de «matchInk».
     ui::Color matchMark;
+    /// El borde de la coincidencia actual.
+    ui::Color matchOutline;
     /// Uno por estilo semántico del motor (`editor::SyntaxStyle`); el cero es el texto.
     ui::Color styles[15];
 

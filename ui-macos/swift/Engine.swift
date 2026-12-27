@@ -648,6 +648,27 @@ final class Engine {
         return replaced
     }
 
+    /// Los tramos de una línea que coinciden, en bytes; nada con un patrón que no vale.
+    func matches(_ pattern: String, flags: UInt32, on line: Int, in document: UInt64) -> [Range<Int>] {
+        var pattern = Array(pattern.utf8)
+        var columns = [Int32](repeating: 0, count: 64)
+        var count = 0
+        func read() -> Bool {
+            pattern.withUnsafeMutableBufferPointer { buffer in
+                columns.withUnsafeMutableBufferPointer { out in
+                    ce_line_matches(handle, document, Int32(line), CEBytes(data: buffer.baseAddress, size: buffer.count),
+                                    flags, out.baseAddress, out.count / 2, &count) == Int32(CE_OK)
+                }
+            }
+        }
+        guard read() else { return [] }
+        if count > columns.count / 2 {
+            columns = [Int32](repeating: 0, count: count * 2)
+            guard read() else { return [] }
+        }
+        return (0..<count).map { Int(columns[2 * $0])..<Int(columns[2 * $0 + 1]) }
+    }
+
     /// Cuenta sin mover las selecciones.
     func count(_ pattern: String, flags: UInt32, scope: TextSelection?, in document: UInt64) throws -> Int {
         var count = 0

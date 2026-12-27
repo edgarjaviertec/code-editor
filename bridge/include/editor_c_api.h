@@ -154,6 +154,10 @@ int ce_replace(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, C
 /* Cuenta las coincidencias sin mover las selecciones. range puede ser NULL. */
 int ce_count_matches(const CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags,
                      const CERange *range, size_t *count);
+/* Las coincidencias de una línea, para marcar las que se ven. Escribe en «columns» hasta «capacity» pares
+   inicio-fin, en bytes, y en *count cuántos hay. Un patrón de varias líneas no tiene ninguna. */
+int ce_line_matches(const CEEngine *engine, CEDocument id, int line, CEBytes query, uint32_t flags,
+                    int *columns, size_t capacity, size_t *count);
 /* El mismo conteo en tres pasos, para no bloquear la interfaz: preparar y terminar en el hilo del motor,
    ejecutar en cualquiera. Preparar cancela el conteo anterior del mismo documento. Cada trabajo se destruye
    siempre, se termine o no, y nunca mientras otro hilo lo ejecuta o lo cancela. */

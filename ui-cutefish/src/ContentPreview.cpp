@@ -64,10 +64,11 @@ void ContentPreview::show(editor::DocumentId document, const ContentMatch &match
     for (const ContentMatch &other : matches) {
         if (other.path != match.path)
             continue;
+        const bool chosen = other.row.line == match.row.line && other.row.snippetStart == match.row.snippetStart;
         for (const auto &[from, to] : other.row.ranges) {
             const int start = from - other.row.snippetStart;
             if (start >= 0 && to - other.row.snippetStart <= static_cast<int>(other.row.snippet.size()))
-                marks[other.row.line].push_back({from, to, other.row.snippet.substr(start, to - from)});
+                marks[other.row.line].push_back({from, to, other.row.snippet.substr(start, to - from), chosen});
         }
     }
     m_canvas->setMatchMarks(std::move(marks));

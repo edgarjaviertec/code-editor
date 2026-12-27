@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/timer.h"
+#include "editor/Searcher.hpp"
 #include "editor/Document.hpp"
 #include "editor/EditorEngine.hpp"
 #include "editor/RowMap.hpp"
@@ -59,8 +60,14 @@ public:
     struct Mark {
         int from, to;
         std::string bytes;
+        /// La del resultado elegido: lleva borde.
+        bool chosen = false;
     };
     void setMatchMarks(std::map<int, std::vector<Mark>> marks);
+    /// Lo que busca la barra de buscar, o nada: se marcan sus coincidencias en las líneas que se ven.
+    void setSearch(std::shared_ptr<const editor::Searcher> search);
+    /// Los tramos de una línea que se marcan por esa búsqueda, en bytes.
+    std::vector<std::pair<int, int>> searchMatches(int line) const;
     /// Si está puesto, Escape es suyo y el editor no hace nada con él.
     std::function<void()> onEscape;
     /// El usuario pulsó o tecleó en el editor.
@@ -222,6 +229,7 @@ private:
     editor::DocumentId m_id = 0;
     bool m_searchPreview = false;
     std::map<int, std::vector<Mark>> m_marks;
+    std::shared_ptr<const editor::Searcher> m_search;
     /// El nombre y atributos que se están escribiendo para envolver con una etiqueta.
     std::optional<std::string> m_tagName;
     /// Pertenece a la capa superior de la ventana; se crea la primera vez.

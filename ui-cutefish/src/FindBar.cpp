@@ -261,6 +261,7 @@ void FindBar::close()
     m_query->setError("");
     cancelCount();
     m_countedRevision = 0;
+    m_canvas.setSearch(nullptr);
     setVisible(false);
     m_canvas.setFocus();
 }
@@ -395,6 +396,13 @@ void FindBar::updateCount()
     const auto *document = m_engine.document(m_document);
     m_countedRevision = document ? document->revision() : 0;
     m_countedSelection = document ? document->selections() : editor::Selections{};
+    std::shared_ptr<const editor::Searcher> marks;
+    if (document && !m_query->text().empty()) {
+        auto search = std::make_shared<editor::Searcher>(m_query->text(), options());
+        if (search->valid())
+            marks = std::move(search);
+    }
+    m_canvas.setSearch(std::move(marks));
     if (!document || m_query->text().empty()) {
         clearCount();
         setStatus("");

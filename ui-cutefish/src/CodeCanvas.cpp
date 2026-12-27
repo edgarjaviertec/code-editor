@@ -451,6 +451,28 @@ void CodeCanvas::endPreview(bool restoreScroll)
     requestPaint();
 }
 
+void CodeCanvas::setSearch(std::shared_ptr<const editor::Searcher> search)
+{
+    m_search = std::move(search);
+    requestPaint();
+}
+
+std::vector<std::pair<int, int>> CodeCanvas::searchMatches(int line) const
+{
+    std::vector<std::pair<int, int>> found;
+    const auto *current = document();
+    // Componiendo, las columnas no son las del motor.
+    if (!m_search || !current || !m_preedit.empty() || line < 0 || line >= current->buffer().lineCount())
+        return found;
+    try {
+        for (const editor::TextRange &match : m_search->matchesInLine(current->buffer().line(line), line))
+            found.emplace_back(match.start.column, match.end.column);
+    } catch (const std::runtime_error &) {
+        // Una expresión demasiado costosa deja la línea sin marcar; la barra ya lo dice.
+    }
+    return found;
+}
+
 void CodeCanvas::setMatchMarks(std::map<int, std::vector<Mark>> marks)
 {
     m_marks = std::move(marks);
@@ -636,6 +658,20 @@ void CodeCanvas::paint(ui::Painter &painter)
             ++after;
         // La vista previa de «Ir a línea» ya marca su línea: entonces no hay franja.
         std::optional<double> currentRowTop;
+        // Con algo plegado las columnas no son las de la línea.
+        const auto hits = view.markers.empty() ? searchMatches(i) : std::vector<std::pair<int, int>>();
+        // Las que además están seleccionadas: llevan borde en vez del color de la selección.
+        std::vector<std::pair<int, int>> chosen;
+        for (auto index = current; index < after && !hits.empty(); ++index) {
+            const auto from = startOf(displayed(index));
+            const auto to = endOf(displayed(index));
+            const std::pair range{from.column, to.column};
+            if (from.line == i && to.line == i && std::binary_search(hits.begin(), hits.end(), range))
+                chosen.push_back(range);
+        }
+        const auto isChosen = [&](const std::pair<int, int> &range) {
+            return std::find(chosen.begin(), chosen.end(), range) != chosen.end();
+        };
         for (int row = 0; row < count; ++row) {
             const double y = rowTop(row);
             if (y + height < top || y > bottom)
@@ -663,6 +699,8 @@ void CodeCanvas::paint(ui::Painter &painter)
                     continue;
                 const auto fromPosition = startOf(item);
                 const auto toPosition = endOf(item);
+                if (fromPosition.line == i && toPosition.line == i && isChosen({fromPosition.column, toPosition.column}))
+                    continue;
                 const int from = std::max(fromPosition.line >= i ? view.column(fromPosition) : 0, start);
                 const int to = toPosition.line <= tail ? view.column(toPosition) : std::numeric_limits<int>::max();
                 if (from >= end || to < from)
@@ -690,6 +728,7 @@ void CodeCanvas::paint(ui::Painter &painter)
             }
             // Después de la pareja de etiquetas, que si no oscurece la marca de la vista previa.
             std::vector<ui::RectF> marked;
+            std::vector<ui::RectF> outlines;
             if (const auto found = m_marks.find(i); found != m_marks.end() && view.markers.empty()) {
                 for (const Mark &mark : found->second) {
                     if (mark.to > length || text.compare(mark.from, mark.to - mark.from, mark.bytes) != 0)
@@ -699,7 +738,24 @@ void CodeCanvas::paint(ui::Painter &painter)
                     const int high = std::min(mark.to, end);
                     if (low < high)
                         marked.push_back({x(low), y + 2, x(std::min(high, length)) - x(low), height - 4});
+                    if (low < high && mark.chosen)
+                        outlines.push_back(marked.back());
                 }
+            }
+            for (const auto &hit : hits) {
+                const int low = std::max(hit.first, start);
+                const int high = std::min(hit.second, end);
+                if (low >= high)
+                    continue;
+                const ui::RectF rect{x(low), y + 2, x(std::min(high, length)) - x(low), height - 4};
+                // En una línea muy larga, casi todas quedan fuera de la vista.
+                const auto clip = painter.clipBounds();
+                if (rect.x > clip.x + clip.width || rect.x + rect.width < clip.x)
+                    continue;
+                painter.fillRect(rect, theme.matchMark);
+                marked.push_back(rect);
+                if (isChosen(hit))
+                    outlines.push_back(rect);
             }
             if (count == 1) {
                 layout.draw(painter, {dx, y});
@@ -721,6 +777,8 @@ void CodeCanvas::paint(ui::Painter &painter)
                     painter.restore();
                 }
             }
+            for (const ui::RectF &rect : outlines)
+                painter.strokeRoundedRect({rect.x - 1.5, rect.y - 1.5, rect.width + 3, rect.height + 3}, 3, theme.matchOutline, 2);
             if (!m_preedit.empty() && i == composedStart.line)
                 box(composedStart.column, composedStart.column + static_cast<int>(m_preedit.size()), y + height - 2, 1, theme.text);
             const auto isHere = [&](int column) { return column >= start && column < end; };

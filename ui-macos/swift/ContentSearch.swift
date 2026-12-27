@@ -183,7 +183,16 @@ final class ContentRowView: NSView {
 
     required init?(coder: NSCoder) { fatalError("La celda se crea solo desde código") }
 
+    private var shown: (match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool)?
+
+    /// La celda se rellena antes de estar en la ventana y aún no sabe si el tema es oscuro.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let shown = shown { show(shown.match, label: shown.label, fontSize: shown.fontSize, selected: shown.selected) }
+    }
+
     func show(_ match: ContentMatch, label: String, fontSize: CGFloat, selected: Bool) {
+        shown = (match, label, fontSize, selected)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let theme = EditorTheme.current(dark: dark)
         let paragraph = NSMutableParagraphStyle()
