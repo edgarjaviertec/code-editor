@@ -1213,6 +1213,8 @@ final class FilePalette: NSView, NSSearchFieldDelegate, NSTableViewDataSource, N
         if done {
             alert.messageText = replaceQuestion(matches: summary.matches, files: summary.files)
             alert.informativeText = counted("All matches, not only the %ld listed.", contentMatches.count) + "\n" + unsaved
+            // NSAlert no quita de la hoja el accesorio que se le retira: se oculta antes.
+            alert.accessoryView?.isHidden = true
             alert.accessoryView = nil
             alert.buttons[0].isEnabled = true
         } else {
