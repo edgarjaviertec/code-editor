@@ -21,6 +21,7 @@
 #include "ui/label.h"
 #include "ui/list_view.h"
 #include "ui/image.h"
+#include "base/i18n.h"
 #include "ui/test_driver.h"
 #include "ui/text_field.h"
 #include "ui/test_input.h"
@@ -1734,4 +1735,52 @@ TEST_F(CutefishTest, TheFindBarMarksEveryMatchWhileOpen)
     EXPECT_EQ(canvas->searchMatches(0), (std::vector<std::pair<int, int>>{{0, 3}, {8, 11}}));
     canvas->setSearch(nullptr);
     EXPECT_TRUE(canvas->searchMatches(0).empty());
+}
+
+TEST_F(CutefishRemoteTest, AChangedSftpKeyIsOnlyAcceptedOnPurpose)
+{
+    const char *port = std::getenv("EDITOR_TEST_SFTP");
+    if (!port)
+        GTEST_SKIP() << "sin servidor SFTP de ensayo";
+    const fs::path servers = folder / "code-editor" / "servers.ini";
+    std::ofstream(servers) << "[ensayo]\nname=Ensayo\nprotocol=sftp\nhost=127.0.0.1\nport=" << port
+                           << "\nuser=prueba\npath=\nfingerprint=SHA256:otra\npassive=1\nremember=0\n";
+    const auto saved = [&] {
+        std::ifstream in(servers);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    MainWindow &window = files.newWindow();
+    window.show();
+    auto driver = drive(window.window());
+
+    // Deja en pantalla el aviso de la clave.
+    const auto attempt = [&]() -> ui::Window * {
+        window.browseServers();
+        for (const std::string &keys : {std::string(), std::string("clave")}) {
+            EXPECT_TRUE(Driver::waitFor([&] { return driver->dialog() != nullptr; }));
+            ui::Window *popup = driver->dialog();
+            auto inside = drive(*popup);
+            inside->typeText(keys);
+            inside->typeKey(ui::key::Return);
+            EXPECT_TRUE(Driver::waitFor([&] { return driver->dialog() != popup; }));
+        }
+        // Antes que el aviso pasa por aquí el panel de la espera.
+        EXPECT_TRUE(Driver::waitFor([&] {
+            return driver->dialog() && drive(*driver->dialog())->showsText(cutefish::i18n::tr("Accept the New One"));
+        }, std::chrono::seconds(10)));
+        return driver->dialog();
+    };
+
+    ui::Window *warning = attempt();
+    ASSERT_NE(warning, nullptr);
+    drive(*warning)->typeKey(ui::key::Return);
+    EXPECT_TRUE(Driver::waitFor([&] { return driver->dialog() == nullptr; }));
+    EXPECT_FALSE(window.isConnected());
+    EXPECT_NE(saved().find("SHA256:otra"), std::string::npos);
+
+    warning = attempt();
+    ASSERT_NE(warning, nullptr);
+    EXPECT_TRUE(drive(*warning)->clickText(cutefish::i18n::tr("Accept the New One")));
+    EXPECT_TRUE(Driver::waitFor([&] { return window.isConnected(); }, std::chrono::seconds(10)));
+    EXPECT_EQ(saved().find("SHA256:otra"), std::string::npos);
 }

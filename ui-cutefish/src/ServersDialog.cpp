@@ -4,6 +4,7 @@
 #include "FieldError.h"
 #include "RemoteStore.h"
 #include "SearchArea.h"
+#include "ServerPalette.h"
 
 #include "base/event_loop.h"
 #include "base/i18n.h"
@@ -468,13 +469,17 @@ private:
             confirm(result.fingerprint, draft);
             return;
         }
+        if (error == Error::ChangedHost) {
+            m_question = askChangedKey(window(), draft, result.fingerprint);
+            m_question->onAccepted = [this, offered = result.fingerprint, draft] { trust(offered, draft); };
+            showKeepingByDefault(*m_question);
+            return;
+        }
         m_mark->show(error == Error::None);
         if (error == Error::None)
             return;
         if (error == Error::Login)
             show(m_password, tr("Wrong user name or password"));
-        else if (error == Error::ChangedHost)
-            show(m_host, tr("The server key is not the accepted one"));
         else if (error == Error::Certificate)
             show(m_host, tr("The server certificate is not valid"));
         else if (error == Error::Network)
@@ -497,17 +502,20 @@ private:
                          {{"fingerprint", offered}}));
         m_question->setConfirmText(tr("Accept"));
         m_question->setCancelText(tr("Cancel"));
-        m_question->onAccepted = [this, offered, draft] {
-            const remote::Profile now = this->draft();
-            if (now.host != draft.host || now.port != draft.port)
-                return;
-            // La huella aceptada se guarda con el perfil al pulsar Guardar.
-            m_trustedHost = draft.host;
-            m_trustedPort = draft.port;
-            m_fingerprint = offered;
-            test();
-        };
+        m_question->onAccepted = [this, offered, draft] { trust(offered, draft); };
         m_question->show();
+    }
+
+    /// La huella aceptada se guarda con el perfil al pulsar Guardar.
+    void trust(const std::string &offered, const remote::Profile &draft)
+    {
+        const remote::Profile now = this->draft();
+        if (now.host != draft.host || now.port != draft.port)
+            return;
+        m_trustedHost = draft.host;
+        m_trustedPort = draft.port;
+        m_fingerprint = offered;
+        test();
     }
 
     void save()

@@ -329,3 +329,6 @@
 "Could not complete the operation" = "Could not complete the operation";
 "Connection to %@ lost" = "Connection to %@ lost";
 "Reconnect" = "Reconnect";
+"The key of “%@” changed" = "The key of “%@” changed";
+"The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n%@\n\nNow:\n%@" = "The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n%@\n\nNow:\n%@";
+"Accept the New One" = "Accept the New One";

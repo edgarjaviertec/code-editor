@@ -970,3 +970,12 @@ msgstr "No se puede arrastrar hacia fuera"
 
 msgid "Use “Download To…” instead."
 msgstr "Usa «Descargar en…»."
+
+msgid "The key of “{server}” changed"
+msgstr "La clave de «{server}» cambió"
+
+msgid "The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n{before}\n\nNow:\n{now}"
+msgstr "Puede que el hosting haya reinstalado el servidor, o que alguien se esté haciendo pasar por él. Acéptala solo si tu hosting te confirma el cambio.\n\nAntes:\n{before}\n\nAhora:\n{now}"
+
+msgid "Accept the New One"
+msgstr "Aceptar la nueva"

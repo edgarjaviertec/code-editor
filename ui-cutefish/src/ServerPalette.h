@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/dialog_window.h"
 #include "base/thread_pool.h"
 #include "editor/Connections.hpp"
 #include "editor/Profiles.hpp"
@@ -20,6 +21,12 @@ class Window;
 /// de «Ir a línea». Guarda la conexión de esa ventana.
 /// La causa de un fallo, para un aviso. Con «connected», el acceso sirvió y falló la carpeta.
 std::string remoteCause(editor::remote::Error error, const std::string &detail, bool connected);
+/// El aviso de una clave SFTP que ya no es la aceptada en «profile»; aceptar es su «onAccepted».
+std::unique_ptr<cutefish::ui::ConfirmDialog> askChangedKey(cutefish::ui::Window *over,
+                                                           const editor::remote::Profile &profile,
+                                                           const std::string &offered);
+/// Muestra el aviso de modo que Intro cancele.
+void showKeepingByDefault(cutefish::ui::ConfirmDialog &question);
 
 class ServerPalette {
 public:

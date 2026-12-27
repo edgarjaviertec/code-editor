@@ -145,6 +145,14 @@ final class RemoteSessions {
         case Int(CE_REMOTE_UNKNOWN_HOST):
             palette.close()
             confirm(result.fingerprint, profile: profile, password: password, remember: remember)
+        case Int(CE_REMOTE_CHANGED_HOST):
+            palette.close()
+            let alert = HostKeyAlert.make(profile, offered: result.fingerprint)
+            let escape = HostKeyAlert.escapeCancels(alert)
+            let response = alert.runModal()
+            NSEvent.removeMonitor(escape)
+            guard response == .alertSecondButtonReturn else { return }
+            trust(result.fingerprint, profile: profile, password: password, remember: remember)
         case Int(CE_REMOTE_CANCELLED):
             palette.close()
         default:
@@ -160,6 +168,10 @@ final class RemoteSessions {
         question.addButton(withTitle: localized("Accept"))
         question.addButton(withTitle: localized("Cancel"))
         guard question.runModal() == .alertFirstButtonReturn else { return }
+        trust(offered, profile: profile, password: password, remember: remember)
+    }
+
+    private func trust(_ offered: String, profile: ServerProfile, password: String, remember: Bool?) {
         var trusted = profile
         trusted.fingerprint = offered
         _ = store?.save(trusted, password: nil)
@@ -195,5 +207,29 @@ final class RemoteSessions {
         alert.addButton(withTitle: localized("Retry"))
         alert.addButton(withTitle: localized("Cancel"))
         if alert.runModal() == .alertFirstButtonReturn { tree.retry(folder) }
+    }
+}
+
+/// El aviso de una clave SFTP que ya no es la aceptada. Cancelar es el botón por omisión y va primero; la segunda
+/// respuesta acepta la nueva.
+enum HostKeyAlert {
+    static func make(_ profile: ServerProfile, offered: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = localized("The key of “%@” changed", profile.host)
+        alert.informativeText = localized("The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n%@\n\nNow:\n%@", profile.fingerprint, offered)
+        alert.addButton(withTitle: localized("Cancel"))
+        alert.addButton(withTitle: localized("Accept the New One"))
+        return alert
+    }
+
+    /// El botón por omisión ya tiene Intro y AppKit no le asigna además Escape. Quien llama quita el observador al
+    /// cerrarse el aviso.
+    static func escapeCancels(_ alert: NSAlert) -> Any {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak alert] event in
+            guard let alert = alert, event.keyCode == 53, event.window === alert.window else { return event }
+            alert.buttons[0].performClick(nil)
+            return nil
+        } as Any
     }
 }

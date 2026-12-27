@@ -619,12 +619,19 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
 
     private func finish(_ result: ServerTest.Result, _ draft: ServerProfile) {
         if result.error == Int(CE_REMOTE_UNKNOWN_HOST) { return confirm(result.fingerprint, draft) }
+        if result.error == Int(CE_REMOTE_CHANGED_HOST) {
+            let alert = HostKeyAlert.make(draft, offered: result.fingerprint)
+            let escape = HostKeyAlert.escapeCancels(alert)
+            return alert.beginSheetModal(for: sheet) { [weak self] response in
+                NSEvent.removeMonitor(escape)
+                if response == .alertSecondButtonReturn { self?.trust(result.fingerprint, draft) }
+            }
+        }
         mark.isValid = result.error == Int(CE_REMOTE_OK)
         mark.isHidden = false
         switch result.error {
         case Int(CE_REMOTE_OK): break
         case Int(CE_REMOTE_LOGIN): show(localized("Wrong user name or password"), on: password)
-        case Int(CE_REMOTE_CHANGED_HOST): show(localized("The server key is not the accepted one"), on: host)
         case Int(CE_REMOTE_CERTIFICATE): show(localized("The server certificate is not valid"), on: host)
         case Int(CE_REMOTE_NETWORK): show(localized("The server was not found or does not respond"), on: host)
         case Int(CE_REMOTE_ENCRYPTION): show(localized("The server does not accept encryption"), on: kind)
@@ -642,14 +649,17 @@ private final class ServerForm: NSObject, NSTextFieldDelegate {
         question.addButton(withTitle: localized("Accept"))
         question.addButton(withTitle: localized("Cancel"))
         question.beginSheetModal(for: sheet) { [weak self] response in
-            guard let self = self, response == .alertFirstButtonReturn else { return }
-            // La huella aceptada se guarda con el perfil al pulsar Guardar.
-            guard self.draft.host == draft.host, self.draft.port == draft.port else { return }
-            self.trustedHost = draft.host
-            self.trustedPort = draft.port
-            self.fingerprint = offered
-            self.testConnection()
+            if response == .alertFirstButtonReturn { self?.trust(offered, draft) }
         }
+    }
+
+    /// La huella aceptada se guarda con el perfil al pulsar Guardar.
+    private func trust(_ offered: String, _ draft: ServerProfile) {
+        guard self.draft.host == draft.host, self.draft.port == draft.port else { return }
+        trustedHost = draft.host
+        trustedPort = draft.port
+        fingerprint = offered
+        testConnection()
     }
 
     // MARK: Cerrar

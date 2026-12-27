@@ -70,6 +70,38 @@ std::string remoteCause(remote::Error error, const std::string &detail, bool con
     return i18n::format(tr("Could not connect: {detail}"), {{"detail", detail}});
 }
 
+std::unique_ptr<ui::ConfirmDialog> askChangedKey(ui::Window *over, const remote::Profile &profile,
+                                                 const std::string &offered)
+{
+    auto question = std::make_unique<ui::ConfirmDialog>(
+        over, i18n::format(tr("The key of “{server}” changed"), {{"server", profile.host}}),
+        i18n::format(tr("The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n{before}\n\nNow:\n{now}"),
+                     {{"before", profile.fingerprint}, {"now", offered}}));
+    question->setConfirmText(tr("Accept the New One"));
+    question->setCancelText(tr("Cancel"));
+    // Con esto el foco nace en Cancelar.
+    question->setDestructive(true);
+    return question;
+}
+
+void showKeepingByDefault(ui::ConfirmDialog &question)
+{
+    question.show();
+    ui::Window *window = question.window();
+    // El diálogo acepta con Intro aunque el foco esté en Cancelar y no deja cambiarlo: se quitan sus dos atajos,
+    // que añade justo antes de este, y se ponen otros que cancelan.
+    const int probe = window->addShortcut(ui::NoModifier, 0, [] {});
+    window->removeShortcut(probe);
+    window->removeShortcut(probe - 1);
+    window->removeShortcut(probe - 2);
+    for (const uint32_t key : {ui::key::Return, ui::key::KeypadEnter}) {
+        window->addShortcut(ui::NoModifier, key, [window] {
+            if (window->onCloseRequested)
+                window->onCloseRequested();
+        });
+    }
+}
+
 /// El contenido del panel: opaco y con filo, como la paleta de archivos.
 class ServerPalette::Panel : public ui::View {
 public:
@@ -651,6 +683,18 @@ void ServerPalette::finish(const remote::TestResult &result, remote::Profile pro
             });
         };
         m_question->show();
+        return;
+    }
+    if (error == Error::ChangedHost) {
+        m_question = askChangedKey(&m_parent, profile, result.fingerprint);
+        profile.fingerprint = result.fingerprint;
+        m_question->onAccepted = [this, profile, password, remember] {
+            later([this, profile, password, remember] {
+                RemoteStore::shared().profiles.save(profile);
+                connect(profile, password, remember);
+            });
+        };
+        showKeepingByDefault(*m_question);
         return;
     }
     const std::string message = error == Error::NotFound && result.connected

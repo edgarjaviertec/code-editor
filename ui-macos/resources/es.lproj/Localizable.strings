@@ -329,3 +329,6 @@
 "Could not complete the operation" = "No se pudo completar la operación";
 "Connection to %@ lost" = "Se perdió la conexión con %@";
 "Reconnect" = "Reconectar";
+"The key of “%@” changed" = "La clave de «%@» cambió";
+"The hosting may have reinstalled the server, or someone may be impersonating it. Accept it only if your hosting confirms the change.\n\nBefore:\n%@\n\nNow:\n%@" = "Puede que el hosting haya reinstalado el servidor, o que alguien se esté haciendo pasar por él. Acéptala solo si tu hosting te confirma el cambio.\n\nAntes:\n%@\n\nAhora:\n%@";
+"Accept the New One" = "Aceptar la nueva";

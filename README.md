@@ -110,8 +110,11 @@ reemplaza al original, y antes se comprueba que no haya cambiado en el servidor.
   carpeta los copia. En Cutefish esto último usa FUSE (`fuse3`).
 - Al desconectar o cerrar con cambios sin publicar o copias en curso, pregunta antes.
 
-Límites: no hay forma de aceptar desde la app una clave SFTP que cambió, no se entienden los listados FTP
-de servidores Windows y FTPS no se ha probado contra un proveedor real.
+Si la clave de un servidor SFTP deja de ser la que aceptaste, no se envía la contraseña: la app enseña la
+huella anterior y la nueva, y solo sigue si aceptas la nueva.
+
+Límites: no se entienden los listados FTP de servidores Windows y FTPS no se ha probado contra un proveedor
+real.
 
 ## Transporte SFTP, FTPS y FTP
 
