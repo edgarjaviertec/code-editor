@@ -122,6 +122,7 @@ private:
     void showMenu(editor::NodeId id, cutefish::ui::View &source, cutefish::ui::PointF position);
     /// «download» vacío: no es un archivo.
     /// Sin «row», el menú es del servidor o de una carpeta vacía; «upload» es la carpeta que recibe.
+    void popupMenu(cutefish::ui::View &source, cutefish::ui::PointF position);
     void showRemoteMenu(const std::string &refresh, const std::string &upload, const std::string &row, bool file,
                         bool server, cutefish::ui::View &source, cutefish::ui::PointF position);
     void toggleRemote(const std::string &path);
@@ -144,6 +145,9 @@ private:
     cutefish::ui::ListView *m_list;
     std::map<editor::NodeId, Load> m_loads;
     std::unique_ptr<cutefish::ui::Menu> m_menu;
+    /// Sobre qué fila actúa el menú abierto.
+    std::optional<editor::NodeId> m_menuNode;
+    std::optional<std::string> m_menuRemote;
     TransferView *m_footer = nullptr;
     /// La carpeta resaltada mientras se arrastra.
     std::string m_dropFolder;

@@ -116,6 +116,21 @@ private final class SidebarOutline: NSOutlineView {
         return menu
     }
 
+    private var menuMark: NSView?
+
+    /// Mientras el menú está abierto, la fila sobre la que actúa. La selección, que dice qué archivo está abierto,
+    /// no se mueve.
+    func markMenuRow(_ marked: Bool) {
+        menuMark?.removeFromSuperview()
+        menuMark = nil
+        guard marked, menuRow >= 0, !isRowSelected(menuRow),
+              let row = rowView(atRow: menuRow, makeIfNecessary: false) else { return }
+        let mark = MenuRowMark(frame: row.bounds)
+        mark.autoresizingMask = [.width, .height]
+        row.addSubview(mark, positioned: .below, relativeTo: nil)
+        menuMark = mark
+    }
+
     override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
         var frame = super.frameOfCell(atColumn: column, row: row)
         if (item(atRow: row) as? Item)?.isFlush == true {
@@ -129,6 +144,13 @@ private final class SidebarOutline: NSOutlineView {
 }
 
 /// Archivos abiertos, carpetas y árbol remoto de la ventana. Cada pestaña tiene su vista del mismo proyecto.
+private final class MenuRowMark: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.07).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
+    }
+}
+
 final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     var openFile: ((URL) -> Void)?
     /// El divisor que la contiene la pliega o la despliega.
@@ -680,6 +702,14 @@ final class ProjectSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelega
             text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
         ])
         return cell
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        (outline as? SidebarOutline)?.markMenuRow(menu.numberOfItems > 0)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        (outline as? SidebarOutline)?.markMenuRow(false)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

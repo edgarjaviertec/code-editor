@@ -163,6 +163,14 @@ protected:
         if (marked)
             painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
                                     {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.06));
+        // Sobre lo que actúa el menú abierto, más suave que la selección, que no se mueve.
+        const bool underMenu = m_entry.kind == Entry::Kind::Node
+            ? m_sidebar.m_menuNode == m_sidebar.m_workspace.rows()[m_entry.index].id
+            : m_entry.kind == Entry::Kind::Remote && isItem(m_sidebar.m_remoteRows[m_entry.index])
+                && m_sidebar.m_menuRemote == m_sidebar.m_remoteRows[m_entry.index].path;
+        if (underMenu && !marked)
+            painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
+                                    {theme.mediumRadius, 0, ui::Corners::Circular}, theme.text.withAlpha(0.035));
         if (receivesDrop())
             painter.drawRoundedRect({kInset, 0, std::max(0.0, geometry().width - kInset * 2), geometry().height},
                                     {theme.mediumRadius, 0, ui::Corners::Circular}, theme.highlight.withAlpha(0.35));
@@ -638,6 +646,19 @@ void ProjectSidebar::refreshRows()
     m_list->reload();
 }
 
+void ProjectSidebar::popupMenu(ui::View &source, ui::PointF position)
+{
+    m_menuNode.reset();
+    m_menuRemote.reset();
+    m_menu->onClosed = [this] {
+        m_menuNode.reset();
+        m_menuRemote.reset();
+        m_list->requestPaint();
+    };
+    m_menu->popup(window(), source.mapToWindow(position));
+    m_list->requestPaint();
+}
+
 void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF position)
 {
     const editor::TreeRow *found = row(id);
@@ -651,7 +672,8 @@ void ProjectSidebar::showMenu(editor::NodeId id, ui::View &source, ui::PointF po
     m_menu->addItem(tr("Refresh"), [this, id] { refreshFolder(id); });
     if (found->depth == 0)
         m_menu->addItem(tr("Remove Folder"), [this, id] { removeRoot(id); });
-    m_menu->popup(window(), source.mapToWindow(position));
+    popupMenu(source, position);
+    m_menuNode = id;
 }
 
 void ProjectSidebar::setRemote(std::shared_ptr<editor::remote::Tree> tree, const std::string &name)
@@ -879,7 +901,9 @@ void ProjectSidebar::showRemoteMenu(const std::string &refresh, const std::strin
             m_menu->addSeparator();
         m_menu->addItem(tr("Refresh"), [this, refresh] { loadRemote(refresh); });
     }
-    m_menu->popup(window(), source.mapToWindow(position));
+    popupMenu(source, position);
+    if (!row.empty())
+        m_menuRemote = row;
 }
 
 void ProjectSidebar::selectRemote(const std::string &path)
