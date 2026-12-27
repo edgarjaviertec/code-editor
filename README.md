@@ -136,6 +136,8 @@ Las pruebas contra un servidor se omiten sin él. `tests/remote_server.py` levan
 
 ```sh
 python3 tests/remote_server.py -- build/net/tests/remote_test
+# La API C remota, donde se construye el puente
+python3 tests/remote_server.py -- build/mac/tests/remote_bridge_test
 ```
 
 ## Aceptación y rendimiento
