@@ -43,6 +43,7 @@ carácter pegado al cursor: en `{ |}` se comporta como un salto normal.
 | Coincidencia siguiente y anterior | ⌘G y ⇧⌘G | F3 y Shift+F3 |
 | Seleccionar todas las coincidencias | ⌃⌘G | Ctrl+Alt+Shift+J |
 | Buscar en archivos | ⇧⌘F | Ctrl+Shift+F |
+| Conectar a un servidor | ⌘K | Ctrl+K |
 | Reemplazar en archivos | ⇧⌘R | Ctrl+Shift+R |
 | Guardar todo | ⌥⌘S | Ctrl+Alt+S |
 

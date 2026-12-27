@@ -719,6 +719,7 @@ void MainWindow::addShortcuts(ui::Window &window)
     shortcut(ui::ControlModifier | ui::ShiftModifier, 'r', [this] { openContentSearch({}, true); });
     shortcut(ui::ControlModifier | ui::AltModifier, 's', [this] { m_files.saveAll(*this); });
     shortcut(ui::ControlModifier, 'p', [this] { openPalette(); });
+    shortcut(ui::ControlModifier, 'k', [this] { browseServers(); });
     shortcut(ui::ControlModifier, 'g', [this] { openLinePalette(); });
     shortcut(ui::ControlModifier | ui::AltModifier, 'j', [this] { m_canvas->surround(); });
     shortcut(ui::ControlModifier | ui::AltModifier, '[', [this] { m_canvas->foldBlock(); });
@@ -892,7 +893,7 @@ void MainWindow::buildMenu()
     add(file, tr("Open…"), [this] { chooseFiles(); }, "o", control);
     add(file, tr("Open Folder…"), [this] { chooseFolder(); }, "o", shift);
     m_remoteMenu = file->addSubmenu("FTP/SFTP");
-    m_remoteMenu->addItem(tr("Connect to Server…"), [this] { browseServers(); });
+    add(m_remoteMenu, tr("Connect to Server…"), [this] { browseServers(); }, "k", control);
     m_remoteMenu->addItem(tr("Manage Servers…"), [this] { m_servers.open(m_window); });
     m_disconnectItem = m_remoteMenu->addItem(tr("Disconnect"), [this] { disconnect(); });
     m_remoteMenu->setItemEnabled(m_disconnectItem, false);
