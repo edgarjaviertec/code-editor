@@ -150,6 +150,13 @@ public:
     bool selectNextOccurrence();
     void keepPrimary();
     std::string clipboardText() const;
+    /// Sin nada seleccionado, las líneas de los cursores, cada una con su salto; con alguna selección, vacío.
+    std::string lineClipboardText() const;
+    /// El corte de «lineClipboardText»: quita esas líneas. false, sin tocar nada, si hay alguna selección.
+    bool eraseLines();
+    /// Pega lo que se copió como línea entera: encima de la línea de cada cursor, que conserva su sitio. Sobre una
+    /// selección se pega como con «insertText».
+    bool pasteLines(std::string_view utf8);
     TextRange primaryRange() const;
     bool findNext(const Searcher &query, bool backwards, std::optional<TextRange> scope = std::nullopt);
     std::size_t selectAllMatches(const Searcher &query, std::optional<TextRange> scope);
@@ -243,6 +250,8 @@ private:
     bool pairsBefore(char key, TextPosition at);
     /// Si «range» es el borrado hacia atrás de la apertura de una pareja vacía, incluye también su cierre.
     TextRange withEmptyPair(TextRange range);
+    /// Las líneas de los cursores, sin repetir, si ninguno tiene selección; si no, vacío.
+    std::vector<std::pair<int, std::size_t>> cursorLines() const;
     bool applyBatch(std::vector<Replacement> changes, UndoGroup::Kind kind, bool preserveSelections = false);
     void apply(const EditStep &step, bool reverse);
 

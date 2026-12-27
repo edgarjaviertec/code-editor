@@ -1328,22 +1328,38 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
     @objc func zoomOut(_ sender: Any?) { changeTextSize(style.font.pointSize - 2) }
     @objc func resetZoom(_ sender: Any?) { changeTextSize(TextLayout.standard.font.pointSize) }
 
+    /// Acompaña en el portapapeles a lo copiado sin selección: líneas enteras, que se pegan encima.
+    private static let wholeLines = NSPasteboard.PasteboardType("io.github.edgarjaviertec.codeeditor.lines")
+
     @objc func copy(_ sender: Any?) {
-        guard let text = try? engine.clipboardText(in: document), !text.isEmpty else { return }
+        let lines = (try? engine.lineClipboardText(in: document)) ?? ""
+        guard let text = lines.isEmpty ? try? engine.clipboardText(in: document) : lines, !text.isEmpty
+        else { return }
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        if !lines.isEmpty { pasteboard.setString("1", forType: CodeCanvasView.wholeLines) }
     }
 
     @objc func cut(_ sender: Any?) {
-        guard selections.contains(where: { !$0.isEmpty }) else { return }
         copy(sender)
-        edit { try engine.insert("", in: document) }
+        if selections.contains(where: { !$0.isEmpty }) {
+            edit { try engine.insert("", in: document) }
+        } else {
+            edit { _ = try engine.eraseLines(in: document) }
+        }
     }
 
     @objc func paste(_ sender: Any?) {
-        guard let text = pasteboard.string(forType: .string) else { return }
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return }
+        let lines = pasteboard.string(forType: CodeCanvasView.wholeLines) != nil
         unmarkText()
-        edit { try engine.insert(text, in: document) }
+        edit {
+            if lines {
+                _ = try engine.pasteLines(text, in: document)
+            } else {
+                try engine.insert(text, in: document)
+            }
+        }
     }
 
     @objc override func selectAll(_ sender: Any?) {
@@ -1365,7 +1381,6 @@ final class CodeCanvasView: NSView, NSTextInputClient, NSMenuItemValidation {
         if item.action == #selector(foldBlock(_:)) || item.action == #selector(unfoldBlock(_:)) { return !composing }
         if item.action == #selector(toggleWordWrap(_:)) { item.state = wraps ? .on : .off }
         switch item.action {
-        case #selector(copy(_:)), #selector(cut(_:)): return selections.contains { !$0.isEmpty }
         case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
         case #selector(surround(_:)): return (try? engine.canWrap(in: document)) == true
         case #selector(toggleIndentWithSpaces(_:)):

@@ -850,6 +850,37 @@ int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out)
     }
 }
 
+int ce_line_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out)
+{
+    if (!engine || !out)
+        return CE_INVALID_ARGUMENT;
+    try {
+        const auto *document = engine->engine.document(id);
+        if (!document)
+            return CE_NOT_FOUND;
+        engine->clipboard = document->lineClipboardText();
+        *out = {reinterpret_cast<const uint8_t *>(engine->clipboard.data()), engine->clipboard.size()};
+        return CE_OK;
+    } catch (...) {
+        return CE_FAILURE;
+    }
+}
+
+int ce_erase_lines(CEEngine *engine, CEDocument id)
+{
+    return edit(engine, id, [](editor::Document &document) { return document.eraseLines(); });
+}
+
+int ce_paste_lines(CEEngine *engine, CEDocument id, CEBytes text)
+{
+    if (!text.data || text.size == 0)
+        return CE_INVALID_ARGUMENT;
+    const std::string_view view(reinterpret_cast<const char *>(text.data), text.size);
+    if (!editor::Unicode::isValid(view))
+        return CE_INVALID_ARGUMENT;
+    return edit(engine, id, [view](editor::Document &document) { return document.pasteLines(view); });
+}
+
 int ce_find(CEEngine *engine, CEDocument id, CEBytes query, uint32_t flags, size_t *count)
 {
     return ce_find_in_range(engine, id, query, flags, nullptr, count);

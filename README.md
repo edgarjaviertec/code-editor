@@ -185,6 +185,8 @@ Al teclear `(`, `[`, `{`, `"` o `'` se escribe también el cierre si detrás hay
 la línea; la comilla invertida, solo en JavaScript. Teclear el cierre que ya sigue lo salta, Retroceso borra una
 pareja vacía y, con texto seleccionado, la pareja lo envuelve. Lo pegado no se empareja.
 
+Sin nada seleccionado, cortar y copiar toman la línea entera, y al pegarla entra encima de la línea del cursor.
+
 ## Emmet
 
 Subconjunto propio de [Emmet](https://emmet.io) (sintaxis de las abreviaturas; el código es propio) para HTML,

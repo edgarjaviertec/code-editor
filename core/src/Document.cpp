@@ -180,6 +180,31 @@ char closerOf(char c)
     }
 }
 
+/// Cuántos de los caracteres que siguen a «column» cierran corchetes, llaves o paréntesis de la abreviatura que
+/// se está escribiendo: los que puso el autocierre.
+std::size_t pendingClosers(std::string_view line, std::size_t column)
+{
+    std::string open;
+    for (const char c : line.substr(0, column)) {
+        if (!open.empty() && c == open.back()) {
+            open.pop_back();
+        } else if (!open.empty() && (open.back() == '"' || open.back() == '\'')) {
+            continue;
+        } else if (c == '(' || c == '[' || c == '{') {
+            open += closerOf(c);
+        } else if ((c == '"' || c == '\'') && !open.empty() && open.back() == ']') {
+            // Las comillas solo abren en el valor de un atributo; en «{…}» son texto.
+            open += c;
+        }
+    }
+    std::size_t count = 0;
+    while (column + count < line.size() && !open.empty() && line[column + count] == open.back()) {
+        open.pop_back();
+        ++count;
+    }
+    return count;
+}
+
 struct OpenTag {
     int line;
     std::string name;
@@ -685,6 +710,63 @@ std::string Document::clipboardText() const
     return result;
 }
 
+std::vector<std::pair<int, std::size_t>> Document::cursorLines() const
+{
+    std::vector<std::pair<int, std::size_t>> lines;
+    for (std::size_t i = 0; i < m_selections.items.size(); ++i) {
+        const auto &item = m_selections.items[i];
+        if (item.cursor != item.anchor)
+            return {};
+        // Las selecciones están ordenadas: una línea repetida es la anterior.
+        if (lines.empty() || lines.back().first != item.cursor.line)
+            lines.emplace_back(item.cursor.line, i);
+    }
+    return lines;
+}
+
+std::string Document::lineClipboardText() const
+{
+    std::string result;
+    for (const auto &[line, source] : cursorLines())
+        result += m_buffer.line(line) + '\n';
+    return result;
+}
+
+bool Document::eraseLines()
+{
+    std::vector<Replacement> changes;
+    for (const auto &[line, source] : cursorLines()) {
+        // La última no tiene salto propio: el de la anterior se queda, como en Sublime Text.
+        const TextPosition end = line + 1 < m_buffer.lineCount()
+            ? TextPosition{line + 1, 0}
+            : TextPosition{line, static_cast<int>(m_buffer.line(line).size())};
+        changes.push_back({{{line, 0}, end}, {}, source});
+    }
+    return !changes.empty() && applyBatch(std::move(changes), UndoGroup::Kind::Other);
+}
+
+bool Document::pasteLines(std::string_view utf8)
+{
+    const auto lines = cursorLines();
+    if (lines.empty())
+        return insertText(utf8);
+    if (utf8.empty() || !Unicode::isValid(utf8))
+        return false;
+    std::string text;
+    for (std::size_t i = 0; i < utf8.size(); ++i) {
+        if (utf8[i] != '\r')
+            text += utf8[i];
+        else if (i + 1 == utf8.size() || utf8[i + 1] != '\n')
+            text += '\n';
+    }
+    if (text.back() != '\n')
+        text += '\n';
+    std::vector<Replacement> changes;
+    for (const auto &[line, source] : lines)
+        changes.push_back({{{line, 0}, {line, 0}}, text, source});
+    return applyBatch(std::move(changes), UndoGroup::Kind::Other, true);
+}
+
 TextRange Document::primaryRange() const
 {
     return rangeOf(m_selections.items[m_selections.primary]);
@@ -1187,12 +1269,15 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
         // En CSS puro solo cuenta CSS, y su longitud se calcula una vez. En HTML y PHP el lenguaje depende del
         // punto, así que sin nada que expandir en ninguno de los dos no hace falta averiguar cuál es.
         std::size_t cssLength = 0;
+        const std::size_t closers = language != "css" && range.start == range.end
+            ? pendingClosers(line, static_cast<std::size_t>(range.start.column)) : 0;
         if (range.start == range.end) {
             if (language == "css") {
                 cssLength = emmet::abbreviationLength(prefix, "css");
                 if (cssLength == 0)
                     continue;
-            } else if (emmet::abbreviationLength(prefix, "html") == 0 && emmet::abbreviationLength(prefix, "css") == 0) {
+            } else if (closers == 0 && emmet::abbreviationLength(prefix, "html") == 0
+                       && emmet::abbreviationLength(prefix, "css") == 0) {
                 continue;
             }
         }
@@ -1207,8 +1292,25 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
             heredoc = language == "php" && m_syntax.insideHtmlHeredoc(m_buffer, range.start.line);
             where = heredoc ? here.markupLanguage() : here.language();
         }
+        const auto expanded = [&](std::string_view abbreviation) {
+            return heredoc ? emmet::expandInPhpString(abbreviation, where, indent)
+                           : emmet::expand(abbreviation, where, indent);
+        };
+        std::optional<emmet::Expansion> expansion;
+        // Primero con los cierres que quedan delante; si así no es una abreviatura, solo lo de atrás.
+        if (closers > 0 && where == "html") {
+            const auto whole = std::string_view(line).substr(0, static_cast<std::size_t>(range.start.column) + closers);
+            const auto length = emmet::abbreviationLength(whole, where);
+            if (length > closers && whole[whole.size() - length] != '{') {
+                expansion = expanded(whole.substr(whole.size() - length));
+                if (expansion) {
+                    range.start.column = static_cast<int>(whole.size() - length);
+                    range.end.column = static_cast<int>(whole.size());
+                }
+            }
+        }
         std::string abbreviation;
-        if (range.start == range.end) {
+        if (!expansion && range.start == range.end) {
             const auto length = language == "css" ? cssLength : emmet::abbreviationLength(prefix, where);
             if (length == 0)
                 continue;
@@ -1218,11 +1320,11 @@ bool Document::expandAbbreviation(std::string_view language, std::string_view in
                 && line[static_cast<std::size_t>(range.start.column) - 1] == '$')
                 continue;
             abbreviation = line.substr(static_cast<std::size_t>(range.start.column), length);
-        } else {
+        } else if (!expansion) {
             abbreviation = m_buffer.text(range);
         }
-        auto expansion = heredoc ? emmet::expandInPhpString(abbreviation, where, indent)
-                                 : emmet::expand(abbreviation, where, indent);
+        if (!expansion)
+            expansion = expanded(abbreviation);
         if (!expansion)
             continue;
         // Las líneas nuevas llevan la sangría de la línea donde está la abreviatura.

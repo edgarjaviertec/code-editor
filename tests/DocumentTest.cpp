@@ -893,3 +893,52 @@ TEST(DocumentTest, TypedPairWithSeveralCursors)
     document.typeText("(");
     EXPECT_EQ(content(document), "a ()\nb (x\n");
 }
+
+TEST(DocumentTest, CutAndCopyTakeTheWholeLineWithoutSelection)
+{
+    Document document("uno\ndos beta\ntres");
+    select(document, {1, 4}, {1, 4});
+    EXPECT_EQ(document.lineClipboardText(), "dos beta\n");
+    ASSERT_TRUE(document.eraseLines());
+    EXPECT_EQ(content(document), "uno\ntres");
+    EXPECT_EQ(cursor(document), (TextPosition{1, 0}));
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(content(document), "uno\ndos beta\ntres");
+
+    // La última, sin salto final: queda el de la anterior.
+    select(document, {2, 2}, {2, 2});
+    EXPECT_EQ(document.lineClipboardText(), "tres\n");
+    ASSERT_TRUE(document.eraseLines());
+    EXPECT_EQ(content(document), "uno\ndos beta\n");
+
+    // Con selección, ni una cosa ni la otra.
+    select(document, {1, 3}, {1, 0});
+    EXPECT_EQ(document.lineClipboardText(), "");
+    EXPECT_FALSE(document.eraseLines());
+}
+
+TEST(DocumentTest, AWholeLineIsPastedAboveTheCursorLine)
+{
+    Document document("uno\ncuatro");
+    select(document, {1, 2}, {1, 2});
+    ASSERT_TRUE(document.pasteLines("dos\r\n"));
+    EXPECT_EQ(content(document), "uno\ndos\ncuatro");
+    EXPECT_EQ(cursor(document), (TextPosition{2, 2}));
+    select(document, {0, 0}, {0, 0});
+    ASSERT_TRUE(document.pasteLines("cero\n"));
+    EXPECT_EQ(content(document), "cero\nuno\ndos\ncuatro");
+    EXPECT_EQ(cursor(document), (TextPosition{1, 0}));
+    // Sobre una selección se pega como siempre.
+    select(document, {1, 3}, {1, 0});
+    ASSERT_TRUE(document.pasteLines("x\n"));
+    EXPECT_EQ(content(document), "cero\nx\n\ndos\ncuatro");
+}
+
+TEST(DocumentTest, WholeLinesWithSeveralCursors)
+{
+    Document document("a\nb\nc\n");
+    document.setSelections({{{{0, 0}, {0, 0}}, {{0, 1}, {0, 1}}, {{2, 1}, {2, 1}}}, 0});
+    EXPECT_EQ(document.lineClipboardText(), "a\nc\n");
+    ASSERT_TRUE(document.eraseLines());
+    EXPECT_EQ(content(document), "b\n");
+}

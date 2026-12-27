@@ -598,6 +598,22 @@ final class Engine {
         return string(value)
     }
 
+    func lineClipboardText(in document: UInt64) throws -> String {
+        var value = CEBytes()
+        try check(ce_line_clipboard_text(handle, document, &value))
+        return string(value)
+    }
+
+    func eraseLines(in document: UInt64) throws -> Bool {
+        try changed(ce_erase_lines(handle, document))
+    }
+
+    func pasteLines(_ text: String, in document: UInt64) throws -> Bool {
+        try changed(Array(text.utf8).withUnsafeBufferPointer { buffer in
+            ce_paste_lines(handle, document, CEBytes(data: buffer.baseAddress, size: buffer.count))
+        })
+    }
+
     func find(_ pattern: String, flags: UInt32, scope: TextSelection?, in document: UInt64) throws -> Int {
         var count = 0
         let result = Array(pattern.utf8).withUnsafeBufferPointer { buffer -> Int32 in

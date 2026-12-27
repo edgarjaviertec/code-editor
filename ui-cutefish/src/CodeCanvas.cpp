@@ -29,6 +29,8 @@ namespace i18n = cutefish::i18n;
 using i18n::tr;
 
 namespace {
+/// Acompaña en el portapapeles a lo copiado sin selección: líneas enteras, que se pegan encima.
+constexpr const char *kWholeLines = "application/x-code-editor-lines";
 
 /// Márgenes de text-editor de Cutefish.
 constexpr double insetX = LineGutter::padding;
@@ -1068,10 +1070,18 @@ bool CodeCanvas::copy()
 {
     if (!document())
         return false;
-    const auto text = document()->clipboardText();
-    if (text.empty())
-        return false;
-    ui::Clipboard::setText(text);
+    const auto lines = document()->lineClipboardText();
+    if (lines.empty()) {
+        const auto text = document()->clipboardText();
+        if (text.empty())
+            return false;
+        ui::Clipboard::setText(text);
+        return true;
+    }
+    ui::MimeData data;
+    data.setText(lines);
+    data.setData(kWholeLines, "1");
+    ui::Clipboard::setMimeData(data);
     return true;
 }
 
@@ -1085,8 +1095,13 @@ void CodeCanvas::paste()
         if (alive.expired() || id != m_id || generation != m_documentGeneration || text.empty())
             return;
         const auto *target = document();
-        if (target && target->revision() == revision && target->selections() == selections)
+        if (!target || target->revision() != revision || target->selections() != selections)
+            return;
+        const auto types = ui::Clipboard::mimeTypes();
+        if (std::find(types.begin(), types.end(), kWholeLines) == types.end())
             insert(text);
+        else if (m_engine.document(m_id)->pasteLines(text))
+            changed();
     };
     ui::Clipboard::requestText([receive = std::move(receive)](std::string text) {
         // La entrega se difiere también cuando el portapapeles puede responder en la misma llamada.
@@ -1128,8 +1143,12 @@ bool CodeCanvas::keyPress(const ui::KeyEvent &event)
             copy();
             return true;
         case ui::key::letter('x'):
-            if (copy())
-                insert("");
+            if (copy()) {
+                if (current->eraseLines())
+                    changed();
+                else
+                    insert("");
+            }
             return true;
         case ui::key::letter('d'):
             if (m_preedit.empty() && current->selectNextOccurrence())

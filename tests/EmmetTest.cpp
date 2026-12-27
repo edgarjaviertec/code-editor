@@ -395,3 +395,38 @@ TEST(EmmetTest, HeredocVariablesAreKept)
     EXPECT_EQ(expands("$usuario->nombre"), "");
     EXPECT_EQ(expands("<style>a { color: $color"), "");
 }
+
+TEST(EmmetTest, NestedBracesAndBracedNames)
+{
+    EXPECT_EQ(expand("p{{x}}", "html", "\t")->text, "<p>{x}</p>");
+    EXPECT_EQ(expand("p.{x}", "html", "\t")->text, "<p class=\"{x}\"></p>");
+    EXPECT_EQ(expand("p#id-{x}", "html", "\t")->text, "<p id=\"id-{x}\"></p>");
+    // Como en PhpStorm; fuera de PHP «$» sigue siendo la numeración.
+    EXPECT_EQ(expand("p{{$nombre}}", "html", "\t")->text, "<p>{1nombre}</p>");
+    EXPECT_EQ(expand("p.{$clase}", "html", "\t")->text, "<p class=\"{1clase}\"></p>");
+    // Tras un nombre completo las llaves siguen siendo el texto.
+    EXPECT_EQ(expand("p.a{x}", "html", "\t")->text, "<p class=\"a\">x</p>");
+    EXPECT_FALSE(expand("p{{x}", "html", "\t"));
+    // «{{ }}» sola es de las plantillas: no se le quita una llave.
+    EXPECT_FALSE(expand("{{ nombre }}", "html", "\t"));
+}
+
+TEST(EmmetTest, DocumentTakesTheClosersAfterTheCursor)
+{
+    // «|» es el cursor; los cierres que le siguen son los que puso el autocierre.
+    const auto expands = [](std::string line) {
+        const auto column = line.find('|');
+        line.erase(column, 1);
+        Document document(line);
+        putCursor(document, 0, static_cast<int>(column));
+        return document.expandAbbreviation("html", "\t") ? content(document) : std::string();
+    };
+    EXPECT_EQ(expands("p{Hola|}"), "<p>Hola</p>");
+    EXPECT_EQ(expands("p{Hola mundo |}"), "<p>Hola mundo </p>");
+    EXPECT_EQ(expands("p{{x|}}"), "<p>{x}</p>");
+    EXPECT_EQ(expands("p[title|]"), "<p title=\"\"></p>");
+    EXPECT_EQ(expands("p[title=\"a|\"]"), "<p title=\"a\"></p>");
+    EXPECT_EQ(expands("(p+p|)"), "<p></p>\n<p></p>");
+    EXPECT_EQ(expands("(ver p|)"), "(ver <p></p>)");
+    EXPECT_EQ(expands("{{ p|}}"), "{{ <p></p>}}");
+}

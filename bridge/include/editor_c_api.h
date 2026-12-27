@@ -124,6 +124,11 @@ enum { CE_LINE_INCOMPLETE = 0, CE_LINE_OK = 1, CE_LINE_BAD_FORMAT = 2, CE_LINE_N
 int ce_line_target(const CEEngine *engine, CEDocument id, CEBytes query, int *status, CEPosition *position);
 /* Texto prestado hasta la siguiente llamada a ce_clipboard_text o la destrucción del motor. */
 int ce_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
+/* Las líneas enteras de los cursores, o vacío si hay alguna selección; mismo préstamo que ce_clipboard_text.
+   ce_erase_lines las corta y ce_paste_lines pega encima de la línea del cursor lo copiado así. */
+int ce_line_clipboard_text(CEEngine *engine, CEDocument id, CEBytes *out);
+int ce_erase_lines(CEEngine *engine, CEDocument id);
+int ce_paste_lines(CEEngine *engine, CEDocument id, CEBytes text);
 enum {
     CE_FIND_BACKWARD = 1u << 0, CE_FIND_ALL = 1u << 1, CE_FIND_CASE_SENSITIVE = 1u << 2,
     CE_FIND_WHOLE_WORDS = 1u << 3, CE_FIND_REGEX = 1u << 4, CE_FIND_IN_SELECTION = 1u << 5,

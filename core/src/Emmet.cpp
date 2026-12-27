@@ -257,6 +257,13 @@ private:
             if (c == '#' || c == '.') {
                 ++m_pos;
                 std::string value = token();
+                // Como PhpStorm, «{…}» que no puede ser texto forma parte del nombre.
+                while (peek() == '{' && (value.empty() || value.back() == '-' || value.back() == '_')) {
+                    const std::string group = braces();
+                    if (group.empty())
+                        break;
+                    value += group + token();
+                }
                 if (value.empty()) {
                     m_failed = true;
                     return;
@@ -329,10 +336,31 @@ private:
         }
     }
 
+    /// Un grupo «{…}» completo, con sus llaves; vacío, y marcado el fallo, si no se cierra.
+    std::string braces()
+    {
+        const std::size_t start = m_pos;
+        int depth = 0;
+        while (m_pos < m_text.size()) {
+            const char c = m_text[m_pos++];
+            if (c == '{')
+                ++depth;
+            else if (c == '}' && --depth == 0)
+                return std::string(m_text.substr(start, m_pos - start));
+        }
+        m_failed = true;
+        return {};
+    }
+
     void text(Node &node)
     {
         std::string value;
-        while (m_pos < m_text.size() && m_text[m_pos] != '}') {
+        int depth = 0;
+        while (m_pos < m_text.size() && (m_text[m_pos] != '}' || depth > 0)) {
+            if (m_text[m_pos] == '{')
+                ++depth;
+            else if (m_text[m_pos] == '}')
+                --depth;
             if (m_text[m_pos] == '\\' && m_pos + 1 < m_text.size() && (m_text[m_pos + 1] == '}' || m_text[m_pos + 1] == '\\'))
                 ++m_pos;
             value += m_text[m_pos++];
@@ -633,6 +661,10 @@ std::optional<Expansion> expandHtml(std::string_view abbreviation, std::string_v
         out.text += "\n</body>\n</html>";
         return Expansion{std::move(out.text), caret};
     }
+
+    // «{{ … }}» sola es de las plantillas (Vue, Blade): leerla como texto le quitaría una llave.
+    if (abbreviation.starts_with("{{"))
+        return std::nullopt;
 
     auto parsed = Parser(abbreviation).parse();
     if (!parsed)
