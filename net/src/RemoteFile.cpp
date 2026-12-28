@@ -173,8 +173,9 @@ Status OpenFile::snapshot()
     return failed ? Status{Error::Failed, "local"} : Status{};
 }
 
-Status OpenFile::settle(Session &session, const CancelFlag &cancel)
+Status OpenFile::settle(Session &session, const CancelFlag &cancel, bool &published)
 {
+    published = false;
     const std::string sent = m_local + ".sent", check = m_local + ".check";
     Entry entry;
     Status status = session.stat(m_path, entry, cancel);
@@ -183,8 +184,10 @@ Status OpenFile::settle(Session &session, const CancelFlag &cancel)
     if (status && entry.type == Entry::Type::File && entry.size == fs::file_size(sent, ignored)) {
         FileStamp stamp;
         status = download(session, m_path, check, stamp, cancel);
-        if (status && sameContent(sent, check))
+        if (status && sameContent(sent, check)) {
             m_stamp = stamp;
+            published = true;
+        }
         fs::remove(check, ignored);
     }
     if (status || status.error == Error::NotFound) {
@@ -201,15 +204,14 @@ Status OpenFile::publish(bool overwrite, FileState &state)
         std::error_code ignored;
         const std::string pending = m_local + ".upload", sent = m_local + ".sent";
         if (m_uncertain) {
-            Status status = settle(session, cancel);
+            bool published = false;
+            Status status = settle(session, cancel, published);
             if (status.error == Error::Network && !cancel)
-                status = settle(session, cancel);
+                status = settle(session, cancel, published);
             if (!status)
                 return status;
-            Entry entry;
             // Ya está publicado justo esto: no hay nada que volver a subir.
-            if (sameContent(pending, sent) && session.stat(m_path, entry, cancel) && entry.size == m_stamp.size
-                && entry.modified == m_stamp.modified) {
+            if (published && sameContent(pending, sent)) {
                 fs::remove(pending, ignored);
                 fs::remove(sent, ignored);
                 return Status{};

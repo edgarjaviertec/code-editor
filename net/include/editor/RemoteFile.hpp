@@ -67,8 +67,9 @@ public:
     Status publish(bool overwrite, FileState &state);
 
 private:
-    /// Tras un corte al publicar, mira si el servidor ya tiene lo que se envió.
-    Status settle(Session &session, const CancelFlag &cancel);
+    /// Tras un corte al publicar, mira si el servidor ya tiene lo que se envió. Que la consulta salga bien no
+    /// quiere decir que lo tenga: eso lo dice `published`.
+    Status settle(Session &session, const CancelFlag &cancel, bool &published);
 
     std::shared_ptr<Browser> m_browser;
     std::string m_path, m_local;

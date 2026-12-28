@@ -289,13 +289,14 @@ protected:
 
 namespace {
 
-/// Un solo archivo en memoria cuyo renombrado llega a hacerse pero se queda sin respuesta.
+/// Archivos en memoria cuyo renombrado puede cortarse antes de hacerse, o hacerse y quedarse sin respuesta.
 class CutSession final : public editor::remote::Session {
 public:
     struct Files {
         std::map<std::string, std::pair<std::string, std::int64_t>> content;
         std::int64_t clock = 0;
         bool cutRename = false;
+        bool cutBeforeRename = false;
         int uploads = 0;
     };
     explicit CutSession(Files &files) : m_files(files) {}
@@ -341,6 +342,8 @@ public:
     editor::remote::Status rename(const std::string &from, const std::string &to, bool,
                                   const editor::remote::CancelFlag &) override
     {
+        if (std::exchange(m_files.cutBeforeRename, false))
+            return {editor::remote::Error::Network};
         m_files.content[to] = m_files.content[from];
         m_files.content.erase(from);
         if (std::exchange(m_files.cutRename, false))
@@ -396,6 +399,28 @@ TEST(Remote, RecognizesWhatItPublishedBeforeTheCut)
     EXPECT_EQ(state, FileState::Unchanged);
     EXPECT_EQ(files.content["/a.txt"].first, "cuatro");
 
+    // Editado tras un corte que no publicó, y cortado otra vez: el reintento conserva lo último.
+    save("seis");
+    files.cutBeforeRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    save("siete");
+    files.cutBeforeRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    EXPECT_EQ(files.content["/a.txt"].first, "cuatro");
+    EXPECT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Unchanged);
+    EXPECT_EQ(files.content["/a.txt"].first, "siete");
+
+    // Otro escribió tras un corte que no publicó.
+    save("ocho");
+    files.cutBeforeRename = true;
+    EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+    files.content["/a.txt"] = {"ajeno", ++files.clock};
+    EXPECT_TRUE(file.publish(false, state));
+    EXPECT_EQ(state, FileState::Changed);
+    EXPECT_EQ(files.content["/a.txt"].first, "ajeno");
+    EXPECT_TRUE(file.publish(true, state));
+
     // Si otro escribió después del corte, sigue siendo un conflicto.
     save("cinco");
     files.cutRename = true;
@@ -408,6 +433,38 @@ TEST(Remote, RecognizesWhatItPublishedBeforeTheCut)
     std::error_code ignored;
     for (const char *suffix : {"", ".upload", ".sent"})
         std::filesystem::remove(local.string() + suffix, ignored);
+}
+
+TEST(Remote, UploadsAgainWhatTheCutKeptFromBeingPublished)
+{
+    using editor::remote::FileState;
+    // Con la misma longitud solo los bytes distinguen el original de lo enviado.
+    for (const char *edited : {"200", "1200"}) {
+        SCOPED_TRACE(edited);
+        CutSession::Files files;
+        files.content["/a.txt"] = {"100", ++files.clock};
+        const auto local = std::filesystem::temp_directory_path() / "ce-corte-sin-publicar.txt";
+        editor::remote::OpenFile file(
+            std::make_shared<editor::remote::Browser>(std::make_shared<CutSession>(files)), "/a.txt", local.string());
+        ASSERT_TRUE(file.fetch());
+        std::ofstream(local, std::ios::trunc) << edited;
+        ASSERT_TRUE(file.snapshot());
+        FileState state = FileState::Unchanged;
+
+        files.cutBeforeRename = true;
+        EXPECT_EQ(file.publish(false, state).error, editor::remote::Error::Network);
+        EXPECT_EQ(files.content["/a.txt"].first, "100");
+        // Reconectar aparta otra instantánea de lo mismo antes de reintentar.
+        ASSERT_TRUE(file.snapshot());
+        EXPECT_TRUE(file.publish(false, state));
+        EXPECT_EQ(state, FileState::Unchanged);
+        EXPECT_EQ(files.content["/a.txt"].first, edited);
+        EXPECT_EQ(files.uploads, 2);
+
+        std::error_code ignored;
+        for (const char *suffix : {"", ".upload", ".sent"})
+            std::filesystem::remove(local.string() + suffix, ignored);
+    }
 }
 
 TEST_P(RemoteServer, TransfersListsAndRenames)
